@@ -4,7 +4,7 @@ import os
 import re
 import uuid
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
 
@@ -40,7 +40,7 @@ from accounts.roles import (
     parse_permissions, permission_message, staff_display_name,
 )
 from accounts.services import CANCELLATION_FLAG_THRESHOLD, clear_proof_block, record_rejected_proof
-from arabela_admin import audit_describe, dashboard_money, gown_inventory, gown_photo, rental_history, rental_report
+from arabela_admin import active_booking_view, audit_describe, dashboard_money, gown_inventory, gown_photo, rental_history, rental_report
 from arabela_admin.date_request_views import request_row as date_request_row
 from gowns import availability, deposit, design_details, gcash_numbers, view_fit
 from gowns import photos as gown_photos
@@ -1880,6 +1880,25 @@ def active_reservations_view(request):
             reservation.state = "active"
         else:
             reservation.state = "confirmed"
+        # What the list shows (arabela_admin/active_booking_view.py, display only): the money pill with the lists behind it, the date the
+        # booking is waiting for (its heading and its place in the list), and for each gown its free days, last reminder and date buttons.
+        reservation.money_view = active_booking_view.money(
+            money, [d for d in reservation.deductions.all() if not d.is_void],
+            {reservation_ledger.EARLY_FEE: reservation.early_fee_planned, reservation_ledger.LATER_FEE: reservation.later_fee_planned,
+             reservation_ledger.CHANGE_FEE: reservation.change_fee_planned, reservation_ledger.OVERDUE_FEE: reservation.overdue_fee_planned},
+            reservation.multi_gown)
+        reservation.next_date = active_booking_view.next_date(live_items, reservation.state, today)
+        # The date columns: the column of the date it is waiting for shows THAT date (a booking with several gowns says its first / last one under it).
+        waits_for = reservation.next_date or {}
+        reservation.column_pickup = waits_for.get("day") if waits_for.get("kind") == "pickup" else reservation.span_start
+        reservation.column_return = waits_for.get("day") if waits_for.get("kind") == "return" else reservation.span_end
+        for gown_item in booking_items:
+            gown_item.strip = active_booking_view.day_strip(gown_item)
+            gown_item.reminded_at = active_booking_view.last_reminder(reservation.timeline, gown_item)
+            finished = gown_item.stage in ReservationItem.FINISHED_STAGES
+            gown_item.may_change_pickup = not finished and not gown_item.picked_up_on and gown_item.stage == ReservationItem.Stage.PICKUP
+            gown_item.may_change_return = not finished and not gown_item.returned_on
+            gown_item.date_step = "pickup" if gown_item.may_change_pickup else "return"      # where the Change dates window starts
         reservation.can_cancel = reservation_cancellation.can_cancel(reservation, booking_items)
         if reservation.can_cancel:
             # what the cancel window says goes back: everything paid besides the security deposit
@@ -1938,9 +1957,10 @@ def active_reservations_view(request):
         reservation.pay_request = pay_requests.get(reservation.id)
 
     # This page is for rentals that are still running. A booking whose every gown is back is finished: it lives on in All Bookings and
-    # Rental History, so it leaves this list. Overdue ones go first (the most days overdue on top); the rest keep their order (the sort is stable).
+    # Rental History, so it leaves this list. In date order, by the day each booking is waiting for, so the list reads under date headings: the
+    # missed days (the oldest first: the most days overdue on top) come before today and the days to come. A tie keeps overdue ones first.
     running = [r for r in reservations if not r.is_completed]
-    running.sort(key=lambda r: (0, -r.overdue_days) if r.state == "overdue" else (1, 0))
+    running.sort(key=lambda r: (r.next_date["day"] if r.next_date else date.max, 0 if r.state == "overdue" else 1, -r.overdue_days))
     state_counts = {"all": len(running)}
     for key in ("confirmed", "active", "overdue"):
         state_counts[key] = sum(1 for r in running if r.state == key)
@@ -1950,6 +1970,7 @@ def active_reservations_view(request):
         "arabela_admin/active-reservations.html",
         {
             "page": "active", "reservations": running, "state_counts": state_counts, "item_holds": item_holds,
+            "this_year": today.year,          # a date of another year is written with its year
             # The shop's own "today" (Asia/Manila), so the calendars grey out past days by
             # the same clock the server enforces -- not the browser's.
             "today_iso": today.isoformat(),

@@ -433,6 +433,11 @@ class EventDateTests(DateBase):
 
 
 # ---------------------------------------------------------------- what the page shows
+def breakdown(html):
+    """The fee lines of every booking's amount on Active Reservations: [(label, pesos)]."""
+    return re.findall(r'<div class="ar-bd-l is-fee"><span>([^<]+)(?:<small>[^<]*</small>)?</span><b>&#8369;([\d,.]+)</b></div>', html)
+
+
 class ActivePageTests(DateBase):
     def page(self):
         response = self.client.get(reverse("arabela_admin:active_reservations"))
@@ -448,8 +453,9 @@ class ActivePageTests(DateBase):
         booking = self.booking(response, it)
         self.assertEqual((booking.late_days_planned, booking.late_fee_planned, booking.fee_over_deposit), (4, D("800"), D("0")))
         payments = reverse("arabela_admin:payments") + f"?open={it.reservation_id}"
-        self.assertIn(f'<a class="ar-feechip" href="{payments}"', html)
-        self.assertIn("Date change fee &#8369;800</a>", html)
+        self.assertRegex(html, r'<a class="ar-pill ar-pill--[a-z]+" href="%s"' % re.escape(payments))       # the amount opens the booking in Payments
+        self.assertEqual(breakdown(html), [])                     # an older booking: nothing is charged until the days pass, and the list says so
+        self.assertIn('<div class="ar-bd-l is-planned"><span>Date change fee<small>planned, not charged yet</small></span><b>&#8369;800</b></div>', html)
         self.assertNotIn("Overdue fee", html.split('<main>')[1].split('id="ar-more-')[0])
         self.assertIn("comes out of the security deposit", html)
         self.assertIn("Date change fee &#8369;800 &middot; 4 days &times; &#8369;200 if it comes back", html)             # inside the gown: amount, days, rate, and what it is
@@ -483,8 +489,7 @@ class ActivePageTests(DateBase):
         booking = self.booking(response, late)
         self.assertEqual(booking.late_days_planned, 10)                                                                 # up to today, not up to the old return day
         self.assertEqual((booking.change_days_planned, booking.overdue_days_planned), (7, 3))                           # moved 7 days, then 3 days past the new date
-        self.assertIn("Date change fee &#8369;1,400</a>", html)
-        self.assertIn("Overdue fee &#8369;600</a>", html)
+        self.assertEqual(breakdown(html), [("Date change fee", "1,400"), ("Overdue fee", "600")])
         self.assertIn("7 days &times; &#8369;200, return moved to", html)
         self.assertIn("3 days &times; &#8369;200 so far, growing each day it is out", html)
         ReservationItem.objects.filter(pk=late.pk).update(stage=STAGE.RETURNED, returned_on=self.day(-5))
@@ -497,7 +502,7 @@ class ActivePageTests(DateBase):
     def test_no_fee_chip_when_nothing_is_late(self):
         self.item(10, 14)
         response, html = self.page()
-        self.assertNotIn('class="ar-feechip"', html)
+        self.assertEqual(breakdown(html), [])
         self.assertNotIn('class="ar-feeline"', html)
 
     def test_the_date_window_gets_what_it_needs_and_the_limits(self):

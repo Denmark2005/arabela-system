@@ -11,6 +11,7 @@
   * all of it is the same for the owner, a Manager and a Staff account.
 """
 import json
+import re
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -83,10 +84,10 @@ class RunningRentals(Base):
 
     def test_a_late_booking_says_how_many_days_late(self):
         html = self.page().content.decode()
-        self.assertIn('class="ar-num ar-num--overdue" title="6 days overdue" aria-label="6 days overdue">6</span>', html)       # a red circle with just the number
-        self.assertIn('class="ar-num ar-num--overdue" title="4 days overdue" aria-label="4 days overdue">4</span>', html)
-        self.assertIn('class="ar-num ar-num--overdue" title="1 day overdue" aria-label="1 day overdue">1</span>', html)        # singular
-        self.assertEqual(html.count('class="ar-num ar-num--overdue" title="'), 3)                 # one per late booking
+        for words in ("6 days late", "4 days late", "1 day late"):                       # in red under the return date (singular too)
+            self.assertRegex(html, r'<small class="ar-when is-late"[^>]*>%s</small>' % words)
+        self.assertEqual(len(re.findall(r'<small class="ar-when is-late"', html)), 3)              # one per late booking
+        self.assertEqual(html.count('class="ar-num ar-num--overdue" role="img"'), 3)              # and each late gown keeps its red circle
 
     def test_the_colour_key_is_the_filter_with_counts(self):
         html = self.page().content.decode()

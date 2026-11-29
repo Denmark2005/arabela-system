@@ -116,22 +116,27 @@ class Base(TestCase):
         return section[:section.index("</section>")]
 
 
+def breakdown(html):
+    """The fee lines of every booking's amount on Active Reservations: [(label, pesos)]."""
+    return re.findall(r'<div class="ar-bd-l is-fee"><span>([^<]+)(?:<small>[^<]*</small>)?</span><b>&#8369;([\d,.]+)</b></div>', html)
+
+
 class PageTests(Base):
     def test_active_reservations_shows_both_labels_for_a_moved_gown_that_is_now_overdue(self):
         make_booking(stage=STAGE.OVERDUE, pickup=-12, ret=-2, original_return=-9)
         html = self.page("active_reservations").content.decode()
-        self.assertIn("Date change fee &#8369;1,400</a>", html)
-        self.assertIn('class="ar-feechip ar-feechip--over"', html)
-        self.assertIn("Overdue fee &#8369;400</a>", html)
+        self.assertEqual(breakdown(html), [("Date change fee", "1,400"), ("Overdue fee", "400")])
+        self.assertIn('class="ar-feeline ar-feeline--over"', html)
         self.assertIn("7 days &times; &#8369;200, return moved to", html)
         self.assertIn("2 days &times; &#8369;200 so far, growing each day it is out", html)
-        self.assertIn('title="2 days overdue"', html)
+        self.assertRegex(html, r'<small class="ar-when is-late"[^>]*>2 days late</small>')     # in red under the return date
         self.assertNotIn("Late fee", html)
 
     def test_a_gown_not_picked_up_yet_shows_only_the_date_change_fee(self):
         make_booking(stage=STAGE.PICKUP, pickup=1, ret=5, original_return=3)
         html = self.page("active_reservations").content.decode()
-        self.assertIn("Date change fee &#8369;400</a>", html)
+        self.assertIn("Date change fee &#8369;400 &middot;", html)
+        self.assertNotIn("Overdue fee", "".join(label for label, _ in breakdown(html)))
         self.assertNotIn("Overdue fee &#8369;", html)
 
     def test_the_date_window_knows_which_gown_is_out(self):
@@ -139,7 +144,7 @@ class PageTests(Base):
         waiting = make_booking(stage=STAGE.PICKUP, pickup=2, ret=6).items.get()
         html = self.page("active_reservations").content.decode()
         self.assertIn(f'data-kind="return" data-item-id="{out.pk}" data-out="1"', html)
-        self.assertIn(f'data-kind="return" data-item-id="{waiting.pk}" data-out="0"', html)
+        self.assertRegex(html, rf'data-kind="pickup" data-item-id="{waiting.pk}" data-event-day="[0-9-]+" data-out="0"')
 
     def test_the_payments_overdue_filter_counts_only_gowns_past_their_agreed_date(self):
         moved = make_booking(stage=STAGE.RESERVED, pickup=-6, ret=2, original_return=-3)        # a date change fee only

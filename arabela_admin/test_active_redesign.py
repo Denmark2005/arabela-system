@@ -97,9 +97,10 @@ class RedesignedPageTests(ActiveDropdownBase):
             self.assertIn(f'<span class="ar-dot {dot}"></span>', self.card)
         key = self.card[self.card.index('aria-label="What the circles mean"'):]
         key = key[:key.index("</details>")]
-        for word in ("Green: waiting for pick-up", "Blue: out with the customer", "Red: overdue, or late for pick-up", "Grey: already returned, or cancelled", "How many gowns are in the booking"):
+        for word in ("Green: waiting for pick-up", "Blue: out with the customer", "Red: overdue, or late for pick-up", "Grey: already returned, or cancelled", "How many gowns are in the booking",
+                     "What the customer still owes", "Fees that come out of the security deposit", "Nothing to collect."):
             self.assertIn(word, key)
-        self.assertEqual(key.count("<li>"), 5)
+        self.assertEqual(key.count("<li>"), 8)
 
     def test_every_booking_line_starts_with_its_status_circle_and_no_customer_icon(self):
         line = self.card[self.card.index('<div class="ar-who">'):self.card.index('<div class="ar-ref">')]
@@ -121,7 +122,8 @@ class RedesignedPageTests(ActiveDropdownBase):
 
     # ---- the opened booking: icons, then one short line per gown
     def test_the_booking_actions_are_icon_buttons_with_their_words_a_tooltip_and_a_label(self):
-        acts = self.card[self.card.index('class="ar-acts"'):self.card.index('class="ar-gowns"')]
+        start = self.card.index('class="ar-acts"')                                   # (a booking with several gowns: its own line of buttons, under them)
+        acts = self.card[start:self.card.index('class="ar-tl"', start)]
         tags = re.findall(r'<(?:a|button)\b[^>]*class="ar-ib[^"]*"[^>]*>.*?</(?:a|button)>', acts, flags=re.S)
         self.assertEqual(len(tags), 3)
         words = []
@@ -136,16 +138,13 @@ class RedesignedPageTests(ActiveDropdownBase):
     def test_every_gown_action_is_an_icon_with_its_words_a_tooltip_and_a_label(self):
         icons = re.findall(r'<button\b[^>]*class="(?:resv-[a-z-]+-btn )?ar-ib[^"]*"[^>]*>.*?</button>', self.card, flags=re.S)
         self.assertGreaterEqual(len(icons), 10)
-        allowed = {"Mark as picked up", "Mark as returned", "Change pick-up date", "Change return date", "Send reminder", "Undo pick-up", "Customer", "Timeline", "Receipt"}
+        allowed = {"Mark as picked up", "Mark as returned", "Change dates", "Set new event date", "More", "Send reminder", "Undo pick-up", "Customer", "Timeline", "Receipt"}
         for tag in icons:
             with self.subTest(tag=tag[:90]):
                 self.assertRegex(tag, r"title=")
                 self.assertRegex(tag, r"aria-label=")
                 words = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", tag)).strip()
-                if "ar-more" in tag:
-                    self.assertEqual(words, "")                                  # the dots stay a plain icon
-                else:
-                    self.assertIn(words, allowed)                                 # every other button says what it does
+                self.assertIn(words, allowed)                                     # every button says what it does
 
     def test_the_cancel_buttons_keep_their_words(self):
         self.assertIn(">Cancel booking</button>", self.card)                                       # the walk-in nobody picked up
@@ -155,19 +154,18 @@ class RedesignedPageTests(ActiveDropdownBase):
         _, html = self.page()
         self.assertIn(">Cancel all not picked up (2)</button>", html)
 
-    def test_a_gown_line_has_no_buttons_but_its_dots_and_the_actions_are_inside_them(self):
-        for item in self.m_items:
-            more = self.card.index(f'id="ar-more-{item.id}"')
-            line = self.card[self.card.rindex('<div class="ar-gl ar-gl2">', 0, more):more]
-            self.assertEqual(line.count("<button"), 1)
-            self.assertIn('class="ar-ib ar-more"', line)
-            self.assertIn(f'aria-controls="ar-more-{item.id}"', line)
-        self.assertEqual(self.card.count('x-data="{ more: false }"'), 6)                          # 2 walk-in gowns + 4 account gowns
+    def test_the_gown_and_date_columns_have_no_buttons_and_the_bar_under_them_holds_the_main_ones(self):
         for item in self.m_items[:3]:
-            more = self.card[self.card.index(f'id="ar-more-{item.id}"'):]
-            self.assertIn(f'data-item-actions="{item.id}"', more[:6000])
-        back = self.card[self.card.index(f'id="ar-more-{self.m_items[3].id}"'):]
-        self.assertNotIn(f'data-item-actions="{self.m_items[3].id}"', back[:3000])               # a returned gown has nothing to press
+            more = self.card.index(f'id="ar-more-{item.id}"')
+            block = self.card[self.card.rindex('<div class="ar-gl ar-gl2">', 0, more):more]
+            columns, bar = block.split(f'<div class="ar-gbar" data-item-actions="{item.id}">')
+            self.assertIn('<div class="ar-dates">', columns)
+            self.assertEqual(columns.count("<button"), 0)
+            self.assertIn("Change dates</button>", bar)
+            self.assertIn('class="ar-ib ar-more ar-lb"', bar)
+            self.assertIn(f'aria-controls="ar-more-{item.id}"', bar)
+        self.assertEqual(self.card.count('x-data="{ more: false }"'), 6)                          # 2 walk-in gowns + 4 account gowns
+        self.assertNotIn(f'data-item-actions="{self.m_items[3].id}"', self.card)                 # a returned gown has nothing to press
 
     def test_the_status_words_are_written_out_on_the_gown_line_itself(self):
         more = self.card.index(f'id="ar-more-{self.m_items[2].id}"')

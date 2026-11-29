@@ -63,6 +63,11 @@ class ActiveDropdownBase(TestCase):
         d = self.today + timedelta(days=offset)
         return f"{d:%b} {d.day}, {d.year}"
 
+    def short(self, offset):
+        """A date as the closed line writes it: the year only when it is not this year."""
+        d = self.today + timedelta(days=offset)
+        return f"{d:%b} {d.day}" + ("" if d.year == self.today.year else f", {d.year}")
+
 
 class ClosedLineTests(ActiveDropdownBase):
     def line_of(self, html, reservation):
@@ -70,12 +75,14 @@ class ClosedLineTests(ActiveDropdownBase):
         self.assertIsNotNone(match, "the booking has no line")
         return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", match.group(0)))
 
-    def test_the_line_shows_the_name_the_number_the_cellphone_and_the_two_dates(self):
+    def test_the_line_shows_the_name_the_number_and_the_dates_and_the_cellphone_is_inside(self):
         reservation, _ = self.book("Lorna Reyes", "09181112222", [(2, 6, P, {})], channel=Reservation.Channel.WALK_IN)
         _, html = self.page()
         line = self.line_of(html, reservation)
-        for piece in ("Lorna Reyes", reservation.reference_code, "09181112222", self.day(2), self.day(6)):
+        for piece in ("Lorna Reyes", reservation.reference_code, self.short(2), self.short(6)):
             self.assertIn(piece, line)
+        self.assertNotIn("09181112222", line)                               # the number moved into the opened booking
+        self.assertIn('href="tel:09181112222"', html[html.index('id="ar-panel-%d"' % reservation.id):])
         self.assertNotIn("gowns", line)                                     # one gown: no count
 
     def test_a_many_gown_booking_is_one_line_with_the_first_pickup_and_the_last_return(self):
@@ -89,10 +96,10 @@ class ClosedLineTests(ActiveDropdownBase):
         line = self.line_of(html, reservation)
         raw = re.search(r'<div class="ar-booking" data-booking-id="%d".*?<div class="ar-panel"' % reservation.id, html, re.S).group(0)
         self.assertIn('title="3 gowns in this booking"', raw)                # the cancelled one is not a gown of the booking any more (the pill says just "3")
-        self.assertRegex(raw, r'class="ar-count-pill"[^>]*>\s*<svg.*?</svg>3</span>')
-        self.assertIn(self.day(-9), line)
-        self.assertIn(self.day(10), line)
-        self.assertNotIn(self.day(14), line)
+        self.assertRegex(raw, r'class="ar-count-pill"[^>]*>3 gowns</span>')
+        self.assertIn(self.short(-9), line)
+        self.assertIn(self.short(10), line)
+        self.assertNotIn(self.short(14), line)
         booking = next(r for r in response.context["reservations"] if r.id == reservation.id)
         self.assertEqual((booking.span_start, booking.span_end, booking.gown_count),
                          (self.today - timedelta(days=9), self.today + timedelta(days=10), 3))
@@ -101,8 +108,9 @@ class ClosedLineTests(ActiveDropdownBase):
     def test_a_booking_with_no_cellphone_shows_a_dash_and_no_call_link(self):
         reservation, _ = self.book("Nophone Customer", "", [(3, 7, P, {})], customer=self.customer)
         _, html = self.page()
-        self.assertIn("&mdash;", html[html.index('data-booking-id="%d"' % reservation.id):][:2500])
-        self.assertNotIn('class="ar-phone"', html[html.index('data-booking-id="%d"' % reservation.id):html.index('class="ar-panel"', html.index('data-booking-id="%d"' % reservation.id))])
+        panel = html[html.index('id="ar-panel-%d"' % reservation.id):html.index('class="ar-pay"')]
+        self.assertRegex(panel, r'(?s)<span class="ar-call">.*?<span class="ar-none">&mdash;</span>\s*</span>')
+        self.assertNotIn('class="ar-phone"', panel)
 
     def test_the_cellphone_is_still_a_call_link_and_does_not_open_the_dropdown(self):
         self.book("Call Me", "09175550000", [(3, 7, P, {})])
@@ -113,7 +121,7 @@ class ClosedLineTests(ActiveDropdownBase):
         self.book("Header Check", "09170000000", [(3, 7, P, {})])
         _, html = self.page()
         header = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.search(r'<div class="ar-head ar-act">.*?</div>', html, re.S).group(0))).strip()
-        self.assertEqual(header, "Customer Booking no. Cellphone Pick-up Event Return Rental price")
+        self.assertEqual(header, "Customer Booking no. Pick-up Event Return Balance &amp; Fees")
         self.assertIn("Search by customer, reference, cellphone or gown ID...", html)
 
     def test_the_empty_state_is_still_shown(self):
@@ -132,8 +140,9 @@ class DropdownContentTests(ActiveDropdownBase):
             (-9, -5, RET, {"picked_up_on": self.today - timedelta(days=9), "returned_on": self.today - timedelta(days=5)})], customer=self.customer)
         _, html = self.page()
         # per gown
-        self.assertIn(f'data-kind="pickup" data-item-id="{w1.id}"', html)
-        self.assertIn(f'data-kind="return" data-item-id="{w1.id}"', html)
+        def dates_button(item):
+            return re.search(r'(?s)data-kind="(\w+)" data-item-id="%d".*?data-allow-pickup="(\d)" data-allow-return="(\d)"' % item.id, html)
+        self.assertEqual(dates_button(w1).groups(), ("pickup", "1", "1"))                  # one Change dates button: both days can move
         def button(kind, item):
             return re.search(r'<button[^>]*class="resv-%s-btn[^"]*"[^>]*data-item-id="%d"' % (kind, item.id), html, re.S)
         self.assertIsNotNone(button("mark-pickedup", w1))
@@ -141,7 +150,7 @@ class DropdownContentTests(ActiveDropdownBase):
         self.assertIsNotNone(button("mark-returned", o2))
         self.assertIsNotNone(button("undo-pickup", o2))
         self.assertIsNone(button("mark-pickedup", o2))                                   # a gown that is out cannot be "picked up" again
-        self.assertNotIn(f'data-kind="pickup" data-item-id="{o2.id}"', html)             # already out
+        self.assertEqual(dates_button(o2).groups(), ("return", "0", "1"))               # already out: only the return moves
         for kind in ("mark-pickedup", "mark-returned", "undo-pickup"):
             self.assertIsNone(button(kind, o3))                                          # already back
         self.assertIn('title="Mark as picked up"', html)                                 # the words are on the button, and in the tooltip and the screen-reader label
@@ -158,24 +167,27 @@ class DropdownContentTests(ActiveDropdownBase):
         self.assertIn(reverse("arabela_admin:reservation_cancel_gowns", args=[walkin.id]), html)
         self.assertEqual(html.count("payment-verification/?search="), 2)                  # View
 
-    def test_the_table_shows_the_dates_and_the_price_and_the_gown_line_only_its_name_and_status_words(self):
+    def test_the_line_shows_the_dates_the_payment_column_the_price_and_the_gown_column_only_the_gown(self):
         reservation, [item] = self.book("Columns Check", "09170000001", [(3, 7, P, {})])
         _, html = self.page()
         closed = html[html.index('data-booking-id="%d"' % reservation.id):html.index('id="ar-panel-%d"' % reservation.id)]
         pickup, event, back = self.today + timedelta(days=3), self.today + timedelta(days=5), self.today + timedelta(days=7)
-        self.assertIn("&#8369;3,000", closed)                                        # every admin price carries its thousands comma; it is a column of the table
-        for day in (pickup, event, back):
-            self.assertIn(f"{day:%b} {day.day}, {day.year}", closed)
-        for label in ("Pick-up", "Event", "Return", "Rental price"):
+        for offset in (3, 5, 7):
+            self.assertIn(self.short(offset), closed)
+        for label in ("Pick-up", "Event", "Return", "Balance &amp; Fees"):
             self.assertIn(f'data-label="{label}"', closed)
         panel = html[html.index('id="ar-panel-%d"' % reservation.id):]
-        line = panel[panel.index('<div class="ar-gl ar-gl2">'):panel.index('id="ar-more-%d"' % item.id)]
+        money = panel[panel.index('<div class="ar-pay">'):panel.index('class="ar-paylink"')]
+        self.assertIn("<span>Gown rental</span><b>&#8369;3,000</b>", money)           # every admin price carries its thousands comma
+        for day in (pickup, event, back):
+            self.assertIn(f"{day:%b} {day.day}, {day.year}", panel)
+        line = panel[panel.index('<div class="ar-gl ar-gl2">'):panel.index('<div class="ar-dates">')]
         self.assertIn(item.gown_name, line)
         self.assertIn("Pick-up in 3 days", line)                                     # the status words are on the line itself
         self.assertNotIn("&#8369;", line)                                            # the price and the dates are not repeated there
         self.assertNotIn("ar-gdates", line)
         self.assertRegex(line, r'class="ar-num ar-num--confirmed" role="img" title="Pick-up in 3 days"[^>]*>3</span>')     # green, 3 days to pick-up
-        self.assertEqual(line.count("<button"), 1)                                   # the line itself has no buttons but the dots
+        self.assertEqual(line.count("<button"), 0)                                   # the gown column has no buttons
         card = html[html.index('class="ar-card"'):html.index('x-show="openCustomerModal"')]
         self.assertNotIn("<table", card)                                             # the wide table is gone
 
@@ -188,9 +200,10 @@ class DropdownContentTests(ActiveDropdownBase):
     def test_the_booked_as_name_and_channel_moved_into_the_opened_part(self):
         reservation, _ = self.book("Walk Name", "09170000003", [(3, 7, P, {})], channel=Reservation.Channel.WALK_IN)
         _, html = self.page()
-        strip = html[html.index('id="ar-panel-%d"' % reservation.id):][:900]
+        panel = html[html.index('id="ar-panel-%d"' % reservation.id):html.index('class="ar-pay"')]
+        strip = panel[panel.index('<div class="ar-strip">'):]
         self.assertIn("Walk-in", strip)
-        self.assertNotIn("09170000003", strip)                                           # the number is on the line only
+        self.assertIn('href="tel:09170000003"', strip)                                   # with the number to call
 
     def test_timelines_are_still_one_per_booking(self):
         self.book("Timeline One", "09170000004", [(3, 7, P, {})])

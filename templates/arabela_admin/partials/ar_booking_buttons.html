@@ -1,0 +1,39 @@
+{% comment %}Active Reservations: the buttons that belong to the whole booking. `part` says which: "receipt", "links" (Payment, Customer, Timeline) or "cancel". Needs `r`. With one gown they sit in that gown's bar and More; with several, on the booking's own line.{% endcomment %}{% if part == 'receipt' %}{% if r.has_receipt %}<button type="button" class="ar-ib ar-lb" title="Receipt" aria-label="Receipt of {{ r.display_customer_name }}, {{ r.reference_code }}" @click="arabelaReceipt.open({{ r.id }})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Receipt</button>{% endif %}{% elif part == 'links' %}<a href="{% if paymongo_enabled %}{% url 'arabela_admin:payments' %}?open={{ r.id }}{% else %}{% url 'arabela_admin:payment_verification' %}?search={{ r.display_customer_name|urlencode }}{% endif %}" class="ar-ib ar-lb"
+  title="View payment" aria-label="View payment of {{ r.display_customer_name }}">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Payment
+</a>
+<button type="button"
+  @click="viewingCustomer = { name: '{{ r.display_customer_name|escapejs }}', bookedAs: '{{ r.booked_as_name|escapejs }}', reference: '{{ r.reference_code|escapejs }}', email: '{{ r.customer.email|default:"—"|escapejs }}', phone: '{{ r.phone|default:"—"|escapejs }}', address: '{{ r.address|escapejs }}', city: '{{ r.city|escapejs }}', postal: '{{ r.postal_code|escapejs }}', submitted: '{{ r.created_at|date:"M j, Y"|escapejs }} at {{ r.created_at|date:"g:i A"|escapejs }}' }; openCustomerModal = true"
+  class="ar-ib ar-lb" title="View customer" aria-label="View customer {{ r.display_customer_name }}">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Customer
+</button>
+<button type="button" class="ar-ib ar-lb" :class="openTimeline === {{ r.id }} ? 'is-on' : ''" :aria-pressed="openTimeline === {{ r.id }} ? 'true' : 'false'"
+  @click="openTimeline = (openTimeline === {{ r.id }} ? null : {{ r.id }})"
+  :title="openTimeline === {{ r.id }} ? 'Hide timeline' : 'Show timeline'" title="Show timeline" aria-label="Timeline">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>Timeline
+</button>{% elif part == 'cancel' %}{% if r.can_cancel and not r.cancel_request or r.can_cancel and admin_perms.cancel_bookings %}
+<!-- Only while nothing in the booking has been picked up. Opens the confirm window (partials/cancel_booking.html); nothing happens until the
+     booking code is typed. -->
+<button type="button" class="cb-open-btn{% if r.cancel_urgent %} cb-open-btn--urgent{% endif %}"
+  title="{% if r.cancel_urgent %}The event date has passed and nothing was picked up{% else %}Cancel this booking{% endif %}"
+  {% if admin_perms.cancel_bookings %}data-url="{% url 'arabela_admin:reservation_cancel' r.id %}"{% else %}data-request="1" data-url="{% url 'arabela_admin:cancel_request_create' r.id %}"{% endif %}
+  data-ref="{{ r.reference_code }}"
+  data-customer="{{ r.display_customer_name }}"
+  data-gowns="{{ r.cancel_gowns }}"
+  data-event="{{ r.cancel_event_text }}"
+  data-deposit="&#8369;{{ r.security_deposit|floatformat:'2g' }}"
+  data-back="{{ r.cancel_back }}"
+  data-reason="{{ r.cancel_default_reason }}">{% if admin_perms.cancel_bookings %}Cancel booking{% else %}Request cancellation{% endif %}</button>
+{% endif %}{% if r.show_cancel_unpicked and not r.cancel_request or r.show_cancel_unpicked and admin_perms.cancel_bookings %}
+<!-- A booking where some gowns went out or came back, so it can't be cancelled whole: one button cancels every gown nobody picked up. The
+     exact gowns are sent, so one that changed since this page loaded is refused instead of cancelled by surprise. -->
+<button type="button" class="cb-open-btn{% if r.unpicked_urgent %} cb-open-btn--urgent{% endif %}"
+  title="Cancel the {{ r.unpicked_count }} gowns nobody picked up. Gowns that went out or came back are not touched."
+  data-mode="gowns" data-ids="{{ r.unpicked_ids }}" data-back="{{ r.unpicked_back }}"
+  {% if admin_perms.cancel_bookings %}data-url="{% url 'arabela_admin:reservation_cancel_gowns' r.id %}"{% else %}data-request="1" data-url="{% url 'arabela_admin:cancel_request_create' r.id %}"{% endif %}
+  data-ref="{{ r.reference_code }}"
+  data-customer="{{ r.display_customer_name }}"
+  data-gowns="{{ r.unpicked_names }}"
+  data-event="{{ r.unpicked_event_text }}"
+  data-reason="{{ r.unpicked_default_reason }}">{% if admin_perms.cancel_bookings %}Cancel all not picked up ({{ r.unpicked_count }}){% else %}Request cancellation ({{ r.unpicked_count }}){% endif %}</button>
+{% endif %}{% endif %}

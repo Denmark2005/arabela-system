@@ -4171,7 +4171,7 @@ class ScheduleActionsTests(TestCase):
         self.assertContains(response, f'data-item-id="{waiting.id}"')
         self.assertEqual(response.context["today_iso"], self.today.isoformat())
         self.assertIn(f'data-kind="pickup" data-item-id="{waiting.id}"', html)
-        self.assertIn(f'data-kind="return" data-item-id="{waiting.id}"', html)
+        self.assertRegex(html, r'(?s)data-item-id="%d".{0,200}data-allow-pickup="1" data-allow-return="1"' % waiting.id)   # one button: both days can move
         self.assertRegex(html, r'<button[^>]*class="resv-mark-pickedup-btn[^"]*"[^>]*data-item-id="%d"' % waiting.id)      # an icon button now (its words are the tooltip)
         self.assertNotIn(f'data-kind="pickup" data-item-id="{out.id}"', html)   # already out
         self.assertIn(f'data-kind="return" data-item-id="{out.id}"', html)
