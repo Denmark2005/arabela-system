@@ -25,7 +25,7 @@ class CustomerCancelFreesTheRestDays(Base):
             gown=items[0].gown, start_date=self.today + timedelta(days=60), end_date=self.today + timedelta(days=62),
             reason=GownUnavailability.Reason.CLEANING)
         self.client.force_login(self.customer)
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[items[0].pk]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[items[0].pk]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertFalse(GownUnavailability.objects.filter(auto_for_item__in=items).exists())
         self.assertTrue(GownUnavailability.objects.filter(pk=manual.pk).exists())
@@ -41,7 +41,7 @@ class CustomerCancelFreesTheRestDays(Base):
                                         gown_slug=item.gown.slug, size="M")[0]
         self.assertEqual(outcome(), _UNIT_UNAVAILABLE)                    # resting
         self.client.force_login(self.customer)
-        self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]))
+        self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(outcome(), _UNIT_ASSIGNED)                       # free the moment it is cancelled
 
 

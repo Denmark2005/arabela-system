@@ -493,7 +493,8 @@
                   {% endif %}
                   {% if can_cancel %}
                   <button type="button" aria-label="Cancel reservation" class="inline-flex h-8 w-8 items-center justify-center rounded-[9999px] text-secondary/50 transition-colors hover:bg-red-50 hover:text-[#dc2626]"
-                    data-money-note="{{ reservation.cancel_note }}" onclick="event.stopPropagation(); cancelReservationItem('{% url 'gowns:reservation_item_cancel' item.id %}', this)">
+                    data-reference="{{ reservation.reference_code }}" data-back="{{ reservation.cancel_window.back }}" data-kept="{{ reservation.cancel_window.kept }}" data-can-ask="{% if reservation.cancel_window.can_ask %}1{% endif %}" data-note="{{ reservation.cancel_window.note }}"
+                    onclick="event.stopPropagation(); cancelReservationItem('{% url 'gowns:reservation_item_cancel' item.id %}', this)">
                     <span class="material-symbols-outlined" style="font-size: 1.15rem;">delete</span>
                   </button>
                   {% endif %}
@@ -812,33 +813,6 @@
         return match ? decodeURIComponent(match[1]) : '';
       }
 
-      function cancelReservationItem(url, btn) {
-        arabelaConfirm({
-          title: 'Cancel reservation',
-          message: 'This cannot be undone, and repeated cancellations are recorded on your account.' + (btn.getAttribute('data-money-note') || ''),
-          confirmText: 'Cancel reservation',
-          cancelText: 'Keep it',
-          danger: true,
-        }).then(function (ok) {
-          if (!ok) return;
-          btn.disabled = true;
-          fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-            body: '{}',
-          })
-            .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
-            .then(function (result) {
-              if (!result.ok || !result.data.success) throw new Error(result.data.error || 'Could not cancel this reservation.');
-              window.location.reload();
-            })
-            .catch(function (err) {
-              btn.disabled = false;
-              arabelaAlert({ title: 'Something went wrong', message: err.message || 'Could not cancel this reservation.', danger: true });
-            });
-        });
-      }
-
       // Upload a receipt later: a small window asks for the reference number and the amount typed from the receipt together with the
       // screenshot (partials/proof_details_dialog.html), because the server compares what was typed with the picture. When the server asks
       // the customer to look again, the window comes back with the same entries and the sentence under the box that needs fixing.
@@ -927,6 +901,7 @@
   <script defer src="{% static 'js/proof-details.js' %}?v={{ site_asset_version }}"></script>
   {% include "partials/reservation_hold_banner.html" %}
 {% include "partials/dialog.html" %}
+{% include "partials/cancel_dialog.html" %}
 {% include "partials/proof_details_dialog.html" %}
 </body>
 </html>

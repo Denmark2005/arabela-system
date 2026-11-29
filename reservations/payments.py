@@ -29,7 +29,7 @@ from django.utils import timezone
 from accounts.roles import staff_display_name
 from reservations import gateway, ledger
 from reservations.ledger import ZERO, money, peso
-from reservations.models import Deduction, Payment, ReceiptSequence, Reservation, ReservationStatusEvent
+from reservations.models import CancellationRecord, Deduction, Payment, ReceiptSequence, Reservation, ReservationStatusEvent
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ PAYMENT_EVENT = "Payment received"
 RETURN_EVENT = "Security deposit returned"
 OVER_RETURN_EVENT = "Payment over the deposit returned"          # a cancelled booking: what was paid over the deposit goes back
 REFUND_EVENT = "Money returned"                                  # the refund rule: a cancelled booking, or the rental of a cancelled gown
-DEPOSIT_BACK_EVENT = "Security deposit will be returned"         # the owner gives the deposit back too (the cancel was the shop's fault)
+DEPOSIT_BACK_EVENT = "Security deposit will be returned"         # the owner gives a cancelled booking's deposit back, all or part of it
 DEPOSIT_KEPT_EVENT = "Security deposit kept"
 CANCELLED_KEEPS = "A cancelled booking keeps its deposit, so there is nothing to give back."
 SETTLED_EVENT = "Security deposit settled"          # accounts.customer_emails.EVENT_KINDS emails it under the same words
@@ -200,12 +200,16 @@ def _cancel_return(before, after, payment):
     if not after.refunds_rental:
         why = (f"The booking was cancelled. The security deposit is not refunded; the {peso(after.extra_received)} paid over it for "
                "extra days goes back to the customer.")
+    elif after.deposit_back_too and after.deposit_return < after.deposit_paid:
+        why = (f"The booking was cancelled. The shop returns {peso(after.deposit_return)} of the {peso(after.deposit_paid)} security deposit and "
+               f"keeps {peso(after.deposit_paid - after.deposit_return)}; everything else paid goes back to the customer.")
     elif after.deposit_back_too:
-        why = "The booking was cancelled because of the shop, so everything paid goes back to the customer, the security deposit included."
+        why = "The booking was cancelled and the shop returns the security deposit too, so everything paid goes back to the customer."
     else:
         why = "The booking was cancelled. The shop keeps the security deposit; everything else paid goes back to the customer."
     return {
         "cancelled": True, "refund_rule": after.refunds_rental, "deposit_paid": f"{after.deposit_paid:.2f}", "deposit_back": after.deposit_back_too,
+        "deposit_back_amount": f"{after.deposit_return:.2f}", "deposit_kept_amount": f"{after.deposit_paid - after.deposit_return:.2f}",
         "extra_paid": f"{after.extra_received:.2f}", "rental_paid": f"{paid_for_rental:.2f}",
         "returned_before": f"{before.refunded:.2f}", "returned_now": f"{money(payment.amount):.2f}",
         "still_to_return": f"{after.refund_available:.2f}", "why": why,
@@ -440,6 +444,8 @@ def _notice_text(payment):
                         f"({how}), because it was cancelled. Receipt {payment.receipt_number}.{later}")
             if back.get("refund_rule"):
                 kept = " The security deposit is included." if back.get("deposit_back") else ""
+                if kept and money(back.get("deposit_kept_amount") or 0) > 0:
+                    kept = f" The shop returns {peso(money(back['deposit_back_amount']))} of your security deposit."
                 return (f"{peso(payment.amount)} of your cancelled reservation {code} was returned to you ({how}).{kept} "
                         f"Receipt {payment.receipt_number}.{later}")
             return (f"The {peso(payment.amount)} you paid over the security deposit for {code} was returned ({how}), because the booking was "
@@ -1215,38 +1221,83 @@ def void_deduction(*, deduction_id, reason, user=None, now=None):
     return deduction
 
 
-# ---------------------------------------------------------------- the owner gives a cancelled booking's deposit back too
-def set_deposit_return(*, reservation_id, reason, user=None):
-    """The owner (the views check that) gives the security deposit of a booking cancelled under the refund rule back too, because the cancel was
-    the shop's fault (`reason`, required) -- or, with no reason, keeps it again while none of it has been handed back."""
+# ---------------------------------------------------------------- the owner decides about a cancelled booking's deposit
+ONLY_CANCELLED = "Only a booking cancelled from now on, after it was approved, can have its deposit given back."
+ALREADY_PAID_BACK = "The deposit was already handed back. If that refund was recorded by mistake, cancel its receipt first."
+
+
+def decide_deposit(*, reservation_id, choice, amount=None, message="", user=None):
+    """The owner (the views check that) decides about the security deposit of a booking cancelled under the refund rule: give ALL of it back
+    ("all"), give PART of it back ("part", with `amount`) or KEEP it ("keep"). `message` says why and is what the customer reads (needed
+    for any return, and when answering a customer who asked). It answers the customer's request when there is one, and may be changed
+    while no more than the new amount has been handed back. Only the choice is saved here: the money itself is handed back like any other
+    refund of the booking."""
+    Decision = CancellationRecord.Decision
+    if choice not in Decision.values:
+        raise PaymentError("Choose Return all, Return part or Keep.")
     with transaction.atomic():
         reservation = _lock(reservation_id)
         if reservation.status != Reservation.Status.CANCELLED or not reservation.refunds_rental or not ledger.counts_as_tracked(reservation):
-            raise PaymentError("Only a booking cancelled from now on, after it was approved, can have its deposit given back.", status=409)
+            raise PaymentError(ONLY_CANCELLED, status=409)
         ensure_rows(reservation)
-        reason = (reason or "").strip()
-        if reason:
-            reason = _clean_reason(reason, what="reason for giving the deposit back")
-            if reservation.deposit_refund_reason:
-                raise PaymentError("The deposit is already set to be given back. Please refresh the page.", status=409)
-            if ledger.statement(_fresh(reservation.pk)).deposit_paid <= 0:
-                raise PaymentError("No security deposit was paid on this booking.", status=409)
-        elif not reservation.deposit_refund_reason:
-            raise PaymentError("The deposit is already kept. Please refresh the page.", status=409)
-        Reservation.objects.filter(pk=reservation.pk).update(deposit_refund_reason=reason[:REASON_MAX], updated_at=timezone.now())
+        current = ledger.statement(_fresh(reservation.pk))
+        paid = current.deposit_paid
+        record = CancellationRecord.objects.select_for_update().filter(reservation=reservation).first()
+        waiting = record is not None and record.waiting
+        if choice != Decision.KEEP and paid <= 0:
+            raise PaymentError("No security deposit was paid on this booking.", status=409)
+        if choice == Decision.PART:
+            amount = money(amount or 0)
+            if amount <= 0 or amount >= paid:
+                raise PaymentError(f"Type an amount below {peso(paid)}. To return everything, choose Return all.")
+        back = paid if choice == Decision.ALL else amount if choice == Decision.PART else ZERO
+        if back == current.deposit_return and not waiting:
+            raise PaymentError("The deposit is already kept. Please refresh the page." if back <= 0
+                               else "The deposit is already set to be given back. Please refresh the page.", status=409)
+        if choice != Decision.KEEP or waiting:
+            message = _clean_reason(message, what="message to the customer")
+        message = " ".join(str(message or "").split())[:REASON_MAX]
+        Reservation.objects.filter(pk=reservation.pk).update(
+            deposit_refund_reason="" if choice == Decision.KEEP else message, deposit_return_amount=amount if choice == Decision.PART else None,
+            updated_at=timezone.now())
         after = ledger.statement(_fresh(reservation.pk))
         if after.refunded > after.refundable_total:
-            raise PaymentError("The deposit was already handed back. If that refund was recorded by mistake, cancel its receipt first.", status=409)
-        deposit = peso(after.deposit_paid)
-        if reason:
-            _event(reservation, DEPOSIT_BACK_EVENT, f"The {deposit} security deposit will be returned too: {reason}.")
-            _notify(reservation, None, f"The shop will also return your {deposit} security deposit for {reservation.reference_code}: {reason}.",
-                    subject=f"Your security deposit will be returned - {reservation.reference_code}", heading="Your security deposit")
-        else:
-            _event(reservation, DEPOSIT_KEPT_EVENT, f"The {deposit} security deposit stays with the shop.")
-            _notify(reservation, None, f"A correction on {reservation.reference_code}: the {deposit} security deposit is not refunded.",
-                    subject=f"Your security deposit - {reservation.reference_code}", heading="Your security deposit")
+            raise PaymentError(ALREADY_PAID_BACK, status=409)
+        if record is not None:
+            record.decision, record.decision_note, record.decided_at = choice, message, timezone.now()
+            record.decided_by = user if getattr(user, "pk", None) else None
+            record.decided_by_name = staff_display_name(user) if user is not None else ""
+            record.save(update_fields=["decision", "decision_note", "decided_at", "decided_by", "decided_by_name"])
+        _tell_decision(reservation, choice, back=back, paid=after.deposit_paid, message=message.rstrip(". "), answering=waiting)
     return after
+
+
+def _tell_decision(reservation, choice, *, back, paid, message, answering):
+    """The history line, and the message to the customer, of the owner's decision about the deposit."""
+    code, deposit = reservation.reference_code, peso(paid)
+    if choice == CancellationRecord.Decision.ALL:
+        _event(reservation, DEPOSIT_BACK_EVENT, f"The {deposit} security deposit will be returned too: {message}."[:300])
+        _notify(reservation, None, f"The shop will also return your {deposit} security deposit for {code}: {message}.",
+                subject=f"Your security deposit will be returned - {code}", heading="Your security deposit")
+    elif choice == CancellationRecord.Decision.PART:
+        _event(reservation, DEPOSIT_BACK_EVENT, f"{peso(back)} of the {deposit} security deposit will be returned: {message}."[:300])
+        _notify(reservation, None, f"The shop will return {peso(back)} of your {deposit} security deposit for {code}: {message}.",
+                subject=f"Part of your security deposit will be returned - {code}", heading="Your security deposit")
+    elif answering:
+        _event(reservation, DEPOSIT_KEPT_EVENT, f"The {deposit} security deposit stays with the shop: {message}."[:300])
+        _notify(reservation, None, f"About your request for {code}: the shop keeps the {deposit} security deposit: {message}.",
+                subject=f"Your security deposit - {code}", heading="Your security deposit")
+    else:
+        _event(reservation, DEPOSIT_KEPT_EVENT, f"The {deposit} security deposit stays with the shop.")
+        _notify(reservation, None, f"A correction on {code}: the {deposit} security deposit is not refunded.",
+                subject=f"Your security deposit - {code}", heading="Your security deposit")
+
+
+def set_deposit_return(*, reservation_id, reason, user=None):
+    """Give the whole deposit of a cancelled booking back (`reason` required) -- or, with no reason, keep it again. See decide_deposit."""
+    reason = (reason or "").strip()
+    choice = CancellationRecord.Decision.ALL if reason else CancellationRecord.Decision.KEEP
+    return decide_deposit(reservation_id=reservation_id, choice=choice, message=reason, user=user)
 
 
 # ---------------------------------------------------------------- printing

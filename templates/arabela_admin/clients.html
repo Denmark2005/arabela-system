@@ -34,6 +34,25 @@
       .cl-dot--active { background: #039855; }
       .cl-dot--inactive { background: #98a2b3; }
       .cl-dot--flagged { background: #f79009; }
+      /* The customer record: each cancelled booking, why, and what became of the deposit */
+      .cl-view-card { max-height: calc(100vh - 2.5rem); max-height: calc(100dvh - 2.5rem); }          /* a long record scrolls inside the window */
+      .cl-cancels { margin: .5rem 0 0; padding: 0; list-style: none; max-height: 15rem; overflow-y: auto; border: 1px solid #e4e7ec; border-radius: .75rem; }
+      .cl-cancels li { padding: .65rem .85rem; border-top: 1px solid #f2f4f7; animation: cl-in .3s cubic-bezier(.16,1,.3,1) both; }
+      .cl-cancels li:first-child { border-top: 0; }
+      .cl-c-top { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; margin: 0; font-size: .8125rem; color: #667085; }
+      .cl-c-top a { font-weight: 700; color: #3641f5; text-decoration: underline; text-underline-offset: 3px; }
+      .cl-c-why { margin: .2rem 0 0; font-size: .9375rem; font-weight: 600; color: #1d2939; overflow-wrap: anywhere; }
+      .cl-c-dep { margin: .1rem 0 0; font-size: .8125rem; color: #475467; }
+      .cl-c-asked { border-radius: 999px; padding: .0625rem .55rem; font-weight: 600; background: #ebe9fe; color: #5925dc; }
+      .dark .cl-cancels { border-color: #344054; }
+      .dark .cl-cancels li { border-color: #1d2939; }
+      .dark .cl-c-top { color: #98a2b3; }
+      .dark .cl-c-top a { color: #9cb9ff; }
+      .dark .cl-c-why { color: #f2f4f7; }
+      .dark .cl-c-dep { color: #d0d5dd; }
+      .dark .cl-c-asked { background: rgba(122,90,248,.2); color: #bdb4fe; }
+      @keyframes cl-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { .cl-cancels li { animation: none; } }
       .cl-na { color: #667085; }
       .dark .cl-na { color: #667085; }
       /* A little less air above and below every row. */
@@ -1245,7 +1264,7 @@
                       <td class="px-5 py-4 sm:px-6">
                         <button
                           type="button"
-                          @click="viewingCustomer = { userId: {{ c.id }}, name: '{{ c.display_name|escapejs }}', email: '{{ c.email|default:"—"|escapejs }}', phone: '{{ c.contact_phone|default:"N/A"|escapejs }}', address: '{{ c.contact_address|escapejs }}', city: '{{ c.contact_city|escapejs }}', postal: '{{ c.contact_postal|escapejs }}', registered: '{{ c.date_joined|date:"M j, Y"|escapejs }}', reservations: '{{ c.reservation_count }}', cancellations: '{{ c.cancellation_count }}', submittedCancellations: '{{ c.submitted_cancellations }}', abandonedHolds: '{{ c.abandoned_holds }}', atCancellationLimit: {{ c.at_cancellation_limit|yesno:'true,false' }}, cancelLockedNow: {{ c.cancel_locked_now|yesno:'true,false' }}, cancelLockoutUntil: '{{ c.cancel_lockout_until|date:"M j, g:i A"|default:""|escapejs }}', reservationName: '{{ c.reservation_name|escapejs }}', names: JSON.parse('{{ c.reservation_names_json|escapejs }}'), status: status }; pendingFlagAction = null; flagReasonText = ''; flagReasonError = ''; isViewCustomerModal = true"
+                          @click="viewingCustomer = { userId: {{ c.id }}, name: '{{ c.display_name|escapejs }}', email: '{{ c.email|default:"—"|escapejs }}', phone: '{{ c.contact_phone|default:"N/A"|escapejs }}', address: '{{ c.contact_address|escapejs }}', city: '{{ c.contact_city|escapejs }}', postal: '{{ c.contact_postal|escapejs }}', registered: '{{ c.date_joined|date:"M j, Y"|escapejs }}', reservations: '{{ c.reservation_count }}', cancellations: '{{ c.cancellation_count }}', submittedCancellations: '{{ c.submitted_cancellations }}', abandonedHolds: '{{ c.abandoned_holds }}', atCancellationLimit: {{ c.at_cancellation_limit|yesno:'true,false' }}, cancelLockedNow: {{ c.cancel_locked_now|yesno:'true,false' }}, cancelLockoutUntil: '{{ c.cancel_lockout_until|date:"M j, g:i A"|default:""|escapejs }}', reservationName: '{{ c.reservation_name|escapejs }}', names: JSON.parse('{{ c.reservation_names_json|escapejs }}'), cancels: JSON.parse('{{ c.cancellations_json|escapejs }}'), status: status }; pendingFlagAction = null; flagReasonText = ''; flagReasonError = ''; isViewCustomerModal = true"
                           class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-theme-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 hover:text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03] dark:hover:text-gray-200"
                         >
                           View
@@ -1283,7 +1302,7 @@
   ></div>
   <div
     @click.outside="isViewCustomerModal = false"
-    class="no-scrollbar relative w-full max-w-[700px] overflow-y-auto rounded-3xl bg-white p-4 dark:bg-gray-900 lg:p-8"
+    class="cl-view-card custom-scrollbar relative w-full max-w-[700px] overflow-y-auto rounded-3xl bg-white p-4 dark:bg-gray-900 lg:p-8"
   >
     <button
       @click="isViewCustomerModal = false"
@@ -1352,6 +1371,23 @@
           Remove lock
         </button>
         {% endif %}
+      </div>
+      <!-- Every booking this customer cancelled (or the shop cancelled for them): when, why, and what became of the deposit. -->
+      <div style="grid-column: 1 / -1; min-width: 0;" x-show="(viewingCustomer.cancels || []).length">
+        <p class="text-xs text-gray-500 dark:text-gray-400" x-text="'Cancelled bookings (' + (viewingCustomer.cancels || []).length + ')'">Cancelled bookings</p>
+        <ul class="cl-cancels custom-scrollbar">
+          <template x-for="row in (viewingCustomer.cancels || [])" :key="row.id">
+            <li>
+              <p class="cl-c-top">
+                <a :href="'{% url 'arabela_admin:reservation_records' %}?search=' + encodeURIComponent(row.reference)" x-text="row.reference"></a>
+                <span x-text="row.when + ' \u00b7 by the ' + row.by.toLowerCase()"></span>
+                <span class="cl-c-asked" x-show="row.waiting">Deposit asked</span>
+              </p>
+              <p class="cl-c-why" x-text="row.reason"></p>
+              <p class="cl-c-dep" x-text="'Deposit: ' + row.deposit"></p>
+            </li>
+          </template>
+        </ul>
       </div>
     </div>
     <div x-show="pendingFlagAction" x-cloak class="mt-6 border-t border-gray-100 px-2 pt-6 dark:border-gray-800">

@@ -39,7 +39,7 @@ class RefundBase(OverBase):
         return Reservation.objects.get(pk=attempt.reservation_id)
 
     def customer_cancels(self, reservation):
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.order_by("id").first().pk]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.order_by("id").first().pk]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
 
     def give_back(self, reservation, amount, method="Cash", *, who=None, **extra):
@@ -57,9 +57,12 @@ class CancelledBookingRefundTests(RefundBase):
         reservation = self.full()
         rental, deposit = reservation.rental_subtotal, reservation.security_deposit
         page = self.client.get(reverse("gowns:reservation_item_detail", args=[reservation.items.get().pk])).content.decode()
-        self.assertIn(f"Your PHP {deposit:,.2f} security deposit is not refunded.", page)
-        self.assertIn(f"{rental:,.2f} you paid besides it will be returned to you", page)
-        self.assertIn(f"{rental:,.2f} you paid besides it", self.client.get(reverse("gowns:orders")).content.decode())
+        # the "Cancel reservation?" window is given what comes back and what stays, on both pages
+        facts = (f'data-back="{rental:,.2f}"', f'data-kept="{deposit:,.2f}"', 'data-can-ask="1"')
+        for shown_on in (page, self.client.get(reverse("gowns:orders")).content.decode()):
+            for fact in facts:
+                self.assertIn(fact, shown_on)
+            self.assertIn("Not refunded: security deposit", shown_on)
         self.customer_cancels(reservation)
         reservation.refresh_from_db()
         s = self.statement(reservation)

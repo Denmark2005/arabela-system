@@ -70,7 +70,7 @@
       {% if r.return.rental_paid and r.return.rental_paid != "0.00" %}<div class="rc-row"><span>Gown rental paid</span><span>&#8369;{{ r.return.rental_paid|floatformat:"2g" }}</span></div>{% endif %}
       {% if r.return.extra_paid and r.return.extra_paid != "0.00" %}<div class="rc-row"><span>Extra days paid</span><span>&#8369;{{ r.return.extra_paid|floatformat:"2g" }}</span></div>{% endif %}
       <div class="rc-row"><span>Security deposit</span><span>&#8369;{{ r.return.deposit_paid|floatformat:"2g" }}</span></div>
-      <div class="rc-sub">{% if r.return.deposit_back %}Returned too (the shop's fault){% else %}Kept by the shop (not refunded){% endif %}</div>
+      <div class="rc-sub">{% if not r.return.deposit_back %}Kept by the shop (not refunded){% elif not r.return.deposit_back_amount %}Returned too (the shop's fault){% elif r.return.deposit_kept_amount != "0.00" %}&#8369;{{ r.return.deposit_back_amount|floatformat:"2g" }} returned, &#8369;{{ r.return.deposit_kept_amount|floatformat:"2g" }} kept{% else %}Returned too{% endif %}</div>
     {% else %}
       <div class="rc-row"><span>Paid over the deposit</span><span>&#8369;{{ r.return.extra_paid|floatformat:"2g" }}</span></div>
       <div class="rc-sub">Booking cancelled. The security deposit (&#8369;{{ r.return.deposit_paid|floatformat:"2g" }}) is not refunded.</div>

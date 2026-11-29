@@ -151,7 +151,7 @@ class CancelledAndRejectedBookingsChargeNothingTests(TestCase):
         self.client.force_login(customer)
         before = self.client.get(reverse("gowns:reservation_item_detail", args=[item.pk])).content.decode()
         self.assertIn("off your security deposit", before)
-        self.assertEqual(self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk])).status_code, 200)
+        self.assertEqual(self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]), data={"reason": "event_cancelled"}, content_type="application/json").status_code, 200)
         after = self.client.get(reverse("gowns:reservation_item_detail", args=[item.pk])).content.decode()
         self.assertNotIn("off your security deposit", after)
         self.assertNotIn("Extra days", after)

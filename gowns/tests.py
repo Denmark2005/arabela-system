@@ -408,7 +408,7 @@ class CustomerStatusEventTests(TestCase):
         ) for n in (1, 2)]
 
         response = self.client.post(
-            reverse("gowns:reservation_item_cancel", args=[items[0].id]))
+            reverse("gowns:reservation_item_cancel", args=[items[0].id]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
 
         event = reservation.status_events.get(label="Reservation cancelled")
@@ -423,7 +423,7 @@ class CustomerStatusEventTests(TestCase):
         item = ReservationItem.objects.create(
             reservation=reservation, gown_name="Gown", stage=ReservationItem.Stage.RETURNED,
             rental_date=self.today, return_date=self.today + timedelta(days=3))
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[item.id]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[item.id]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(reservation.status_events.count(), 0)
 
@@ -452,7 +452,7 @@ class CustomerStatusEventTests(TestCase):
             gown=gown, gown_name=gown.name,
             rental_date=self.today + timedelta(days=10), return_date=self.today + timedelta(days=13),
         )
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[cancel_me.id]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[cancel_me.id]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         gown.refresh_from_db()
         self.assertEqual(gown.status, Gown.Status.RESERVED)

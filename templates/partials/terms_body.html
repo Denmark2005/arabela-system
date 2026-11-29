@@ -105,7 +105,8 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <p>All gowns are professionally cleaned and pressed before every rental. Each gown is inspected and prepared in ready-to-wear condition upon pickup. You will receive the gown clean, pressed, and in good condition.</p>
   <p>Upon return, do not wash, dry clean, or attempt to clean the gown yourself. Arabela Gown Rental handles all cleaning and laundering after every rental. Simply return the gown as is after your event and our team will take care of the rest.</p>
   <ul class="terms-list">
-    <li>If the gown is returned with stains, tears, or any form of damage beyond normal wear, our staff will check it and the cost of the repair will be deducted from your security deposit. If the repair costs more than your deposit, the balance will be discussed with you at the shop.</li>
+    <li>If the gown is returned with stains, tears, or any form of damage beyond normal wear, our staff will check it. <span class="terms-strong">The charge depends on how bad the damage is</span>: it is what the repair costs.</li>
+    <li>The charge is deducted from your security deposit, and your receipt and booking page show the amount and the reason. If it is <span class="terms-strong">more than your deposit</span>, you pay the difference at the shop.</li>
     <li>If the gown is lost, the amount to be deducted depends on the gown and will be agreed with you at the shop.</li>
     <li>Always return the gown regardless of its condition so we can determine whether it can be repaired. You are liable for all repair and replacement costs.</li>
   </ul>
@@ -115,7 +116,13 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <h2 class="terms-h"><span class="terms-n">07</span>Rental Fee and Cancellation</h2>
   {% if paymongo_enabled %}<p>The rental fee can be paid in full online when you book, or at the shop on the day of pickup in cash or by scanning the shop's QR code (GCash, Maya or QR Ph).</p>{% else %}<p>Upon confirming a reservation, the full rental fee is to be paid separately on the day of pickup either at the shop in person or via GCash.</p>{% endif %}
   <p class="terms-sub">Cancellations</p>
-  <p>You may cancel your reservation through the website at any time before pick-up, including a reservation that has already been confirmed and paid for. Cancellation attempts are recorded on your account. Once a reservation is confirmed, its <span class="terms-strong">security deposit is not refunded</span> if the reservation is cancelled, whether you cancel it or Arabela cancels it because the gown was not picked up. The extra days fee is not charged on top of it, and <span class="terms-strong">everything else you paid</span> (the rental fee, extra days, or a change of dates) is returned to you: to your GCash or Maya account when you paid that way, otherwise at the shop. If the cancellation is the shop's fault, the shop may also return your security deposit.</p>
+  <p>You may cancel your reservation through the website at any time before pick-up, including a reservation that has already been confirmed and paid for. Cancellation attempts are recorded on your account. Once a reservation is confirmed, its <span class="terms-strong">security deposit is not refunded</span> if the reservation is cancelled, whether you cancel it or Arabela cancels it because the gown was not picked up. The extra days fee is not charged on top of it, and <span class="terms-strong">everything else you paid</span> (the rental fee, extra days, or a change of dates) is returned to you: to your GCash or Maya account when you paid that way, otherwise at the shop. When you cancel on the website, you are asked why.</p>
+  <p class="terms-sub">Asking for your deposit back</p>
+  <ul class="terms-list">
+    <li>You may ask the shop to consider returning your security deposit, <span class="terms-strong">while you cancel on the website or within three (3) days after</span>. You can ask once for each booking.</li>
+    <li>Asking is <span class="terms-strong">not a promise</span>. The owner decides to return all of it, part of it, or none of it, and you are told the answer and why.</li>
+    <li>The shop may also return it without being asked, for example when the cancellation is the shop's fault.</li>
+  </ul>
   <p>If only one gown of your booking is cancelled, its rental fee is no longer charged and any rental you paid for it is returned to you. Your security deposit stays with the booking. A cancelled reservation stays on record at the shop, so please contact Arabela if you would like to book again.</p>
   <p>Both of the following count toward that total, every time:</p>
   <ul class="terms-list">
@@ -147,12 +154,29 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <h2 class="terms-h"><span class="terms-n">09</span>Account, Status and Receipts</h2>
   <p>You are responsible for all activity under your account. Make sure your reservation details, event date, pick-up and return days, and contact information are accurate when submitting a reservation.</p>
   {% if paymongo_enabled %}<p>A reservation paid online is confirmed automatically once the payment is received, and the gown is then officially reserved under your account.</p>
-  <p>The Order Summary &amp; Receipt panel on your reservation — reachable from Reservations — shows the gown, event date, pick-up and return days and the amounts, including anything to be taken from your deposit. Every payment, and every amount returned to you, also gets a numbered receipt you can view and print.</p>{% else %}<p>After submitting a reservation, it will remain in Pending status until you complete the GCash security deposit payment and the admin verifies it. Only after admin verification will your reservation be marked as confirmed and the gown officially reserved under your account.</p>
-  <p>Once your payment is verified, the Order Summary &amp; Receipt panel on your reservation — reachable from Reservations — is your official proof of transaction: the gown, event date, pick-up and return days, amount breakdown, any amount to be taken from your deposit, and the payment proof you uploaded, tied to your reference number. Every payment and deposit return also gets a numbered receipt you can view and print.</p>{% endif %}
+  <p>The Order Summary &amp; Receipt panel on your reservation — reachable from Reservations — shows the gown, event date, pick-up and return days and the amounts, including anything to be taken from your deposit. Every payment, and every amount returned to you, also gets a numbered receipt you can view and download as a PDF.</p>{% else %}<p>After submitting a reservation, it will remain in Pending status until you complete the GCash security deposit payment and the admin verifies it. Only after admin verification will your reservation be marked as confirmed and the gown officially reserved under your account.</p>
+  <p>Once your payment is verified, the Order Summary &amp; Receipt panel on your reservation — reachable from Reservations — is your official proof of transaction: the gown, event date, pick-up and return days, amount breakdown, any amount to be taken from your deposit, and the payment proof you uploaded, tied to your reference number. Every payment and deposit return also gets a numbered receipt you can view and download as a PDF.</p>{% endif %}
 </article>
 
 <article id="terms-payment" class="terms-sec{% if reveal %} terms-reveal{% endif %}">
   <h2 class="terms-h"><span class="terms-n">10</span>Payment Methods</h2>
   {% if paymongo_enabled %}<p>Online — GCash, Maya or QR Ph on {{ payment_provider_label }}'s secure payment page (the security deposit, or the deposit with the full rental fee).<br/>At the shop — cash, or GCash, Maya or QR Ph by scanning the shop's QR code.</p>{% else %}<p>Security Deposit — GCash via website only.<br/>Full Rental Fee — GCash or cash in person at the shop on pickup day.</p>{% endif %}
   <p>No other payment methods are accepted.</p>
+  <p class="terms-sub">Paying safely</p>
+  <ul class="terms-list">
+    {% if paymongo_enabled %}<li>Online payments are made on {{ payment_provider_label }}'s secure page. Arabela does not see or keep your wallet PIN or password.</li>{% endif %}
+    <li>Arabela will <span class="terms-strong">never ask for your PIN, password or one-time code (OTP)</span>. Do not give them to anyone.</li>
+    <li>Every payment and every amount returned to you has a numbered receipt. Keep it, and tell the shop at once if an amount looks wrong.</li>
+  </ul>
+</article>
+
+<article id="terms-id" class="terms-sec{% if reveal %} terms-reveal{% endif %}">
+  <h2 class="terms-h"><span class="terms-n">11</span>Valid ID and Your Privacy</h2>
+  <p>The shop may require a verified valid ID before you can pay online, and for a booking made at the shop. A verified ID counts for <span class="terms-strong">twelve (12) months</span>.</p>
+  <ul class="terms-list">
+    <li>Online, the check is done by the shop's verification service, Didit: you photograph your ID and take a selfie, which are compared to confirm the ID is yours. At the shop, staff may instead look at your original ID and, with your agreement, keep a picture of it.</li>
+    <li>Arabela keeps only the result, the type of ID, and the pictures of its front and back. <span class="terms-strong">Only the shop owner can see the pictures.</span></li>
+    <li>The pictures are deleted <span class="terms-strong">30 days after your last return</span> (a check made at the shop that never became a booking: after 12 hours).</li>
+    <li>Arabela does not keep your selfie or your ID number.</li>
+  </ul>
 </article>

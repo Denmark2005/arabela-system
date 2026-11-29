@@ -305,9 +305,10 @@ def money_between(start=None, end=None, today=None, reservations=None):
             if back and inside(max(back)):
                 kept += statement.deposit_used
                 deposit_kept.append({"reservation": reservation, "day": max(back), "amount": statement.deposit_used, "statement": statement})
-        # A cancelled booking keeps its security deposit (unless the owner gives it back): the shop's money from the day it was cancelled.
-        if statement.cancelled and not statement.deposit_back_too and inside(cancelled_on(reservation)):
-            held_back = max(statement.deposit_paid - returned_split(statement)[0], zero)
+        # A cancelled booking keeps its security deposit (unless the owner gives all or part of it back): the shop's money from the day it
+        # was cancelled.
+        if statement.cancelled and inside(cancelled_on(reservation)):
+            held_back = max(statement.deposit_paid - max(returned_split(statement)[0], statement.deposit_return), zero)
             kept_cancelled += held_back
             if held_back > 0:
                 cancel_kept.append({"reservation": reservation, "day": cancelled_on(reservation), "amount": held_back, "statement": statement})

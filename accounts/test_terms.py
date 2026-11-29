@@ -82,7 +82,7 @@ class AgreementRecordTests(TestCase):
         self.assertEqual(UserProfile.objects.get(user=user).terms_accepted_at, first)
 
     def test_the_version_label_is_a_readable_date(self):
-        self.assertEqual(terms.label(), "Nov 27, 2026")
+        self.assertEqual(terms.label(), "Nov 29, 2026")
 
 
 class AcceptEndpointTests(TestCase):
@@ -210,7 +210,8 @@ class WhoSeesThePopupTests(TestCase):
     def test_the_popup_has_the_damage_and_lost_gown_wording(self):
         self.client.force_login(customer("seer2"))
         html = re.sub(r"\s+", " ", self.html())
-        self.assertIn("the cost of the repair will be deducted from your security deposit", html)
+        self.assertIn("The charge depends on how bad the damage is", html)
+        self.assertIn("The charge is deducted from your security deposit", html)
         self.assertIn("If the gown is lost, the amount to be deducted depends on the gown and will be agreed with you at the shop", html)
 
     def test_a_customer_who_agreed_gets_neither(self):
@@ -259,7 +260,7 @@ class OneTextTests(TestCase):
 
     def test_the_page_keeps_its_reveal_animation_and_the_popup_does_not_hide_anything(self):
         page = self.client.get(reverse("gowns:terms_and_conditions")).content.decode()
-        self.assertEqual(len(re.findall(r'<article id="terms-[a-z]+" class="terms-sec terms-reveal', page)), 10)         # all 10 sections fade in on the page, exactly as before
+        self.assertEqual(len(re.findall(r'<article id="terms-[a-z]+" class="terms-sec terms-reveal', page)), 11)         # all 11 sections fade in on the page
         self.assertIn('class="text-center mb-10 terms-reveal"', page)            # and so does the heading
         self.client.force_login(customer("same_text2"))
         popup = self.client.get(reverse("gowns:homepage")).content.decode()

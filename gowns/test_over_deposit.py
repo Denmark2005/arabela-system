@@ -468,7 +468,7 @@ class DateChangeRequestTests(OverBase):
     def test_cancelling_the_booking_closes_the_request(self):
         reservation = self.booked()
         row = self.request(reservation, ret=13)
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[row.item_id]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[row.item_id]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         row.refresh_from_db()
         self.assertEqual(row.status, R.CLOSED)
@@ -515,7 +515,7 @@ class DateChangeRequestTests(OverBase):
 class CancelledBookingTests(OverBase):
     def test_what_was_paid_over_the_deposit_goes_back_to_the_account_it_came_from(self):
         reservation = self.booked([self.dated(ret=13)], expected_over="200")
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.get().pk]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.get().pk]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertIn("₱200.00 you paid besides it", CustomerMessage.objects.latest("id").body)
         s = self.statement(reservation)
@@ -546,7 +546,7 @@ class CancelledBookingTests(OverBase):
         return reservation
 
     def cancel_it(self, reservation):
-        self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.get().pk]))
+        self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.get().pk]), data={"reason": "event_cancelled"}, content_type="application/json")
 
     def choice(self, reservation):
         with override_settings(PAYMONGO_AUTO_REFUND=True):

@@ -26,7 +26,7 @@ def tracked_bookings():
     """Every booking whose money is tracked (see ledger.counts_as_tracked), with everything the sums read loaded in a few queries."""
     return (
         Reservation.objects.filter(Q(status__in=ledger.LIVE_STATUSES) | Q(status=Reservation.Status.CANCELLED, reviewed_at__isnull=False))
-        .select_related("customer__profile")
+        .select_related("customer__profile", "cancel_record")
         .prefetch_related("items", "payments", "deductions", "receipt_records", dashboard_money.cancel_events())
     )
 

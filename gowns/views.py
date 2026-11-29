@@ -28,7 +28,6 @@ from accounts.services import (
     proof_block_notice,
     record_abandoned_hold,
     record_rejected_proof,
-    sync_cancellation_flag,
 )
 from gowns.context_processors import (
     _RENAMED_COLLECTION_KEYS,
@@ -1726,25 +1725,32 @@ def orders(request):
     )
     for reservation in reservations:
         if any(item.can_customer_cancel for item in reservation.items.all()):
-            reservation.cancel_note = _cancel_money_note(reservation)
+            reservation.cancel_window = cancellation.cancel_window(reservation)
     profile.reservations_last_seen_at = timezone.now()
     profile.save(update_fields=["reservations_last_seen_at"])
     return render(
         request,
         'reservations.html',
-        {"display_name": profile.display_name, "reservations": reservations},
+        {"display_name": profile.display_name, "reservations": reservations, "cancel_reasons": cancellation.CUSTOMER_REASONS,
+         "ask_days": cancellation.ASK_DAYS},
     )
 
 
-def _cancel_money_note(reservation):
-    """What the "Cancel reservation?" question says about money: the deposit that stays with the shop and what comes back."""
-    back, kept = cancellation.back_if_cancelled(reservation)
-    if not reservation.reviewed_at:                    # a screenshot payment the shop has not checked yet
-        return f" The PHP {back:,.2f} you paid over the security deposit will be returned to you: please contact the shop." if back > 0 else ""
-    note = f" Your PHP {kept:,.2f} security deposit is not refunded." if kept > 0 else ""
-    if back > 0:
-        note += f" The PHP {back:,.2f} you paid besides it will be returned to you."
-    return note
+def _deposit_request(reservation, money):
+    """What a cancelled booking's page says about asking for the deposit back: None, or {"state": "can_ask" | "waiting" | "answered", ...}."""
+    if reservation.status != Reservation.Status.CANCELLED:
+        return None
+    record = cancellation.record_of(reservation)
+    if record is None:
+        return None
+    if cancellation.can_ask(reservation, money):
+        return {"state": "can_ask", "until": cancellation.ask_until(record), "deposit": money.deposit_paid}
+    if record.waiting:
+        return {"state": "waiting", "asked": record.asked_at, "note": record.ask_note}
+    if record.decision and record.asked_at:
+        return {"state": "answered", "back": money.deposit_return, "kept": money.deposit_paid - money.deposit_return, "message": record.decision_note,
+                "answered": record.decided_at}
+    return None
 
 
 def _variation_for(reservation, item):
@@ -1830,7 +1836,11 @@ def reservation_item_detail(request, item_id):
             "date_request_dates": date_requests.new_dates_text(date_request) if date_request else "",
             "online_pay": gateway.enabled(),
             "payment_cancelled": request.GET.get("payment") == "cancelled",
-            "cancel_note": _cancel_money_note(reservation) if item.can_customer_cancel else "",
+            "cancel_window": cancellation.cancel_window(reservation) if item.can_customer_cancel else None,
+            "cancel_reasons": cancellation.CUSTOMER_REASONS,
+            "ask_days": cancellation.ASK_DAYS,
+            # a booking this customer cancelled: whether the deposit can still be asked for, or what became of the request
+            "deposit_request": _deposit_request(reservation, money),
             # a cancelled booking: what happened to each kind of money, in the customer's words
             "money_rows": cancellation.money_story(reservation, money, customer=True),
         },
@@ -1876,58 +1886,42 @@ def receipt_download(request, payment_id):
     return response
 
 
+def _posted(request):
+    """The JSON body of a small form post, as a dict ({} when there is none or it is not one)."""
+    try:
+        data = json.loads(request.body or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 @login_required(login_url='accounts:login')
 @require_http_methods(["POST"])
 def reservation_item_cancel(request, item_id):
-    item = get_object_or_404(
-        ReservationItem.objects.select_related('reservation', 'gown'),
-        id=item_id, reservation__customer=request.user,
-    )
-    if not item.can_customer_cancel:
-        return JsonResponse(
-            {"success": False, "error": "This reservation can no longer be cancelled."},
-            status=400,
-        )
-
-    reservation = item.reservation
-    reservation.status = Reservation.Status.CANCELLED
-    reservation.refunds_rental = True          # the shop keeps the deposit; everything else paid goes back (reservations/ledger.py)
-    reservation.save(update_fields=["status", "refunds_rental", "updated_at"])
-    # Reservation-wide, not per-item: cancelling one item cancels the whole booking
-    # (see ReservationItem.can_customer_cancel), so the event must not be filed under
-    # the single gown the customer happened to click Cancel on.
-    ReservationStatusEvent.record(
-        reservation, "Reservation cancelled",
-        detail="Cancelled by the customer.",
-        actor=ReservationStatusEvent.Actor.CUSTOMER,
-    )
-
-    # Mirror/reverse reservation_approve_view's Available->Reserved flip
-    # (arabela_admin/views.py): only revert gowns still sitting at Reserved, so we
-    # don't clobber Out-of-Stock that staff set for unrelated reasons. Also skip it
-    # if this same physical gown is also booked (different, non-overlapping dates)
-    # by another still-active reservation -- cancelling this one must never clobber
-    # the Reserved status that sibling booking still legitimately needs.
-    for sibling in reservation.items.select_related('gown').all():
-        if sibling.stage == ReservationItem.Stage.CANCELLED:
-            continue    # the shop already cancelled this one and released its gown
-        if (sibling.gown_id and sibling.gown.status == Gown.Status.RESERVED
-                and not sibling.gown_held_by_another_active_item):
-            sibling.gown.status = Gown.Status.AVAILABLE
-            sibling.gown.save(update_fields=["status", "updated_at"])
-
-    # The automatic 5-day rest after each gown's rental goes too: a cancelled booking never had a rental to rest from, so those
-    # days must be bookable again right away (rejecting and the shop's own Cancel already do the same).
-    GownUnavailability.objects.filter(auto_for_item__reservation=reservation).delete()
-    # A date change still waiting for payment is no longer needed, and everything paid besides the deposit goes back.
-    date_requests.close(reservation.pk, note="The booking was cancelled.", tell_customer=False)
-    cancellation.tell_money_back(reservation)
-
-    # Repeat cancellations auto-flag the account for admin review (see
-    # accounts.services.CANCELLATION_FLAG_THRESHOLD). No-op below the threshold.
-    sync_cancellation_flag(request.user)
-
+    """The "Cancel reservation?" window: {"reason", "note", "ask_deposit"}. All the rules are in reservations/cancellation.py."""
+    data = _posted(request)
+    try:
+        reservation = cancellation.cancel_by_customer(
+            item_id, request.user, reason_key=str(data.get("reason") or ""), note=str(data.get("note") or ""),
+            ask_deposit=data.get("ask_deposit") is True)
+    except cancellation.CannotCancel as exc:
+        if exc.status == 404:
+            raise Http404
+        return JsonResponse({"success": False, "error": exc.message}, status=exc.status)
     return JsonResponse({"success": True, "status": reservation.status})
+
+
+@login_required(login_url='accounts:login')
+@require_http_methods(["POST"])
+def reservation_item_ask_deposit(request, item_id):
+    """"Ask for my deposit back" on a booking the customer cancelled: {"note"}. Once, within the days after cancelling."""
+    try:
+        cancellation.ask_deposit(item_id, request.user, note=str(_posted(request).get("note") or ""))
+    except cancellation.CannotCancel as exc:
+        if exc.status == 404:
+            raise Http404
+        return JsonResponse({"success": False, "error": exc.message}, status=exc.status)
+    return JsonResponse({"success": True})
 
 
 @_signed_in_or_json

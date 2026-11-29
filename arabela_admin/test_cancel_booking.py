@@ -316,14 +316,14 @@ class CancelledRecordsTests(Base):
     def test_a_customer_cancelled_booking_whose_deposit_was_verified_is_recorded_the_same_way(self):
         reservation, [item] = self.booking(days_late=-5)
         self.client.force_login(self.customer)
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         self.client.force_login(self.staff)
         _, records = self.records()
         record = records[reservation.reference_code]
         self.assertEqual(record["progress"], "Cancelled")
         self.assertEqual(record["cancel"]["by"], "Customer")
-        self.assertEqual(record["cancel"]["why"], "Cancelled by the customer on the website.")
+        self.assertEqual(record["cancel"]["why"], "Event cancelled")
         self.assertIn("was paid and verified on", record["cancel"]["deposit"])
         self.assertIn("It is not refunded.", record["cancel"]["deposit"])
         self.assertEqual(record["depositStatus"], "Paid, not refunded")
@@ -332,7 +332,7 @@ class CancelledRecordsTests(Base):
     def test_a_customer_cancelling_before_the_payment_was_verified_gets_the_message(self):
         reservation, [item] = self.booking(days_late=-5, status=Reservation.Status.PENDING, verified=False, number_from=40)
         self.client.force_login(self.customer)
-        self.assertEqual(self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk])).status_code, 200)
+        self.assertEqual(self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]), data={"reason": "event_cancelled"}, content_type="application/json").status_code, 200)
         self.client.force_login(self.staff)
         _, records = self.records()
         record = records[reservation.reference_code]
@@ -374,5 +374,5 @@ class CancelEmailTests(Base):
         reservation, [item] = self.booking(days_late=-5)
         self.client.force_login(self.customer)
         with self.captureOnCommitCallbacks(execute=True):
-            self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]))
+            self.client.post(reverse("gowns:reservation_item_cancel", args=[item.pk]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(mail.outbox, [])

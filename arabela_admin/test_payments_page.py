@@ -80,7 +80,7 @@ class ThePageTests(Base):
         late = make_booking(stage=ReservationItem.Stage.OVERDUE, ret=-2)
         self.record(late, P.FULL, "5500")
         ctx = self.as_user(self.staff).client.get(reverse("arabela_admin:payments")).context
-        self.assertEqual(ctx["counts"], {"all": 3, "balance": 1, "refund": 1, "late": 1})
+        self.assertEqual(ctx["counts"], {"all": 3, "balance": 1, "refund": 1, "late": 1, "asked": 0})
 
     def test_a_cancelled_booking_that_was_approved_is_listed_with_its_deposit_kept(self):
         booking = make_booking(status=Reservation.Status.CANCELLED)

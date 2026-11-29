@@ -23,7 +23,8 @@ The one rule set the Payments page, the printed receipts, the customer's booking
     paid before it happens (reservations/date_requests.py), and a CANCELLED booking gets what it paid over the deposit back (the
     deposit itself is kept).
   * The refund rule (bookings cancelled since it: Reservation.refunds_rental): the shop keeps the security deposit and gives back
-    everything else that was paid, rental included. The owner may also give the deposit back (Reservation.deposit_refund_reason).
+    everything else that was paid, rental included. The owner may also give the deposit back (Reservation.deposit_refund_reason), all of it
+    or only part (Reservation.deposit_return_amount).
     A single gown cancelled while the booking carries on (ReservationItem.rental_dropped): its rental is no longer counted, and any
     of it already paid is to be given back at once. Rental given back is marked on the payment (Payment.rental_part).
   * Balance still to pay = what is unpaid of the deposit and the rental + any extra owed.
@@ -401,13 +402,18 @@ def statement(reservation, today=None):
     extra_owed = max(overflow - extra_in, ZERO)
     all_returned = bool(live) and all(i.stage == ReservationItem.Stage.RETURNED for i in live)
     refund_rule = cancelled and reservation.refunds_rental
+    # the part of the deposit the owner gives back on such a booking: nothing, all of what was paid, or the amount they chose
+    deposit_return = ZERO
+    if refund_rule and reservation.deposit_refund_reason:
+        chosen = reservation.deposit_return_amount
+        deposit_return = deposit_paid if chosen is None else min(money(chosen), deposit_paid)
     deposit_back_too = refund_rule and bool(reservation.deposit_refund_reason)
     deposit_refundable = deposit_given = deposit_available = rental_to_return = ZERO
     if refund_rule:
-        # Cancelled under the refund rule: the shop keeps the deposit (unless the owner gave it back too); everything else paid is returned.
+        # Cancelled under the refund rule: the shop keeps the deposit (unless the owner gave some or all of it back); everything else paid is returned.
         paid_for_rental = max(core_in - deposit_paid, ZERO)
         extra_credit = extra_in
-        refundable_total = paid_for_rental + extra_in + (deposit_paid if deposit_back_too else ZERO)
+        refundable_total = paid_for_rental + extra_in + deposit_return
         refund_available = max(refundable_total - refunded, ZERO) if tracked else ZERO
         rental_to_return = min(max(paid_for_rental - rental_returned, ZERO), refund_available)
     elif cancelled and reservation.pays_over_deposit:
@@ -476,7 +482,7 @@ def statement(reservation, today=None):
         all_returned=all_returned, balance_core=balance_core, balance_due=balance_due,
         # the refund rule: cancelled gowns' rental no longer counted, rental still to give back, what the shop keeps of a cancelled booking
         rental_dropped=dropped, rental_returned=rental_returned, rental_to_return=rental_to_return, refunds_rental=refund_rule,
-        deposit_back_too=deposit_back_too, deposit_refundable=deposit_refundable, deposit_given=deposit_given, deposit_available=deposit_available, kept=kept,
+        deposit_back_too=deposit_back_too, deposit_return=deposit_return, deposit_refundable=deposit_refundable, deposit_given=deposit_given, deposit_available=deposit_available, kept=kept,
         state=state, state_label="Cancelled" if (state == CANCELLED and deposit_back_too) else STATE_LABELS[state],
     )
 

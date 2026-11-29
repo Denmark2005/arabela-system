@@ -90,8 +90,10 @@ class Reservation(models.Model):
     # Set when a booking is cancelled under the refund rule: the shop keeps the security deposit and gives back everything else the customer paid
     # (rental and extra days), from the Payments page. False = not cancelled, or cancelled before the rule (it stays as it was settled).
     refunds_rental = models.BooleanField(default=False, db_default=False)
-    # Only the OWNER can write it, on such a cancelled booking: why the deposit goes back too (the cancel was the shop's fault). Empty = the deposit is kept.
+    # Only the OWNER can write it, on such a cancelled booking: why the deposit (all or part of it) goes back too. Empty = the deposit is kept.
     deposit_refund_reason = models.CharField(max_length=200, blank=True, default='', db_default='')
+    # With such a reason: how much of the deposit goes back when the owner returns only PART of it. Empty = all of it.
+    deposit_return_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     notes = models.TextField(blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -952,6 +954,58 @@ class ReservationStatusEvent(models.Model):
                 return event
         except Exception:
             return None
+
+
+class CancellationRecord(models.Model):
+    """Why a whole booking was cancelled, and what happened when the customer asked for the security deposit back (reservations/cancellation.py).
+    One row per booking cancelled since reasons are asked for; a booking cancelled before has none."""
+
+    class By(models.TextChoices):
+        CUSTOMER = 'customer', 'Customer'
+        STAFF = 'staff', 'Staff'
+
+    class Reason(models.TextChoices):
+        # what the customer chooses on the website
+        EVENT_CANCELLED = 'event_cancelled', 'Event cancelled'
+        BETTER_GOWN = 'better_gown', 'Found a better gown'
+        CHANGED_DATE = 'changed_date', 'Changed my date'
+        UNEXPECTED_COST = 'unexpected_cost', 'Unexpected cost'
+        # what staff choose in the admin
+        NOT_PICKED_UP = 'no_show', 'Gown not picked up'
+        CUSTOMER_ASKED = 'customer_asked', 'Customer asked to cancel'
+        OTHER = 'other', 'Other'
+
+    class Decision(models.TextChoices):
+        ALL = 'all', 'Return all'
+        PART = 'part', 'Return part'
+        KEEP = 'keep', 'Keep'
+
+    reservation = models.OneToOneField(Reservation, on_delete=models.CASCADE, related_name='cancel_record')
+    by = models.CharField(max_length=10, choices=By.choices)
+    reason = models.CharField(max_length=20, choices=Reason.choices)
+    note = models.CharField(max_length=150, blank=True, default='')        # the customer's own words ("Other"), or the staff note
+    cancelled_at = models.DateTimeField(default=timezone.now)
+    # The customer asking the shop to consider returning the deposit (while cancelling, or in the days after).
+    asked_at = models.DateTimeField(null=True, blank=True)
+    ask_note = models.CharField(max_length=150, blank=True, default='')
+    # The owner's answer ('' = none yet) and what the customer was told.
+    decision = models.CharField(max_length=5, choices=Decision.choices, blank=True, default='')
+    decision_note = models.CharField(max_length=200, blank=True, default='')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    decided_by_name = models.CharField(max_length=150, blank=True, default='')
+
+    class Meta:
+        ordering = ['-cancelled_at', '-id']
+        indexes = [models.Index(fields=['asked_at', 'decision'])]
+
+    @property
+    def waiting(self):
+        """The customer asked for the deposit and the owner has not answered."""
+        return self.asked_at is not None and not self.decision
+
+    def __str__(self):
+        return f"{self.reservation_id}: {self.get_reason_display()}"
 
 
 class ReminderRun(models.Model):

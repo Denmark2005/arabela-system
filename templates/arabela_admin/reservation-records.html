@@ -81,6 +81,20 @@
       .rr-cust, .rr-dates { min-width: 0; }
       .rr-sub { margin: .3rem 0 0 1.4rem; }
       .rr-sub b { white-space: nowrap; }
+      .rr-reason { display: inline-flex; align-items: center; margin-left: .4rem; border-radius: 999px; padding: .0625rem .55rem; font-size: .8125rem; font-weight: 600; background: #f2f4f7; color: #475467; }
+      .dark .rr-reason { background: #1d2939; color: #98a2b3; }
+      .rr-reason--asked { background: #ebe9fe; color: #5925dc; }
+      .dark .rr-reason--asked { background: rgba(122,90,248,.2); color: #bdb4fe; }
+      .rr-reasons { animation: rr-reasons-in .3s cubic-bezier(.16,1,.3,1) both; }
+      .rr-why { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.25rem; border: 1px solid #e4e7ec; border-radius: 999px; padding: .25rem .8rem; background: transparent; font-size: .875rem; font-weight: 500; color: #475467; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+      .rr-why b { font-weight: 700; }
+      .rr-why:hover { border-color: #98a2b3; }
+      .rr-why.is-on { border-color: #465fff; background: #ecf3ff; color: #3641f5; }
+      .dark .rr-why { border-color: #344054; color: #d0d5dd; }
+      .dark .rr-why.is-on { border-color: #7592ff; background: rgba(70,95,255,.18); color: #c2d6ff; }
+      .rrd-asked { margin: 0; }
+      @keyframes rr-reasons-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { .rr-reasons { animation: none; } }
       .rr-dates { font-size: .875rem; color: #475467; font-variant-numeric: tabular-nums; }
       .dark .rr-dates { color: #98a2b3; }
       .ar-booking.is-highlight > .ar-line { background: #ecf3ff; }
@@ -578,6 +592,8 @@
           customTo: '',
           statusFilter: 'All',
           receiptFilter: 'All',
+          // Why a cancelled booking was cancelled (only offered while Cancelled bookings are listed): 'All', a reason, or '__asked'.
+          reasonFilter: 'All',
           // Online / Walk-in / Facebook / Phone (Reservation.channel), or 'All'.
           channelFilter: 'All',
           customerFilter: null,
@@ -669,6 +685,7 @@
 
             // Keep the address bar matching what's on screen, so a reload lands back here.
             this.$watch('search', () => { this.syncUrl(); this.autoDismissed = []; });
+            this.$watch('statusFilter', value => { if (value !== 'Cancelled') { this.reasonFilter = 'All'; } });
             this.$watch('customerFilter', () => this.syncUrl());
             this.$watch('pickupYear', () => this.syncUrl());
             this.$watch('pickupYear', value => { this.pickupYearInput = value; });
@@ -808,6 +825,8 @@
           matches(r) {
             if (!this.inCustomerScope(r)) { return false; }
             if (this.statusFilter !== 'All' && r.progress !== this.statusFilter) { return false; }
+            if (this.reasonFilter === '__asked' && !(r.cancel && r.cancel.waiting)) { return false; }
+            if (this.reasonFilter !== 'All' && this.reasonFilter !== '__asked' && !(r.cancel && r.cancel.reason === this.reasonFilter)) { return false; }
             if (this.receiptFilter === 'has' && (r.paymentIncomplete || !(r.depositStatus === 'Held' || r.depositStatus === 'Return due' || r.depositStatus === 'Returned'))) { return false; }
             if (this.receiptFilter === 'needs' && !this.needsReceipt(r)) { return false; }
             if (this.channelFilter !== 'All' && r.channel !== this.channelFilter) { return false; }
@@ -826,6 +845,19 @@
             const q = this.search.trim().toLowerCase();
             if (q && !r.q.includes(q)) { return false; }
             return true;
+          },
+
+          // The reasons of the cancelled bookings in view, each with its number, the commonest first ("No reason recorded" last).
+          get reasonCounts() {
+            const counts = {};
+            this.scopedRecords.forEach(r => { if (r.cancel) { counts[r.cancel.reason] = (counts[r.cancel.reason] || 0) + 1; } });
+            const last = name => name === 'No reason recorded' ? 1 : 0;
+            return Object.keys(counts).map(name => ({ name: name, count: counts[name] }))
+              .sort((a, b) => last(a.name) - last(b.name) || b.count - a.count || a.name.localeCompare(b.name));
+          },
+
+          get askedCount() {
+            return this.scopedRecords.filter(r => r.cancel && r.cancel.waiting).length;
           },
 
           get visibleRecords() {
@@ -939,6 +971,7 @@
             this.search = '';
             this.channelFilter = 'All';
             this.statusFilter = 'All';
+            this.reasonFilter = 'All';
             this.customFrom = '';
             this.customTo = '';
             this.pickupYear = '';
@@ -988,6 +1021,7 @@
             this.customFrom = '';
             this.customTo = '';
             this.statusFilter = 'All';
+            this.reasonFilter = 'All';
             this.receiptFilter = 'All';
             this.pickupYear = '';
             this.pickupMonthNum = '';
@@ -2535,6 +2569,20 @@
                 </div>
               </div>
 
+              <!-- Cancelled bookings: why they were cancelled. A tap lists only those; the numbers show what happens most. -->
+              <template x-if="statusFilter === 'Cancelled' && reasonCounts.length">
+                <div class="rr-toolbar2 rr-reasons" role="group" aria-label="Why the bookings were cancelled">
+                  <span class="rr-lbl">Why cancelled:</span>
+                  <button type="button" class="rr-why" :class="reasonFilter === 'All' && 'is-on'" :aria-pressed="reasonFilter === 'All' ? 'true' : 'false'" @click="reasonFilter = 'All'">All <b x-text="countFor('cancelled')"></b></button>
+                  <template x-if="askedCount">
+                    <button type="button" class="rr-why" :class="reasonFilter === '__asked' && 'is-on'" :aria-pressed="reasonFilter === '__asked' ? 'true' : 'false'" @click="reasonFilter = '__asked'">Deposit asked <b x-text="askedCount"></b></button>
+                  </template>
+                  <template x-for="why in reasonCounts" :key="why.name">
+                    <button type="button" class="rr-why" :class="reasonFilter === why.name && 'is-on'" :aria-pressed="reasonFilter === why.name ? 'true' : 'false'" @click="reasonFilter = why.name"><span x-text="why.name"></span> <b x-text="why.count"></b></button>
+                  </template>
+                </div>
+              </template>
+
               {% include "arabela_admin/partials/date_focus.html" %}
 
               <div class="rr-toolbar2" x-show="customerFilter !== null" x-cloak>
@@ -2609,6 +2657,7 @@
                             <dd>
                               <span class="rr-badge" :class="progressClass(r.progress)" x-text="r.progress"></span>
                               <span class="rr-fine" x-show="r.cancel" x-text="r.cancel ? r.cancel.by + (r.cancel.when ? ' · ' + r.cancel.when : '') : ''"></span>
+                              <span class="rr-reason" x-show="r.cancel" x-text="r.cancel ? r.cancel.reason : ''" title="Why it was cancelled"></span>
                             </dd>
                           </div>
                           <div>
@@ -2616,6 +2665,7 @@
                             <dd>
                               <span class="rr-badge" :class="depositClass(r.depositStatus)" x-text="r.depositStatus"></span>
                               <span class="rr-fine" x-text="r.deposit"></span>
+                              <span class="rr-reason rr-reason--asked" x-show="r.cancel && r.cancel.waiting" title="The customer asks for the security deposit back">Deposit asked</span>
                             </dd>
                           </div>
                           <div>
@@ -2729,6 +2779,7 @@
                     <dd x-text="viewing.cancel ? viewing.cancel.why : ''"></dd>
                   </div>
                 </dl>
+                <p class="rrd-asked" x-show="viewing.cancel && viewing.cancel.request" x-text="viewing.cancel ? viewing.cancel.request : ''"></p>
                 <p class="rrd-alert-line" x-text="viewing.cancel ? viewing.cancel.deposit : ''"></p>
               </div>
 

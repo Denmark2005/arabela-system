@@ -17,8 +17,8 @@ from django.utils.formats import date_format
 
 from accounts.models import UserProfile
 
-TERMS_UPDATED_ON = date(2026, 11, 27)        # a cancelled booking keeps the deposit and returns the rest; wording matches online payment
-TERMS_UPDATED_TIME = time(23, 45)
+TERMS_UPDATED_ON = date(2026, 11, 29)        # asking for the deposit back, damage charges, paying safely, valid ID and privacy
+TERMS_UPDATED_TIME = time(18, 49)
 
 
 def label():

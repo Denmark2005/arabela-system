@@ -34,7 +34,9 @@ from reservations import gateway
 from reservations import identity as reservation_identity
 from reservations import ledger as reservation_ledger
 from reservations import owner_check as reservation_owner_check
-from reservations.models import CancelRequest, DateChangeRequest, IdentityCheck, Payment, PaymentAttempt, Reservation, ReservationItem
+from reservations.models import (
+    CancellationRecord, CancelRequest, DateChangeRequest, IdentityCheck, Payment, PaymentAttempt, Reservation, ReservationItem,
+)
 
 # What each part of the bell is drawn from. The page includes these templates; the live feed
 # renders the same ones and hands the HTML to the script to swap in.
@@ -557,6 +559,47 @@ def build_items(user):
             url=_searchable("arabela_admin:gown_catalog", g.gown_id),
             when=g.updated_at,
             sort=g.updated_at,
+        ))
+
+    # --- Customers who cancelled on the website, and their requests to get the deposit back (reservations/cancellation.py) ----------
+    # The cancellation shows for three days to everyone; a request stays until the OWNER answers it (only the owner can). One question
+    # to the database for both.
+    recently = timezone.now() - timedelta(days=3)
+    cancellations = list(
+        CancellationRecord.objects.filter(
+            Q(asked_at__isnull=False, decision="", reservation__status=Reservation.Status.CANCELLED)
+            | Q(by=CancellationRecord.By.CUSTOMER, cancelled_at__gte=recently))
+        .select_related("reservation__customer__profile").order_by("-cancelled_at", "-id")[:60])
+    if is_owner:
+        for record in [r for r in cancellations if r.waiting][:10]:
+            booking = record.reservation
+            items.append(_item(
+                key=f"depositask:{booking.id}",
+                kind="payment",
+                level="warning",
+                actor=booking.display_customer_name,
+                text="asks for the security deposit back on",
+                subject=booking.reference_code,
+                module="Payments",
+                url=reverse("arabela_admin:payments") + "?" + urlencode({"open": booking.id}),
+                when=record.asked_at,
+                sort=record.asked_at,
+            ))
+    # (the owner hears of a booking with a request as the request above, and once it is answered it is done)
+    for record in [r for r in cancellations if r.by == CancellationRecord.By.CUSTOMER and r.cancelled_at >= recently
+                   and not (is_owner and r.asked_at is not None)][:10]:
+        booking = record.reservation
+        items.append(_item(
+            key=f"cancelled:{booking.id}",
+            kind="reservation",
+            level="info",
+            actor=booking.display_customer_name,
+            text=f"cancelled ({record.get_reason_display().lower()}):",
+            subject=booking.reference_code,
+            module="Reservations",
+            url=_searchable("arabela_admin:reservation_records", booking.reference_code),
+            when=record.cancelled_at,
+            sort=record.cancelled_at,
         ))
 
     # --- Flagged customers ---------------------------------------------------------

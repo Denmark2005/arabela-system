@@ -72,7 +72,8 @@ def _gown_text(items):
 
 def _deposit_text(s):
     if s.cancelled:
-        kept = "Deposit returned (cancelled)" if s.deposit_back_too else "Deposit kept (cancelled)"
+        kept = (("Deposit partly returned (cancelled)" if s.deposit_return < s.deposit_paid else "Deposit returned (cancelled)")
+                if s.deposit_back_too else "Deposit kept (cancelled)")
         if s.refund_available > 0:
             return f"{kept}, give back {_php(s.refund_available)}"
         if s.refunded > 0:
@@ -128,7 +129,7 @@ def _bar_dates(reservation, items, s):
 def payments_view(request):
     today = timezone.localdate()
     rows = []
-    counts = {"all": 0, ledger.BALANCE: 0, ledger.REFUND: 0, "late": 0}
+    counts = {"all": 0, ledger.BALANCE: 0, ledger.REFUND: 0, "late": 0, "asked": 0}
     bookings = list(tracked_bookings().order_by("-created_at", "-id"))
     see_income = _can(request, "see_income")
     amounts = row_money(bookings, today, see_income)             # each booking's money, once: the boxes and the list's buttons add these up
@@ -145,6 +146,10 @@ def payments_view(request):
         reservation.span_end = max((i.return_date for i in live), default=None)
         reservation.deposit_text = _deposit_text(s)
         reservation.deposit_lines = _deposit_lines(reservation.deposit_text)
+        record = cancellation.record_of(reservation)
+        reservation.deposit_asked = bool(s.cancelled and record and record.waiting)      # the customer waits for the owner's answer
+        if reservation.deposit_asked:
+            counts["asked"] += 1
         reservation.fees = _fee_parts(s)
         reservation.fee_note = " · ".join(f"{p['name']} {_php(p['amount'])}{' so far' if p['growing'] else ''}" for p in reservation.fees)
         reservation.bar = _bar_dates(reservation, items, s)
@@ -192,6 +197,19 @@ def _payment_json(payment, request):
     }
 
 
+def _cancel_info(reservation):
+    record = cancellation.record_of(reservation)
+    line = next(iter(getattr(reservation, "cancel_lines", None) or []), None)
+    by_shop = record.by == record.By.STAFF if record else bool(line and line.label == cancellation.SHOP_CANCEL_LABEL)
+    day = dashboard_money.cancelled_on(reservation)
+    return {
+        "by": "shop" if by_shop else "customer", "when": f"{day:%b} {day.day}, {day.year}", "reason": cancellation.reason_text(record),
+        "request": cancellation.request_line(record), "waiting": bool(record and record.waiting),
+        "answer": (f"Your answer: {record.get_decision_display().lower()}" + (f' - "{record.decision_note}"' if record.decision_note else "")
+                   + (f" ({record.decided_by_name})" if record.decided_by_name else "")) if record and record.decision else "",
+    }
+
+
 def _detail(reservation, request):
     s = ledger.statement(reservation)
     items = list(reservation.items.all())
@@ -216,10 +234,14 @@ def _detail(reservation, request):
                                                        "early_fee", "later_fee", "change_fee", "overdue_fee", "deductions_total", "total_deduction",
                                                        "refundable_total", "refund_available", "balance_due", "extra_owed", "extra_received",
                                                        "rental_dropped", "rental_returned", "rental_to_return", "kept",
-                                                       "deposit_given", "deposit_available", "deposit_refundable", "paid_net")},
+                                                       "deposit_given", "deposit_available", "deposit_refundable", "paid_net", "deposit_return")}
+        | {"deposit_stays": f"{max(s.deposit_paid - s.deposit_return, ledger.ZERO):,.2f}"},     # a cancelled booking: the part the shop keeps
         # what happened to the money of a cancelled booking (or cancelled gown), in words the window shows
         "money": cancellation.money_story(reservation, s),
         "depositReason": reservation.deposit_refund_reason,
+        # a cancelled booking: who cancelled it and why, the customer's request for the deposit, and what the owner can decide
+        "cancelInfo": _cancel_info(reservation) if s.cancelled else None,
+        "canDecide": bool(s.cancelled and s.refunds_rental and s.deposit_paid > 0),
         "feeLines": [{**{k: l[k] for k in ("kind", "label", "gown", "days", "back", "growing", "booked", "agreed", "due", "returned", "pickup", "free_from", "free_until", "until")},
                       "rate": f"{l['rate']:,.0f}", "amount": f"{l['amount']:,.2f}"} for l in s.fee_lines],
         "choices": payments.choices(s),
@@ -343,7 +365,8 @@ def deposit_return_view(request, pk):
 @require_http_methods(["POST"])
 @audited("payment.deposit_exception", "Payments", audit_describe.deposit_exception, sensitive=True)
 def deposit_exception_view(request, pk):
-    """The OWNER gives a cancelled booking's security deposit back too (the shop's fault, {"reason"}), or keeps it again ({"reason": ""})."""
+    """The OWNER decides about a cancelled booking's security deposit: {"choice": "all" | "part" | "keep", "amount", "message"}
+    (reservations/payments.py decide_deposit). The older form {"give", "reason"} still works: all of it, or keep it again."""
     if not _is_admin_staff(request):
         return JsonResponse({"error": "Unauthorized"}, status=401)
     if not _is_owner(request):
@@ -351,11 +374,17 @@ def deposit_exception_view(request, pk):
     data = _body(request)
     if data is None:
         return JsonResponse({"error": "Invalid request."}, status=400)
-    reason = str(data.get("reason") or "").strip()
-    if data.get("give") and not reason:
-        return JsonResponse({"error": "Please write why the deposit goes back."}, status=400)
     try:
-        payments.set_deposit_return(reservation_id=pk, reason=reason if data.get("give") else "", user=request.user)
+        if "choice" in data:
+            choice = str(data.get("choice") or "")
+            payments.decide_deposit(
+                reservation_id=pk, choice=choice, amount=_amount(data.get("amount")) if choice == "part" else None,
+                message=str(data.get("message") or ""), user=request.user)
+        else:
+            reason = str(data.get("reason") or "").strip()
+            if data.get("give") and not reason:
+                return JsonResponse({"error": "Please write why the deposit goes back."}, status=400)
+            payments.set_deposit_return(reservation_id=pk, reason=reason if data.get("give") else "", user=request.user)
     except payments.PaymentError as exc:
         return _fail(exc)
     return _answer(pk, request)

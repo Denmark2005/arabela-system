@@ -1,0 +1,44 @@
+{% comment %}
+  On a booking the customer cancelled: "Ask for my deposit back" while the days to ask are running, then waiting, then the shop's answer.
+  Context: deposit_request (gowns/views.py _deposit_request), item. Class prefix ara-ask.
+{% endcomment %}
+<style>
+  .ara-ask { margin-top: 1.5rem; padding: 1.1rem 1.15rem; border: 1px solid rgba(11, 12, 12, .12); border-radius: 8px; background: #fbfaf8; }
+  .ara-ask__title { margin: 0; font-size: .9375rem; font-weight: 700; color: #1b1c1c; }
+  .ara-ask__text { margin: .35rem 0 0; font-size: .875rem; line-height: 1.6; color: #615e57; }
+  .ara-ask__box { display: block; box-sizing: border-box; width: 100%; min-height: 4.5rem; margin-top: .75rem; padding: .65rem .8rem; border: 1px solid rgba(11, 12, 12, .18); border-radius: 7px;
+    background: #fff; font: inherit; font-size: .9375rem; color: #1b1c1c; resize: vertical; outline: none; }
+  .ara-ask__box:focus { border-color: #1b1c1c; box-shadow: 0 0 0 1px #1b1c1c; }
+  .ara-ask__btn { margin-top: .75rem; min-height: 2.85rem; padding: 0 1.35rem; border: 0; border-radius: 7px; background: #1b1c1c; color: #fff; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer;
+    transition: opacity .2s ease, transform .15s ease; }
+  .ara-ask__btn:hover { opacity: .85; }
+  .ara-ask__btn:active { transform: scale(.97); }
+  .ara-ask__btn:disabled { opacity: .5; cursor: default; }
+  .ara-ask__error { margin: .6rem 0 0; font-size: .8125rem; color: #991b1b; }
+  .ara-ask__error[hidden] { display: none; }
+  .ara-ask__chip { display: inline-block; margin-left: .4rem; padding: .1rem .55rem; border-radius: 9999px; font-size: .75rem; font-weight: 600; vertical-align: 1px; }
+  .ara-ask__chip--wait { background: #fef3c7; color: #92400e; }
+  .ara-ask__chip--yes { background: #d1fae5; color: #065f46; }
+  .ara-ask__chip--no { background: #eeece8; color: #45423c; }
+  @media (max-width: 480px) { .ara-ask__btn { width: 100%; } }
+</style>
+<div class="ara-ask">
+  {% if deposit_request.state == "can_ask" %}
+    <p class="ara-ask__title">Would you like your deposit back?</p>
+    <p class="ara-ask__text">You can ask the shop to consider returning your PHP {{ deposit_request.deposit|floatformat:"2g" }} security deposit until <strong>{{ deposit_request.until|date:"M j, Y" }}</strong>. Asking does not mean it is approved.</p>
+    <textarea class="ara-ask__box" maxlength="150" rows="2" placeholder="Why should the shop consider it? (optional)" aria-label="Why should the shop consider it? (optional)"></textarea>
+    <button type="button" class="ara-ask__btn" data-url="{% url 'gowns:reservation_item_ask_deposit' item.id %}" onclick="askDepositBack(this)">Ask for my deposit back</button>
+    <p class="ara-ask__error" role="alert" hidden></p>
+  {% elif deposit_request.state == "waiting" %}
+    <p class="ara-ask__title">Your deposit request <span class="ara-ask__chip ara-ask__chip--wait">Waiting</span></p>
+    <p class="ara-ask__text">You asked on {{ deposit_request.asked|date:"M j, Y" }}. The shop will answer you here and in your Messages.{% if deposit_request.note %} You wrote: &ldquo;{{ deposit_request.note }}&rdquo;{% endif %}</p>
+  {% else %}
+    {% if deposit_request.back > 0 %}
+      <p class="ara-ask__title">Your deposit request <span class="ara-ask__chip ara-ask__chip--yes">{% if deposit_request.kept > 0 %}Partly approved{% else %}Approved{% endif %}</span></p>
+      <p class="ara-ask__text">The shop will return <strong>PHP {{ deposit_request.back|floatformat:"2g" }}</strong> of your security deposit{% if deposit_request.kept > 0 %} and keep PHP {{ deposit_request.kept|floatformat:"2g" }}{% endif %}.{% if deposit_request.message %} Message from the shop: &ldquo;{{ deposit_request.message }}&rdquo;{% endif %}</p>
+    {% else %}
+      <p class="ara-ask__title">Your deposit request <span class="ara-ask__chip ara-ask__chip--no">Not returned</span></p>
+      <p class="ara-ask__text">The shop keeps the security deposit.{% if deposit_request.message %} Message from the shop: &ldquo;{{ deposit_request.message }}&rdquo;{% endif %}</p>
+    {% endif %}
+  {% endif %}
+</div>

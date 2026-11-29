@@ -422,6 +422,9 @@
                   <p class="text-sm leading-relaxed {% if variation == 'rejected' %}text-red-700/80{% else %}text-secondary/70{% endif %}">
                     {% if variation == "rejected" %}{{ rejection_reason|default:"No specific reason was provided. Please contact us if you'd like more details." }}{% elif gown_cancelled %}Arabela cancelled this gown, so it will not be fulfilled. The rest of your reservation is unchanged. Please check your Messages for the reason, or contact Arabela if you have any questions.{% else %}This reservation was cancelled and will not be fulfilled.{% endif %}
                   </p>
+                  {% if deposit_request and variation == "cancelled" and not gown_cancelled %}
+                  <a href="#payments" class="mt-3 inline-block text-xs font-semibold uppercase tracking-[0.1rem] text-[#dc2626] underline underline-offset-4">{% if deposit_request.state == "can_ask" %}Ask for your deposit back{% elif deposit_request.state == "waiting" %}Deposit request: waiting{% else %}See the answer about your deposit{% endif %}</a>
+                  {% endif %}
                 </div>
               {% else %}
                 <div class="flex flex-col gap-2">
@@ -442,7 +445,7 @@
               {% endif %}
 
               {% if variation == "pending" and item.can_customer_cancel %}
-                <button type="button" onclick="cancelReservationItem('{% url 'gowns:reservation_item_cancel' item.id %}', this)"
+                <button type="button" onclick="cancelReservationItem('{% url 'gowns:reservation_item_cancel' item.id %}', this)" data-reference="{{ reservation.reference_code }}" data-back="{{ cancel_window.back }}" data-kept="{{ cancel_window.kept }}" data-can-ask="{% if cancel_window.can_ask %}1{% endif %}" data-note="{{ cancel_window.note }}"
                   class="w-full bg-white border border-gray-300 text-secondary py-5 text-[0.75rem] font-bold uppercase tracking-[0.2rem] hover:bg-gray-50 transition-colors duration-300 rounded-[6px]">
                   Cancel Reservation
                 </button>
@@ -465,7 +468,7 @@
               </button>
 
               {% if variation == "accepted" and item.can_customer_cancel %}
-                <button type="button" onclick="cancelReservationItem('{% url 'gowns:reservation_item_cancel' item.id %}', this)"
+                <button type="button" onclick="cancelReservationItem('{% url 'gowns:reservation_item_cancel' item.id %}', this)" data-reference="{{ reservation.reference_code }}" data-back="{{ cancel_window.back }}" data-kept="{{ cancel_window.kept }}" data-can-ask="{% if cancel_window.can_ask %}1{% endif %}" data-note="{{ cancel_window.note }}"
                   class="w-full py-3 text-[#615E57] font-body text-xs uppercase tracking-[0.2rem] underline underline-offset-4 hover:text-[#dc2626] transition-all duration-300">
                   Cancel Reservation
                 </button>
@@ -479,7 +482,7 @@
           Payments & Receipts: what the booking owes and has paid, its date change and overdue fees so far, and the Payment Receipts the shop issued (opened in the same
           paper look and downloaded as a PDF). Everything shown is worked out by the system (reservations/ledger.py).
         {% endcomment %}
-        <section class="mt-20 border-t border-black/5 pt-16" id="payments" data-live-region="item-payments">
+        <section class="mt-20 border-t border-black/5 pt-16" id="payments" data-live-region="item-payments" data-live-hold=".ara-ask textarea:not(:placeholder-shown)">
           <h2 class="mb-3 font-headline text-2xl font-extrabold tracking-tight text-[#1b1c1c] md:text-3xl">Payments &amp; Receipts</h2>
           <p class="mb-8 max-w-2xl text-sm leading-relaxed text-secondary/70">What you have paid for {{ reservation.reference_code }}, {% if money.cancelled %}what comes back to you{% else %}what is left to pay at the shop{% endif %}, and your Payment Receipts.</p>
           {% if money.cancelled %}
@@ -499,6 +502,7 @@
             <div class="flex items-center justify-between text-secondary/70"><span>Returned to you</span><span>PHP {{ money.refunded|floatformat:"2g" }}</span></div>
             <div class="flex items-center justify-between text-base font-semibold text-secondary"><span>Still coming back to you</span><span>PHP {{ money.refund_available|floatformat:"2g" }}</span></div>
             {% if money.refund_available > 0 %}<p class="text-secondary/70">The shop will return it to you.{% if site_phone %} Questions? Call <a href="{{ site_phone_tel }}" class="underline underline-offset-4">{{ site_phone }}</a>.{% endif %}</p>{% endif %}
+            {% if deposit_request %}{% include "partials/deposit_request.html" %}{% endif %}
           </div>
           {% else %}
           <div class="max-w-2xl space-y-3 text-sm">
@@ -914,31 +918,32 @@
         return match ? decodeURIComponent(match[1]) : '';
       }
 
-      function cancelReservationItem(url, btn) {
-        arabelaConfirm({
-          title: 'Cancel reservation',
-          message: 'This cannot be undone, and repeated cancellations are recorded on your account.{{ cancel_note|escapejs }}',
-          confirmText: 'Cancel reservation',
-          cancelText: 'Keep it',
-          danger: true,
-        }).then(function (ok) {
-          if (!ok) return;
-          btn.disabled = true;
-          fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-            body: '{}',
+      // "Ask for my deposit back" on a cancelled booking (partials/deposit_request.html).
+      function askDepositBack(btn) {
+        var box = btn.closest('.ara-ask');
+        var note = box.querySelector('textarea');
+        var error = box.querySelector('.ara-ask__error');
+        function ready() { btn.disabled = false; btn.textContent = 'Ask for my deposit back'; }
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+        error.hidden = true;
+        fetch(btn.getAttribute('data-url'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+          body: JSON.stringify({ note: note.value.trim() }),
+        })
+          .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }, function () { return { ok: false, data: {} }; }); })
+          .then(function (result) {
+            if (result.ok && result.data.success) { window.location.reload(); return; }
+            ready();
+            error.textContent = result.data.error || 'Could not send it. Reload the page and try again (you may have been signed out).';
+            error.hidden = false;
           })
-            .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
-            .then(function (result) {
-              if (!result.ok || !result.data.success) throw new Error(result.data.error || 'Could not cancel this reservation.');
-              window.location.reload();
-            })
-            .catch(function (err) {
-              btn.disabled = false;
-              arabelaAlert({ title: 'Something went wrong', message: err.message || 'Could not cancel this reservation.', danger: true });
-            });
-        });
+          .catch(function () {
+            ready();
+            error.textContent = 'Check your connection and try again. Nothing was sent.';
+            error.hidden = false;
+          });
       }
 
       // Pay for new dates: the server opens the payment page for exactly what was asked, and the browser goes there.
@@ -1062,6 +1067,7 @@
   <script defer src="{% static 'js/proof-details.js' %}?v={{ site_asset_version }}"></script>
   {% include "partials/reservation_hold_banner.html" %}
 {% include "partials/dialog.html" %}
+{% include "partials/cancel_dialog.html" %}
 {% include "partials/proof_details_dialog.html" %}
 </body>
 </html>

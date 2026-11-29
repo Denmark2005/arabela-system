@@ -588,7 +588,7 @@ class CustomerSideTests(GownBase):
         sibling = ReservationItem.objects.select_related("reservation").get(pk=self.items[0].pk)
         self.assertTrue(sibling.can_customer_cancel)                                 # a cancelled sibling must not block this
         self.assertFalse(ReservationItem.objects.select_related("reservation").get(pk=self.items[1].pk).can_customer_cancel)
-        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[sibling.pk]))
+        response = self.client.post(reverse("gowns:reservation_item_cancel", args=[sibling.pk]), data={"reason": "event_cancelled"}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         self.reservation.refresh_from_db()
         self.assertEqual(self.reservation.status, Reservation.Status.CANCELLED)

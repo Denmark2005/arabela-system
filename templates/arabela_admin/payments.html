@@ -85,6 +85,15 @@
     .dark .pm-chip--settled, .dark .pm-chip--cancelled, .dark .pm-chip--void { background: #1d2939; color: #98a2b3; }
     .pm-dot--balance { background: #d92d20; }
     .pm-dot--refund { background: #f79009; }
+    .pm-dot--asked { background: #7a5af8; }
+    .pm-chip--asked { background: #ebe9fe; color: #5925dc; margin-top: .25rem; }
+    .dark .pm-chip--asked { background: rgba(122,90,248,.2); color: #bdb4fe; }
+    .pm-asked { animation: pm-asked-in .4s cubic-bezier(.16,1,.3,1) both; }
+    .pm-wf .pm-form.pm-asked, .pm-sheet .pm-form.pm-asked { border-color: #bdb4fe; background: #f4f3ff; }
+    .dark .pm-wf .pm-form.pm-asked, .dark .pm-sheet .pm-form.pm-asked { border-color: rgba(122,90,248,.55); background: rgba(122,90,248,.12); }
+    .pm-asked-title { margin: 0; font-weight: 700; }
+    @keyframes pm-asked-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .pm-asked { animation: none; } }
     .pm-dot--paid { background: #039855; }
     .pm-dot--settled, .pm-dot--cancelled { background: #667085; }
     .pm-empty { padding: 2.5rem 1.25rem; text-align: center; color: #667085; font-size: .9rem; }
@@ -240,6 +249,7 @@
     .pm-sheet.is-back .pm-panel, .pm-sheet.is-back .pm-panel2 { animation-name: pm-in-left; }
     .pm-s2pay, .pm-s2ret, .pm-s2extra { display: grid; align-content: start; gap: .8rem; min-width: 0; }
     .pm-s2extra { grid-column: 1 / -1; }
+    .pm-panel2.is-asked .pm-s2extra { order: -1; }          /* a customer is waiting for an answer: the decision comes first */
     .pm-panel2.only-pay .pm-s2pay, .pm-panel2:not(.only-pay):not(.only-ret) .pm-s2extra { justify-self: center; width: 100%; max-width: 40rem; }
     .pm-panel2.only-pay .pm-s2pay { grid-column: 1 / -1; }
     .pm-panel2.only-ret .pm-s2ret { grid-column: 1 / -1; }
@@ -1575,6 +1585,7 @@
                   <button type="button" class="ar-filter" :class="statusFilter === 'All' && !moneyPick ? 'is-on' : ''" :aria-pressed="statusFilter === 'All' && !moneyPick ? 'true' : 'false'" @click="chooseStatus('All')">All <span class="ar-n" x-text="count('All')">{{ counts.all }}</span></button>
                   <button type="button" class="ar-filter{% if counts.balance %} ar-filter--hot{% endif %}" :class="{ 'is-on': statusFilter === 'balance', 'ar-filter--hot': count('balance') > 0 }" :aria-pressed="statusFilter === 'balance' ? 'true' : 'false'" @click="chooseStatus('balance')" title="Something is still to pay"><span class="ar-dot pm-dot--balance"></span>Balance due <span class="ar-n" x-text="count('balance')">{{ counts.balance }}</span> <span class="pm-pillamt" x-text="pillAmount('balance')"></span></button>
                   <button type="button" class="ar-filter" :class="statusFilter === 'late' ? 'is-on' : ''" :aria-pressed="statusFilter === 'late' ? 'true' : 'false'" @click="chooseStatus('late')" title="A gown is past its return date: its overdue fee is growing each day"><span class="ar-dot ar-dot--overdue"></span>Overdue <span class="ar-n" x-text="count('late')">{{ counts.late }}</span></button>
+                  {% if counts.asked %}<button type="button" class="ar-filter ar-filter--hot" :class="statusFilter === 'asked' ? 'is-on' : ''" :aria-pressed="statusFilter === 'asked' ? 'true' : 'false'" @click="chooseStatus('asked')" title="Customers who cancelled and ask for their security deposit back"><span class="ar-dot pm-dot--asked"></span>Deposit requests <span class="ar-n" x-text="count('asked')">{{ counts.asked }}</span></button>{% endif %}
                   <button type="button" class="ar-filter" :class="statusFilter === 'refund' ? 'is-on' : ''" :aria-pressed="statusFilter === 'refund' ? 'true' : 'false'" @click="chooseStatus('refund')" title="There is money to give back to the customer"><span class="ar-dot pm-dot--refund"></span>Refund due <span class="ar-n" x-text="count('refund')">{{ counts.refund }}</span> <span class="pm-pillamt" x-text="pillAmount('refund')"></span></button>
                   <button type="button" class="ar-filter" :class="statusFilter === 'done' ? 'is-on' : ''" :aria-pressed="statusFilter === 'done' ? 'true' : 'false'" @click="chooseStatus('done')" title="Paid in full or settled"><span class="ar-dot pm-dot--paid"></span>Paid / settled</button>
                 </div>
@@ -1631,7 +1642,7 @@
                   <span></span>
                 </div>
                 {% for r in rows %}
-                <div class="ar-booking pm-row" data-booking-id="{{ r.id }}" data-state="{{ r.stmt.state }}" data-late="{% if r.stmt.overdue_now %}1{% else %}0{% endif %}" data-giveback="{% if r.stmt.refund_available > 0 %}1{% else %}0{% endif %}" data-d-pickup="{{ r.bar.d_pickup }}" data-d-return="{{ r.bar.d_return }}" data-d-event="{{ r.bar.d_event }}" data-d-paid="{{ r.bar.d_paid }}" data-late-pickup="{{ r.bar.late_pickup }}" data-late-return="{{ r.bar.late_return }}" data-late-event="{{ r.bar.late_event }}" data-late-paid="{{ r.bar.late_paid }}" data-search="{{ r.search_text }}" data-money="{{ r.money_json }}" x-show="matches($el)">
+                <div class="ar-booking pm-row" data-booking-id="{{ r.id }}" data-state="{{ r.stmt.state }}" data-late="{% if r.stmt.overdue_now %}1{% else %}0{% endif %}" data-giveback="{% if r.stmt.refund_available > 0 %}1{% else %}0{% endif %}" data-asked="{% if r.deposit_asked %}1{% else %}0{% endif %}" data-d-pickup="{{ r.bar.d_pickup }}" data-d-return="{{ r.bar.d_return }}" data-d-event="{{ r.bar.d_event }}" data-d-paid="{{ r.bar.d_paid }}" data-late-pickup="{{ r.bar.late_pickup }}" data-late-return="{{ r.bar.late_return }}" data-late-event="{{ r.bar.late_event }}" data-late-paid="{{ r.bar.late_paid }}" data-search="{{ r.search_text }}" data-money="{{ r.money_json }}" x-show="matches($el)">
                   <div class="pm-line" role="button" tabindex="0" @click="open({{ r.id }})" @keydown.enter.prevent="open({{ r.id }})" aria-label="Open the payments of {{ r.display_customer_name }}, {{ r.reference_code }}">
                     <div class="ar-who">
                       <span class="ar-dot pm-dot--{{ r.stmt.state }}" role="img" aria-label="{{ r.stmt.state_label }}" title="{{ r.stmt.state_label }}"></span>
@@ -1643,7 +1654,7 @@
                     <div class="pm-dep" data-label="Deposit" title="{{ r.deposit_text }}">{% if r.deposit_lines|length > 1 %}<span class="pm-dep-main">{{ r.deposit_lines.0 }}</span><span class="pm-of">{{ r.deposit_lines.1 }}</span>{% else %}{{ r.deposit_text }}{% endif %}</div>
                     <div class="pm-fees" data-label="Fees">{% if r.fees %}<span class="pm-fee" title="{{ r.fee_note }}">&#8369;{{ r.stmt.late_fee|floatformat:"2g" }}</span><span class="pm-fee-what" title="{{ r.fee_note }}">{% if r.fees|length > 2 %}<span{% if r.fees.0.growing %} class="pm-fee-late"{% endif %}>{{ r.fees.0.name }}</span> &middot; <span>+{{ r.fees|length|add:"-1" }} more</span>{% else %}{% for fee in r.fees %}{% if not forloop.first %} &middot; {% endif %}<span{% if fee.growing %} class="pm-fee-late"{% endif %}>{{ fee.name }}</span>{% endfor %}{% endif %}</span>{% else %}<span class="pm-muted">&mdash;</span>{% endif %}</div>
                     <div class="pm-amt pm-extra" x-show="moneyPick !== ''" x-cloak :data-label="moneyName()" x-text="rowText($el)"></div>
-                    <div class="pm-stat" data-label="Status"><span class="pm-chip pm-chip--{{ r.stmt.state }}">{{ r.stmt.state_label }}</span></div>
+                    <div class="pm-stat" data-label="Status"><span class="pm-chip pm-chip--{{ r.stmt.state }}">{{ r.stmt.state_label }}</span>{% if r.deposit_asked %}<span class="pm-chip pm-chip--asked" title="The customer asks for the security deposit back">Deposit asked</span>{% endif %}</div>
                     <div class="pm-chev" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5l5 5-5 5"/></svg></div>
                   </div>
                 </div>
@@ -1887,6 +1898,19 @@
                     <p class="pm-hint" x-show="d.s.legacy">This booking was made before the Payments page. Its payments above are read from what it already carried.</p>
                     </div>
                     <div class="pm-col">
+                    <!-- A customer asking for the deposit back: it is the first thing to see. -->
+                    <div class="pm-form pm-asked" x-show="d.cancelInfo && d.cancelInfo.waiting">
+                      <p class="pm-asked-title">Deposit request: waiting for an answer</p>
+                      <p class="pm-hint" x-text="d.cancelInfo ? d.cancelInfo.request : ''"></p>
+                      <div class="pm-btns" x-show="d.isOwner && d.canDecide"><button type="button" class="pm-b pm-b--main" @click="goStep(2)">Answer the request</button></div>
+                      <p class="pm-hint" x-show="!d.isOwner">Only the owner can answer it. Please tell the owner.</p>
+                    </div>
+                    <div x-show="d.s.cancelled && d.cancelInfo">
+                      <p class="pm-sec">Why it was cancelled</p>
+                      <div class="pm-lines">
+                        <div class="pm-l"><span><span x-text="d.cancelInfo ? d.cancelInfo.reason : ''"></span><small x-text="d.cancelInfo ? 'Cancelled by the ' + d.cancelInfo.by + ' on ' + d.cancelInfo.when : ''"></small><small x-show="d.cancelInfo && !d.cancelInfo.waiting && d.cancelInfo.request" x-text="d.cancelInfo ? d.cancelInfo.request : ''"></small><small x-show="d.cancelInfo && d.cancelInfo.answer" x-text="d.cancelInfo ? d.cancelInfo.answer : ''"></small></span></div>
+                      </div>
+                    </div>
                     <!-- A cancelled booking: nothing more is collected, so it says what happened to each kind of money. -->
                     <div x-show="d.s.cancelled">
                       <p class="pm-sec">What happened to the money</p>
@@ -1928,7 +1952,7 @@
                     </div>
 
                     <!-- Step 2: what can be done now -- receive money, hand money back, and the owner's extras. -->
-                    <div class="pm-panel2" x-show="step === 2" x-cloak :class="{ 'only-pay': payCol() && !retCol(), 'only-ret': retCol() && !payCol() }">
+                    <div class="pm-panel2" x-show="step === 2" x-cloak :class="{ 'only-pay': payCol() && !retCol(), 'only-ret': retCol() && !payCol(), 'is-asked': !!(d && d.isOwner && d.cancelInfo && d.cancelInfo.waiting) }">
                     <div class="pm-s2pay" x-show="payCol()">
                     <!-- "Pay online": the customer scans this and pays on their phone; the window only shows what the server reads back from {{ payment_provider }}. -->
                     <template x-if="pay">
@@ -1993,7 +2017,7 @@
                         <div class="pm-l" x-show="d.s.extra_credit !== '0.00' && !d.s.cancelled && d.s.all_returned"><span>Extra charge paid before<small>the fees no longer need it</small></span><b x-text="'+' + peso(d.peso.extra_received)"></b></div>
                         <div class="pm-l" x-show="d.s.cancelled && !d.s.refunds_rental"><span>Paid over the deposit<small>the deposit itself is not refunded (cancelled booking)</small></span><b x-text="peso(d.peso.extra_received)"></b></div>
                         <div class="pm-l" x-show="d.s.cancelled && d.s.refunds_rental"><span>Everything paid</span><b x-text="peso(d.peso.received)"></b></div>
-                        <div class="pm-l pm-minus" x-show="d.s.cancelled && d.s.refunds_rental && !d.s.deposit_back_too && d.s.deposit_paid !== '0.00'"><span>Security deposit<small>kept by the shop</small></span><b x-text="'-' + peso(d.peso.deposit_paid)"></b></div>
+                        <div class="pm-l pm-minus" x-show="d.s.cancelled && d.s.refunds_rental && d.peso.deposit_stays !== '0.00'"><span>Security deposit<small x-text="d.s.deposit_back_too ? 'the part the shop keeps' : 'kept by the shop'">kept by the shop</small></span><b x-text="'-' + peso(d.peso.deposit_stays)"></b></div>
                         <div class="pm-l" x-show="!d.s.cancelled && d.s.rental_to_return !== '0.00'"><span>Rental of the cancelled gown<small>goes back now</small></span><b x-text="'+' + peso(d.peso.rental_to_return)"></b></div>
                         <template x-for="(l, li) in (d.s.cancelled || !d.s.all_returned ? [] : d.feeLines)" :key="'rfee' + li">
                           <div class="pm-l pm-minus"><span><span x-text="l.label + ': ' + l.gown"></span><small x-text="l.days + ' day' + (l.days === 1 ? '' : 's') + ' x ' + peso(l.rate) + (l.kind === 'early' ? ' (picked up ' + l.pickup + ', free from ' + l.free_from + ')' : l.kind === 'later' ? ' (return ' + l.until + ', free until ' + l.free_until + ')' : l.kind === 'change' ? ' (booked to return ' + l.booked + ', moved to ' + l.agreed + ')' : ' (it was due back ' + l.agreed + ')')"></small></span><b x-text="'-' + peso(l.amount)"></b></div>
@@ -2027,23 +2051,25 @@
                     </div>
                     </div>
                     <div class="pm-s2extra" x-show="hasOther()">
-                    <!-- Owner only: the cancel was the shop's fault, so the deposit goes back too. -->
-                    <template x-if="d.isOwner && d.s.cancelled && d.s.refunds_rental && d.s.deposit_paid !== '0.00' && !d.s.deposit_back_too">
-                      <details class="pm-form pm-depx">
-                        <summary class="pm-summary">Also give the security deposit back (only when the cancel is the shop's fault)</summary>
+                    <!-- Owner only, a cancelled booking: give back all of the security deposit, part of it, or keep it. The customer is told. -->
+                    <template x-if="d.isOwner && d.canDecide">
+                      <details class="pm-form pm-depx" :class="d.cancelInfo && d.cancelInfo.waiting ? 'pm-asked' : ''" :open="d.cancelInfo && d.cancelInfo.waiting">
+                        <summary class="pm-summary" x-text="decTitle()">Security deposit: give it back or keep it</summary>
                         <div style="display: grid; gap: .7rem; margin-top: .7rem;">
-                          <div><label for="pm-depx-reason">Why? (required, the customer is told)</label><input id="pm-depx-reason" type="text" class="pm-in" x-model="depx" maxlength="200" placeholder="For example: the gown was damaged at the shop"></div>
-                          <p class="pm-err" x-show="formError && formWhere === 'depx'" x-text="formError"></p>
-                          <div class="pm-btns"><button type="button" class="pm-b pm-b--main" @click="depositBack(true)" :disabled="busy" x-text="busy && formWhere === 'depx' ? 'Saving...' : 'Give the deposit back'"></button></div>
+                          <p class="pm-hint" x-show="d.cancelInfo && d.cancelInfo.waiting" x-text="d.cancelInfo ? d.cancelInfo.request : ''"></p>
+                          <p class="pm-hint" x-show="d.s.deposit_back_too" x-text="'Now: ' + peso(d.peso.deposit_return) + ' of the ' + peso(d.peso.deposit_paid) + ' deposit goes back. ' + d.depositReason"></p>
+                          <div class="pm-radios" role="radiogroup" aria-label="What happens to the security deposit">
+                            <label :class="dec.choice === 'all' ? 'is-on' : ''"><input type="radio" name="pm-dec" value="all" x-model="dec.choice" @change="formError = ''" style="accent-color: #465fff;"> <span x-text="'Return all (' + peso(d.peso.deposit_paid) + ')'">Return all</span></label>
+                            <label :class="dec.choice === 'part' ? 'is-on' : ''"><input type="radio" name="pm-dec" value="part" x-model="dec.choice" @change="formError = ''" style="accent-color: #465fff;"> Return part</label>
+                            <label x-show="d.s.deposit_back_too || (d.cancelInfo && d.cancelInfo.waiting)" :class="dec.choice === 'keep' ? 'is-on' : ''"><input type="radio" name="pm-dec" value="keep" x-model="dec.choice" @change="formError = ''" style="accent-color: #465fff;"> Keep it</label>
+                          </div>
+                          <div x-show="dec.choice === 'part'"><label for="pm-dec-amount">Amount to give back (pesos)</label><input id="pm-dec-amount" type="text" inputmode="decimal" class="pm-in" x-model="dec.amount" @input="formError = ''" autocomplete="off" placeholder="0.00"></div>
+                          <p class="pm-hint" x-show="decPreview()" x-text="decPreview()" aria-live="polite"></p>
+                          <div><label for="pm-dec-message" x-text="decNeedsMessage() ? 'Message to the customer (required)' : 'Message to the customer (optional)'">Message to the customer</label><input id="pm-dec-message" type="text" class="pm-in" x-model="dec.message" @input="formError = ''" maxlength="200" placeholder="For example: we understand your event was cancelled" @keydown.enter.prevent="decide()"></div>
+                          <p class="pm-err" x-show="formError && formWhere === 'dec'" x-text="formError"></p>
+                          <div class="pm-btns"><button type="button" class="pm-b pm-b--main" @click="decide()" :disabled="busy || !dec.choice" x-text="busy && formWhere === 'dec' ? 'Saving...' : 'Save decision'">Save decision</button></div>
                         </div>
                       </details>
-                    </template>
-                    <template x-if="d.isOwner && d.s.deposit_back_too">
-                      <div class="pm-form pm-depx">
-                        <p class="pm-hint" x-text="'The security deposit goes back too: ' + d.depositReason"></p>
-                        <p class="pm-err" x-show="formError && formWhere === 'depx'" x-text="formError"></p>
-                        <div class="pm-btns"><button type="button" class="pm-b" @click="depositBack(false)" :disabled="busy">Keep the deposit again</button></div>
-                      </div>
                     </template>
 
                     <details class="pm-form" x-show="d.canVoid && d.canDeduct">
@@ -2118,7 +2144,7 @@
         // "Pay online": the open QR code of the booking in the window (what the server last said about it) and its clock.
         pay: null, payError: '', payBusy: false, payLeft: 0, payEndsAt: 0, payTicks: 0, payTimer: null, payAsking: false,
         ded: { amount: '', reason: '', rid: '' },
-        depx: '',                       // the owner's reason for giving a cancelled booking's deposit back
+        dec: { choice: '', amount: '', message: '' },      // the owner's decision about a cancelled booking's deposit
 
         peso: function (v) { return '₱' + v; },
         fmt: function (v) { return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
@@ -2239,6 +2265,7 @@
             || (filter === 'balance' && state === 'balance')
             || (filter === 'refund' && el.getAttribute('data-giveback') === '1')
             || (filter === 'late' && late)
+            || (filter === 'asked' && el.getAttribute('data-asked') === '1')
             || (filter === 'done' && (state === 'paid' || state === 'settled'));
         },
         // The dates: a booking with a day (pick-up, return, event or money paid) inside them. Under "Overdue" only its overdue gowns count, so
@@ -2261,7 +2288,7 @@
         initFilters: function () {
           var self = this, params = new URLSearchParams(window.location.search);
           if (params.get('search')) { this.search = params.get('search'); }
-          if (['balance', 'late', 'refund', 'done'].indexOf(params.get('status')) !== -1) { this.statusFilter = params.get('status'); }
+          if (['balance', 'late', 'refund', 'done', 'asked'].indexOf(params.get('status')) !== -1) { this.statusFilter = params.get('status'); }
           var dates = arabelaMD.read(params);
           this.dateFrom = dates.from; this.dateTo = dates.to; this.datePick = dates.pick; this.dateKind = dates.kind;
           // (only a choice the "Money" list offers this account)
@@ -2323,7 +2350,7 @@
           else if (c.kind === 'extra') { this.rec.purpose = 'Extra'; }
           var online = data.onlineRefund && data.onlineRefund.available;
           this.ret = { amount: data.canReturn ? (online && data.onlineRefund.part ? data.onlineRefund.part : data.peso.refund_available.replace(/,/g, '')) : '', method: online ? 'PayMongo' : 'Cash', note: '', reference: '', rid: pmUid() };
-          this.depx = '';
+          this.dec = { choice: '', amount: '', message: '' };
           this.ded = { amount: '', reason: '', rid: pmUid() };
           this.formError = ''; this.voiding = null;
           // Only the window's own load carries the QR code: the answers to the other actions leave the one on screen as it is.
@@ -2445,13 +2472,15 @@
         hasOther: function () {
           var d = this.d;
           if (!d) { return false; }
-          return !!((d.canVoid && d.canDeduct) || (d.isOwner && d.s.cancelled && d.s.refunds_rental && d.s.deposit_paid !== '0.00' && !d.s.deposit_back_too) || (d.isOwner && d.s.deposit_back_too));
+          return !!((d.canVoid && d.canDeduct) || (d.isOwner && d.canDecide));
         },
         // The second step's name, from what this booking can have done to it; '' when there is nothing (then there is only the summary).
         stepLabel: function () {
           var d = this.d;
           if (!d) { return ''; }
           var pay = this.payCol(), back = this.retCol();
+          if (d.isOwner && d.canDecide && d.cancelInfo && d.cancelInfo.waiting) { return back ? 'Refund and deposit request' : 'Answer deposit request'; }
+          if (!pay && !back && d.isOwner && d.canDecide) { return 'Security deposit'; }
           if (this.pay && !back) { return 'Pay online'; }
           if (pay && back) { return 'Payment and refund'; }
           if (pay) { return 'Record payment'; }
@@ -2522,14 +2551,36 @@
           if (!s.all_returned) { return 'Give back the cancelled gown\u2019s rental'; }
           return s.rental_to_return !== '0.00' ? 'Hand money back' : 'Hand the security deposit back';
         },
-        // The owner gives a cancelled booking's deposit back too (the shop's fault), or keeps it again.
-        depositBack: function (give) {
-          var self = this, id = this.d.id;
+        // The owner's decision about a cancelled booking's deposit: all of it, part of it, or keep it.
+        decTitle: function () {
+          var d = this.d;
+          if (!d) { return ''; }
+          if (d.cancelInfo && d.cancelInfo.waiting) { return 'Answer the deposit request'; }
+          return d.s.deposit_back_too ? 'Change the decision about the security deposit' : 'Give the security deposit back (all or part)';
+        },
+        decNeedsMessage: function () {
+          return this.dec.choice !== 'keep' || !!(this.d && this.d.cancelInfo && this.d.cancelInfo.waiting);
+        },
+        decAmount: function () { var n = Number(String(this.dec.amount).replace(/,/g, '')); return n > 0 ? n : 0; },
+        decPreview: function () {
+          var d = this.d;
+          if (!d || !this.dec.choice) { return ''; }
+          var paid = Number(String(d.peso.deposit_paid).replace(/,/g, ''));
+          var back = this.dec.choice === 'all' ? paid : this.dec.choice === 'part' ? this.decAmount() : 0;
+          if (this.dec.choice === 'part' && (back <= 0 || back >= paid)) { return 'Type an amount below ' + this.peso(d.peso.deposit_paid) + '.'; }
+          return 'The customer gets back ' + this.peso(this.fmt(back)) + ' of the deposit; the shop keeps ' + this.peso(this.fmt(paid - back)) + '.';
+        },
+        decide: function () {
+          if (!this.dec.choice || this.busy) { return; }
+          var self = this, id = this.d.id, choice = this.dec.choice;
           var send = function () {
-            self.run('depx', self.url(DEPOSIT_BACK, id), { give: give, reason: give ? self.depx : '' },
-              give ? 'The security deposit is added to what is to be given back. The customer has been told.' : 'The security deposit stays with the shop. The customer has been told.');
+            self.run('dec', self.url(DEPOSIT_BACK, id), { choice: choice, amount: choice === 'part' ? self.dec.amount : '', message: self.dec.message },
+              function (data) {
+                if (choice === 'keep') { return 'Saved. The security deposit stays with the shop. The customer has been told.'; }
+                return 'Saved. The customer has been told.' + (data.detail && data.detail.canReturn ? ' ' + self.peso(data.detail.peso.refund_available) + ' is to be given back: open the next step to hand it back.' : '');
+              });
           };
-          if (give) { send(); return; }
+          if (!(choice === 'keep' && this.d.s.deposit_back_too)) { send(); return; }
           adminConfirm({ title: 'Keep the deposit again?', message: 'The customer is told the security deposit is not refunded.', confirmText: 'Keep it', danger: true })
             .then(function (ok) { if (ok) { send(); } });
         },
@@ -2547,7 +2598,10 @@
           var d = this.d, s = d.s, parts = [];
           var whole = this.retNumber() === Number(String(d.peso.refund_available).replace(/,/g, ''));
           if (!whole || s.refunded !== '0.00') { return ''; }
-          if (s.cancelled && s.refunds_rental) { return s.deposit_back_too ? ' That is everything paid, the security deposit included.' : ' The shop keeps the security deposit; everything else paid goes back.'; }
+          if (s.cancelled && s.refunds_rental) {
+            if (!s.deposit_back_too) { return ' The shop keeps the security deposit; everything else paid goes back.'; }
+            return d.peso.deposit_stays === '0.00' ? ' That is everything paid, the security deposit included.' : ' That includes ' + this.peso(d.peso.deposit_return) + ' of the security deposit; the shop keeps ' + this.peso(d.peso.deposit_stays) + '.';
+          }
           if (s.cancelled) { return ' That is what was paid over the deposit; the deposit itself is kept.'; }
           if (!s.all_returned) { return ' That is the rental of the cancelled gown.'; }
           if (s.rental_to_return !== '0.00') { return ' That is the deposit left after any fees, and the rental of the cancelled gown.'; }

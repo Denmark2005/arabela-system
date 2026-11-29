@@ -772,10 +772,16 @@ def deposit_return(ctx):
 
 def deposit_exception(ctx):
     reservation = _reservation(ctx.kwargs.get("pk"))
-    give = bool(ctx.body.get("give")) if isinstance(ctx.body, dict) else False
-    words = "will give back the security deposit too" if give else "keeps the security deposit again"
+    body = ctx.body if isinstance(ctx.body, dict) else {}
+    choice = str(body.get("choice") or "")
+    if choice == "part":
+        words = f"will give back \u20b1{str(body.get('amount') or '')[:20]} of the security deposit"
+    elif choice == "all" or (not choice and body.get("give")):
+        words = "will give back the security deposit too"
+    else:
+        words = "keeps the security deposit"
     return {"summary": f"{words} on the cancelled {_booking_text(reservation)}", "target": _booking_target(reservation), "sensitive": True,
-            "details": _keep(ctx.body, "reason")}
+            "details": _keep(ctx.body, "choice", "amount", "message", "reason")}
 
 
 def deduction_add(ctx):

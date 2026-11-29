@@ -10,7 +10,11 @@ The refund rule (reservations/ledger.py): when a whole booking is cancelled the 
 customer paid (rental, extra days) is to be given back from the Payments page (Reservation.refunds_rental); the owner may give the deposit
 back too. When only some gowns are cancelled, their rental is no longer counted and any of it already paid goes back
 (ReservationItem.rental_dropped); the deposit stays on the booking and is settled with the gowns that really went out
-(Reservation.deposit_returned_on). Who cancelled, when and why are read back from the booking's own status log (ReservationStatusEvent)."""
+(Reservation.deposit_returned_on). Who cancelled and when are read back from the booking's own status log (ReservationStatusEvent); WHY is
+saved in the booking's CancellationRecord, together with the customer's request to get the deposit back: they may ask while cancelling or
+in the ASK_DAYS days after, once; asking is never a promise -- the owner answers (reservations/payments.py decide_deposit)."""
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -19,7 +23,7 @@ from accounts.models import CustomerMessage
 from accounts.services import sync_cancellation_flag
 from gowns.models import Gown, GownUnavailability
 from reservations import date_requests, ledger
-from reservations.models import Reservation, ReservationItem, ReservationStatusEvent
+from reservations.models import CancellationRecord, Reservation, ReservationItem, ReservationStatusEvent
 
 # Written when the CUSTOMER cancels on the website (gowns.views.reservation_item_cancel).
 CUSTOMER_CANCEL_LABEL = "Reservation cancelled"
@@ -40,6 +44,16 @@ REASONS = {
     "other": ("Another reason", ""),
 }
 NOTE_MAX = 150
+
+# What the customer may choose when cancelling on the website, in the order the list shows them.
+CUSTOMER_REASONS = tuple(
+    (choice.value, choice.label) for choice in (
+        CancellationRecord.Reason.EVENT_CANCELLED, CancellationRecord.Reason.BETTER_GOWN, CancellationRecord.Reason.CHANGED_DATE,
+        CancellationRecord.Reason.UNEXPECTED_COST, CancellationRecord.Reason.OTHER,
+    ))
+ASK_DAYS = 3                    # days after the day of cancelling in which the customer may still ask for the deposit
+ASKED_EVENT = "Asked for the security deposit back"
+NO_REASON = "No reason recorded"
 
 
 class CannotCancel(Exception):
@@ -138,6 +152,19 @@ def back_if_cancelled(reservation):
     return booking.upfront_extra, booking.security_deposit          # a screenshot payment the shop has not checked yet
 
 
+def cancel_window(reservation):
+    """What the customer's "Cancel reservation" window says about money: {"back", "kept" (texts like "2,500.00", '' when none), "can_ask",
+    "note"}. A screenshot payment the shop has not checked yet only says what was paid over the deposit."""
+    back, kept = back_if_cancelled(reservation)
+    if not reservation.reviewed_at:
+        note = (f"The PHP {back:,.2f} you paid over the security deposit will be returned to you: please contact the shop." if back > 0 else "")
+        return {"back": "", "kept": "", "can_ask": False, "note": note}
+    return {
+        "back": f"{back:,.2f}" if back > 0 else "", "kept": f"{kept:,.2f}" if kept > 0 else "", "can_ask": kept > 0,
+        "note": "",
+    }
+
+
 def money_story(reservation, statement, *, customer=False):
     """For a CANCELLED booking: one row per kind of money, in plain words -- what happened to the rental, the extra days and the deposit.
     `customer`: the words the customer reads. Each row: {"label", "amount", "note", "tone"} (tone: due, done, kept, muted)."""
@@ -181,7 +208,9 @@ def money_story(reservation, statement, *, customer=False):
             row("Extra days paid", statement.extra_received, kept_word, "kept")
     if statement.deposit_paid > 0:
         if statement.deposit_back_too:
-            returning("Security deposit", statement.deposit_paid, " (the shop's fault)")
+            returning("Security deposit", statement.deposit_return)
+            if statement.deposit_return < statement.deposit_paid:
+                row("Security deposit, the rest", statement.deposit_paid - statement.deposit_return, kept_word, "kept")
         else:
             row("Security deposit", statement.deposit_paid, kept_word, "kept")
     elif statement.deposit > 0:
@@ -201,13 +230,26 @@ def rental_back_if_gowns_cancelled(statement, items):
 def tell_money_back(reservation):
     """After the CUSTOMER cancelled: the message about what comes back to them, when there is anything."""
     amount = money_back(reservation)
-    if amount <= 0 or not reservation.has_account:
+    record = record_of(reservation)
+    asked = bool(record and record.asked_at)
+    may_ask = False
+    if record is not None and not asked:
+        booking = _money_booking(reservation.pk)
+        may_ask = can_ask(booking, ledger.statement(booking))
+    if (amount <= 0 and not asked and not may_ask) or not reservation.has_account:
         return
     how = "the shop will send it back" if reservation.reviewed_at else "please contact the shop"
+    about_back = f" The {ledger.peso(amount)} you paid besides it will be returned to you: {how}." if amount > 0 else ""
+    if asked:
+        deposit = " You asked the shop to consider returning your security deposit; it will answer you."
+    elif may_ask:
+        deposit = (" The security deposit is not refunded. You can ask the shop to consider returning it until "
+                   f"{date_format(ask_until(record), 'M j')}: open the reservation.")
+    else:
+        deposit = " The security deposit is not refunded."
     CustomerMessage.objects.create(
         recipient_id=reservation.customer_id, category=CustomerMessage.Category.PAYMENT,
-        body=(f"You cancelled {reservation.reference_code}. The security deposit is not refunded. The {ledger.peso(amount)} you paid besides "
-              f"it will be returned to you: {how}."))
+        body=f"You cancelled {reservation.reference_code}.{deposit}{about_back}"[:500])
 
 
 def _release_gowns(items):
@@ -227,6 +269,7 @@ def _cancel_whole(reservation, items, *, staff_name, reason_key, note):
     reservation.status = Reservation.Status.CANCELLED
     reservation.refunds_rental = True          # the shop keeps the deposit; everything else paid goes back (reservations/ledger.py)
     reservation.save(update_fields=["status", "refunds_rental", "updated_at"])
+    _save_record(reservation, by=CancellationRecord.By.STAFF, reason=reason_key, note=note)
 
     shop_reason = reason[0] + (f" - {note}" if note else "")
     customer_reason = reason[1] or note
@@ -421,7 +464,10 @@ def deposit_line(reservation):
     """The plain sentence staff read on a cancelled booking about the deposit."""
     if reservation.reviewed_at:
         back = money_back(reservation)
-        fate = (f"The owner gives it back: {reservation.deposit_refund_reason}." if reservation.deposit_refund_reason else "It is not refunded.")
+        part = reservation.deposit_return_amount
+        some = f"{_peso(part)} of it" if part is not None and part < reservation.security_deposit else "it"
+        fate = (f"The owner gives {some} back: {reservation.deposit_refund_reason.rstrip('.')}." if reservation.deposit_refund_reason
+                else "It is not refunded.")
         return (f"Deposit {_peso(reservation.security_deposit)} was paid and verified on {_day(reservation.reviewed_at)}. "
                 f"{fate}" + (f" {_peso(back)} still has to be given back (Payments)." if back > 0 else ""))
     return "Cancelled before the payment was verified."
@@ -431,14 +477,177 @@ def cancellation_facts(reservation, events):
     """{'by', 'when', 'why', 'deposit'} for a Cancelled booking. `events` = that booking's ReservationStatusEvent rows."""
     cancel = next((e for e in reversed(events) if e.label in (CUSTOMER_CANCEL_LABEL, SHOP_CANCEL_LABEL)), None)
     note = next((e for e in reversed(events) if e.label == STAFF_NOTE_LABEL), None)
-    by, why = "Customer", "Cancelled by the customer on the website."
+    record = record_of(reservation)
+    by, why = "Customer", reason_text(record)
     if cancel is not None and cancel.label == SHOP_CANCEL_LABEL:
         name, _, shop_reason = (note.detail if note else "").partition(": ")
         by = f"Staff ({name})" if name and shop_reason else "Staff"
-        why = shop_reason or cancel.detail or "No reason recorded."
+        why = shop_reason or cancel.detail or NO_REASON
     return {
         "by": by,
         "when": _day(cancel.occurred_at) if cancel else "",
         "why": why,
+        "reason": record.get_reason_display() if record else NO_REASON,        # the short name the lists filter and count by
+        "request": request_line(record),
+        "waiting": bool(record and record.waiting),
         "deposit": deposit_line(reservation),
     }
+
+
+def record_of(reservation):
+    """The booking's CancellationRecord, or None. Load lists with select_related("cancel_record") so this costs no question per booking."""
+    try:
+        return reservation.cancel_record
+    except CancellationRecord.DoesNotExist:
+        return None
+
+
+def reason_text(record):
+    """'Event cancelled', 'Other: my family moved', or "No reason recorded" for a booking cancelled before reasons were asked for."""
+    if record is None:
+        return NO_REASON
+    label = record.get_reason_display()
+    return f"{label}: {record.note}" if record.note else label
+
+
+def request_line(record):
+    """One plain sentence about the customer's request for the deposit ('' when they never asked)."""
+    if record is None or record.asked_at is None:
+        return ""
+    said = f' They wrote: "{record.ask_note}"' if record.ask_note else ""
+    asked = f"Asked for the deposit back on {_day(record.asked_at)}.{said}"
+    if record.waiting:
+        return f"{asked} Waiting for the owner's answer."
+    return f"{asked} Answered on {_day(record.decided_at)}." if record.decided_at else asked
+
+
+def deposit_outcome(reservation, statement):
+    """A few words for lists: what became of a cancelled booking's security deposit."""
+    record = record_of(reservation)
+    if not statement.tracked:
+        return "Never verified"
+    if statement.deposit_paid <= 0:
+        return "No deposit paid"
+    if record is not None and record.waiting:
+        return "Asked back: waiting for the owner"
+    if statement.deposit_back_too:
+        back = statement.deposit_return
+        # money handed back goes against the rental first, then the extra days, then the deposit (like money_story)
+        before = max(statement.received - statement.extra_received - statement.deposit_paid, ledger.ZERO) + statement.extra_received
+        done = min(max(statement.refunded - before, ledger.ZERO), back)
+        words = f"{_peso(back)} returned" if done >= back else f"{_peso(back)} to return"
+        return words + (f", {_peso(statement.deposit_paid - back)} kept" if back < statement.deposit_paid else "")
+    return f"{_peso(statement.deposit_paid)} kept"
+
+
+def _save_record(reservation, *, by, reason, note):
+    record, _ = CancellationRecord.objects.update_or_create(
+        reservation=reservation, defaults={"by": by, "reason": reason, "note": note, "cancelled_at": timezone.now()})
+    reservation.cancel_record = record
+    return record
+
+
+# ---------------------------------------------------------------- the customer cancels, and may ask for the deposit
+def customer_reason_or_error(reason_key, note):
+    """The trimmed note of a reason the customer may choose, else CannotCancel."""
+    if reason_key not in dict(CUSTOMER_REASONS):
+        raise CannotCancel("Please choose why you are cancelling. If you do not see the list, refresh the page.")
+    note = " ".join(str(note or "").split())[:NOTE_MAX]
+    if reason_key == CancellationRecord.Reason.OTHER and not note:
+        raise CannotCancel("Please write your reason.")
+    return note
+
+
+def cancel_by_customer(item_id, user, *, reason_key, note, ask_deposit=False):
+    """The customer's "Cancel reservation": the whole booking of one of THEIR gowns. Raises CannotCancel (nothing is changed) when it can't be
+    done. Safe against a double tap or the shop working on the same booking: the booking row is locked and everything is checked again.
+
+    `note`: their own words -- the reason when they chose "Other", else (only when they ask for the deposit) why the shop should consider it."""
+    with transaction.atomic():
+        found = ReservationItem.objects.filter(id=item_id, reservation__customer=user).values_list("reservation_id", flat=True).first()
+        if found is None:
+            raise CannotCancel("Reservation not found.", 404)
+        Reservation.objects.select_for_update(of=("self",)).filter(pk=found).first()
+        item = ReservationItem.objects.select_related("reservation", "gown").get(id=item_id)
+        if not item.can_customer_cancel:
+            raise CannotCancel("This reservation can no longer be cancelled.")
+        note = customer_reason_or_error(reason_key, note)
+        reservation = item.reservation
+        reservation.status = Reservation.Status.CANCELLED
+        reservation.refunds_rental = True          # the shop keeps the deposit; everything else paid goes back (reservations/ledger.py)
+        reservation.save(update_fields=["status", "refunds_rental", "updated_at"])
+        is_other = reason_key == CancellationRecord.Reason.OTHER
+        record = _save_record(reservation, by=CancellationRecord.By.CUSTOMER, reason=reason_key, note=note if is_other else "")
+        # Reservation-wide, not per-item: cancelling one item cancels the whole booking (see ReservationItem.can_customer_cancel), so the
+        # event must not be filed under the single gown the customer happened to click Cancel on.
+        ReservationStatusEvent.record(
+            reservation, CUSTOMER_CANCEL_LABEL, detail=f"Cancelled by the customer. Reason: {reason_text(record)}"[:300],
+            actor=ReservationStatusEvent.Actor.CUSTOMER)
+
+        # The gowns are free again (the reverse of approving: only those still Reserved, and never one another live booking still needs),
+        # and the automatic 5-day rest after each rental goes too: a cancelled booking never had a rental to rest from.
+        live = [sibling for sibling in reservation.items.select_related("gown").all() if sibling.stage != ReservationItem.Stage.CANCELLED]
+        _release_gowns(live)
+        GownUnavailability.objects.filter(auto_for_item__reservation=reservation).delete()
+        # A date change still waiting for payment is no longer needed.
+        date_requests.close(reservation.pk, note="The booking was cancelled.", tell_customer=False)
+        if ask_deposit and _deposit_paid(reservation.pk) > 0:
+            _ask(reservation, record, "" if is_other else note)
+        tell_money_back(reservation)
+
+    # Counts toward the customer's cancellation limits like any cancelled reservation (see accounts.services).
+    sync_cancellation_flag(user)
+    return reservation
+
+
+def _money_booking(reservation_id):
+    """A booking freshly read with everything a statement and its record need."""
+    return Reservation.objects.select_related("cancel_record").prefetch_related(
+        "items", "payments", "deductions", "receipt_records").get(pk=reservation_id)
+
+
+def _deposit_paid(reservation_id):
+    """The security deposit the shop has verified as paid on this booking."""
+    statement = ledger.statement(_money_booking(reservation_id))
+    return statement.deposit_paid if statement.tracked else ledger.ZERO
+
+
+def _ask(reservation, record, note):
+    record.asked_at = timezone.now()
+    record.ask_note = " ".join(str(note or "").split())[:NOTE_MAX]
+    record.save(update_fields=["asked_at", "ask_note"])
+    ReservationStatusEvent.record(
+        reservation, ASKED_EVENT, detail=record.ask_note or "The shop will answer. Asking does not mean it is approved.",
+        actor=ReservationStatusEvent.Actor.CUSTOMER)
+
+
+def ask_until(record):
+    """The last day on which this cancellation's deposit may still be asked for."""
+    return timezone.localtime(record.cancelled_at).date() + timedelta(days=ASK_DAYS)
+
+
+def can_ask(reservation, statement, today=None):
+    """True while the CUSTOMER may still ask for the deposit of a booking they cancelled themselves."""
+    record = record_of(reservation)
+    return bool(
+        record is not None and record.by == CancellationRecord.By.CUSTOMER and record.asked_at is None and not record.decision
+        and reservation.status == Reservation.Status.CANCELLED and reservation.refunds_rental and statement.tracked
+        and statement.deposit_paid > 0 and not statement.deposit_back_too
+        and (today or timezone.localdate()) <= ask_until(record))
+
+
+def ask_deposit(item_id, user, *, note=""):
+    """"Ask for my deposit back" after cancelling. Once per booking, within ASK_DAYS days. Raises CannotCancel when it can't be done."""
+    with transaction.atomic():
+        found = ReservationItem.objects.filter(id=item_id, reservation__customer=user).values_list("reservation_id", flat=True).first()
+        if found is None:
+            raise CannotCancel("Reservation not found.", 404)
+        Reservation.objects.select_for_update(of=("self",)).filter(pk=found).first()
+        reservation = _money_booking(found)
+        record = record_of(reservation)
+        if record is not None and record.asked_at is not None:
+            raise CannotCancel("You already asked. The shop will answer you.", 409)
+        if not can_ask(reservation, ledger.statement(reservation)):
+            raise CannotCancel("The deposit of this reservation can no longer be asked for here. Please contact the shop.", 409)
+        _ask(reservation, record, note)
+    return reservation

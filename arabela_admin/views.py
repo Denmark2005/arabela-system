@@ -1094,11 +1094,13 @@ def _deposit_state(reservation, live_items, today):
     to_hand_back = statement.refund_available - statement.rental_to_return
     if statement.cancelled:
         # Listed only when the owner gives the deposit back (_deposit_bookings): the gowns never went out, so no fee comes out of it.
-        left = max(statement.deposit_paid - deposit_back, Decimal("0"))
+        left = max(statement.deposit_return - deposit_back, Decimal("0"))
         to_hand_back = min(left, statement.refund_available)
+        stays = statement.deposit_paid - statement.deposit_return
         if to_hand_back > 0:
             state = "Return due"
-            notes.append(f"{ledger.peso(to_hand_back)} to hand back: booking cancelled, the deposit goes back")
+            some = f"part of the deposit goes back, {ledger.peso(stays)} stays with the shop" if stays > 0 else "the deposit goes back"
+            notes.append(f"{ledger.peso(to_hand_back)} to hand back: booking cancelled, {some}")
             if statement.refund_available > to_hand_back:
                 notes.append(f"{ledger.peso(statement.refund_available - to_hand_back)} rental to give back too (Payments)")
         else:
@@ -1106,7 +1108,8 @@ def _deposit_state(reservation, live_items, today):
             if handed_back:
                 when = timezone.localtime(max(p.paid_at for p in handed_back)).date()
                 how = " and ".join(methods)
-            notes.append(f"{ledger.peso(deposit_back)} handed back" + (f" ({how})" if how else "") + " after the cancellation")
+            notes.append(f"{ledger.peso(deposit_back)} handed back" + (f" ({how})" if how else "") + " after the cancellation"
+                         + (f", {ledger.peso(stays)} kept by the shop" if stays > 0 else ""))
     elif reservation.deposit_returned_at:
         state = "Returned"
         when = timezone.localtime(reservation.deposit_returned_at).date()
@@ -1143,7 +1146,8 @@ def _deposit_state(reservation, live_items, today):
     if state == "Held":
         held = statement.deposit_paid - deposit_back
     elif state == "Return due":
-        held = statement.deposit_paid - deposit_back - (Decimal("0") if statement.cancelled else statement.deposit_used)
+        # (a cancelled booking: only what is still to go back is held for the customer; any part the owner keeps is the shop's)
+        held = to_hand_back if statement.cancelled else statement.deposit_paid - deposit_back - statement.deposit_used
     else:
         held = Decimal("0")
     return {
@@ -1488,7 +1492,7 @@ def reservation_records_view(request):
     today = timezone.localdate()
     owner = _is_owner(request)
     reservations = reservation_timeline.attach_to_reservations(
-        Reservation.objects.select_related("customer__profile", "recorded_by", "identity_check")
+        Reservation.objects.select_related("customer__profile", "recorded_by", "identity_check", "cancel_record")
         .prefetch_related(
             Prefetch("items", queryset=ReservationItem.objects.select_related("gown").order_by("rental_date", "id")),
             Prefetch(
@@ -1517,6 +1521,8 @@ def reservation_records_view(request):
     records = []
     for r in reservations:
         items = list(r.items.all())
+        cancel = (reservation_cancellation.cancellation_facts(r, cancel_events[r.id])
+                  if r.status == Reservation.Status.CANCELLED else None)
         start, end = _reservation_window(items)
         booked = timezone.localtime(r.created_at)
         money = reservation_ledger.statement(r, today)         # what the booking still owes: worked out by the system (reservations/ledger.py)
@@ -1583,7 +1589,7 @@ def reservation_records_view(request):
             # Verification instead, which already reads this exact ?search= param.
             "depositLink": (
                 reverse("arabela_admin:payments") + "?" + urlencode({"open": r.id})
-                if r.status == Reservation.Status.CANCELLED and money.refund_available > 0
+                if r.status == Reservation.Status.CANCELLED and (money.refund_available > 0 or cancel["waiting"])
                 else reverse("arabela_admin:security_deposits") + "?" + urlencode({"search": r.reference_code})
                 if r.status in _SCHEDULED_STATUSES
                 else reverse("arabela_admin:payment_verification") + "?" + urlencode({"search": r.reference_code})
@@ -1591,17 +1597,15 @@ def reservation_records_view(request):
                 else ""
             ),
             "depositLinkLabel": (
-                "Give the money back in Payments" if r.status == Reservation.Status.CANCELLED and money.refund_available > 0
+                "Answer the deposit request in Payments" if cancel and cancel["waiting"]
+                else "Give the money back in Payments" if r.status == Reservation.Status.CANCELLED and money.refund_available > 0
                 else "Open in Security Deposits" if r.status in _SCHEDULED_STATUSES
                 else "Open in Payment Verification" if deposit_status == "Awaiting verification"
                 else "See the payment in Payment Verification" if deposit_status == "Paid, not refunded"
                 else ""
             ),
-            # Only a Cancelled booking has this: who cancelled it, when, why, and where the deposit stands.
-            "cancel": (
-                reservation_cancellation.cancellation_facts(r, cancel_events[r.id])
-                if r.status == Reservation.Status.CANCELLED else None
-            ),
+            # Only a Cancelled booking has this: who cancelled it, when, why, the customer's deposit request and where the deposit stands.
+            "cancel": cancel,
             "receipts": [_receipt_row(rec, today, request.user) for rec in r.receipt_records.all()],
             # The GCash reference number of the payment (the one the customer typed, else the one read from the receipt), as GCash prints it.
             "gcashReference": (r.reference_info or {}).get("reference", ""),
@@ -1630,6 +1634,7 @@ def reservation_records_view(request):
                 r.notebook_number,
                 r.reference_code, r.proof_search_text, *[i.gown_name for i in items],
                 *[i.gown.gown_id for i in items if i.gown_id],
+                cancel["why"] if cancel else "",
             ])).lower(),
         })
 
@@ -4230,6 +4235,33 @@ def _reservation_names(reservations):
     return [groups[primary]] + [g for key, g in groups.items() if key != primary]
 
 
+def _cancellation_history():
+    """{customer id: [their cancelled bookings, newest first]} for the customer record: when, which booking, who cancelled it, why and what
+    became of the deposit. A handful of questions to the database however many customers there are."""
+    bookings = list(
+        Reservation.objects.filter(status=Reservation.Status.CANCELLED, customer__isnull=False)
+        .select_related("cancel_record")
+        .prefetch_related("items", "payments", "deductions", "receipt_records", dashboard_money.cancel_events()))
+    history = defaultdict(list)
+    for r in bookings:
+        record = reservation_cancellation.record_of(r)
+        day = dashboard_money.cancelled_on(r)
+        line = next(iter(r.cancel_lines), None)
+        if record is not None:
+            by_shop = record.by == record.By.STAFF
+        else:
+            by_shop = line is not None and line.label == reservation_cancellation.SHOP_CANCEL_LABEL
+        history[r.customer_id].append({
+            "id": r.id, "reference": r.reference_code, "when": date_format(day, "M j, Y"), "sort": day.isoformat(),
+            "by": "Shop" if by_shop else "Customer", "reason": reservation_cancellation.reason_text(record),
+            "deposit": reservation_cancellation.deposit_outcome(r, reservation_ledger.statement(r)),
+            "waiting": bool(record and record.waiting),
+        })
+    for rows in history.values():
+        rows.sort(key=lambda row: (row["sort"], row["id"]), reverse=True)
+    return history
+
+
 @_require_admin_staff
 def clients_view(request):
     now = timezone.now()
@@ -4246,6 +4278,8 @@ def clients_view(request):
         )
         .order_by("-date_joined")
     )
+
+    history = _cancellation_history()
 
     for c in customers:
         profile = getattr(c, "profile", None)
@@ -4288,6 +4322,7 @@ def clients_view(request):
         # Everything the search box should match, lower-cased once here.
         c.reservation_names_search = " ".join(n["name"] for n in names).lower()
         c.reservation_names_json = json.dumps(names)
+        c.cancellations_json = json.dumps(history.get(c.pk, []))
         c.is_new_this_month = (
             c.date_joined.year == now.year and c.date_joined.month == now.month
         )
