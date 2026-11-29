@@ -246,7 +246,7 @@
     .pm-ret-grid { display: grid; gap: .7rem; }
     .pm-ret-a, .pm-ret-b { display: grid; align-content: start; gap: .7rem; min-width: 0; }
     .pm-panel2.only-ret .pm-ret-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; }
-    .pm-panel2 details[open] > div { animation: pm-drop .25s ease both; }
+    .pm-panel2 details.pm-form[open] > div { animation: pm-drop .25s ease both; }
     /* the bar at the bottom */
     .pm-wf { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .85rem 1.5rem 1rem; border-top: 1px solid #f2f4f7; }
     .dark .pm-wf { border-color: #1d2939; }
@@ -269,7 +269,7 @@
       .pm-wb, .pm-wf { padding-left: .9rem; padding-right: .9rem; }
       .pm-wf .pm-next { flex: 1 1 auto; }
     }
-    @media (prefers-reduced-motion: reduce) { .pm-win, .pm-sheet, .pm-panel, .pm-panel2, .pm-body > .pm-ok, .pm-body > .pm-voidbox, .pm-panel2 details[open] > div, .pm-wf .pm-err { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .pm-win, .pm-sheet, .pm-panel, .pm-panel2, .pm-body > .pm-ok, .pm-body > .pm-voidbox, .pm-panel2 details.pm-form[open] > div, .pm-wf .pm-err { animation: none; } }
     .pm-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
     .pm-sum > div { padding: .7rem .85rem; border: 1px solid #e4e7ec; border-radius: .8rem; }
     .dark .pm-sum > div { border-color: #1d2939; }
@@ -361,6 +361,108 @@
     .pm-filters .pm-in { width: auto; min-width: 9rem; }
     .pm-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; padding: .85rem 1rem 1.1rem; font-size: .85rem; color: #667085; }
     @media (max-width: 640px) { .pm-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pm-win { padding: .5rem; } .pm-wh, .pm-wb { padding-left: 1rem; padding-right: 1rem; } .pm-table { display: block; overflow-x: auto; } }
+
+    /* ---- The booking window reads big: it uses most of the screen, and its words, amounts, buttons and boxes are larger. The list behind keeps its sizes. ---- */
+    .pm-win { padding: .75rem; }
+    .pm-sheet { max-width: 88rem; height: calc(100vh - 1.5rem); height: calc(100dvh - 1.5rem); max-height: 62rem; }
+    .pm-sheet .pm-wh { padding: .85rem 1.75rem .75rem; }
+    .pm-sheet .pm-wt { font-size: 1.5rem; line-height: 1.25; }
+    .pm-sheet .pm-ws { font-size: 1.0625rem; }
+    .pm-sheet .pm-x { width: 3rem; height: 3rem; }
+    .pm-sheet .pm-x svg { width: 1.35rem; height: 1.35rem; }
+    .pm-sheet .pm-steps { gap: .75rem; padding: .85rem 1.75rem 0; }
+    .pm-sheet .pm-stepbtn { min-height: 2.85rem; gap: .6rem; padding: .35rem 1.25rem .35rem .4rem; font-size: 1.0625rem; }
+    .pm-sheet .pm-stepbtn b { width: 2rem; height: 2rem; font-size: 1rem; }
+    .pm-sheet .pm-wb { padding: .85rem 1.75rem; }
+    .pm-sheet .pm-panel { gap: 1.5rem; }
+    .pm-sheet .pm-sum { gap: .6rem; }
+    .pm-sheet .pm-col { gap: .9rem; }
+    .pm-sheet .pm-sum > div { padding: .6rem 1.05rem; animation: pm-tile .36s cubic-bezier(.2,.8,.2,1) both; }
+    .pm-sheet .pm-sum > div:nth-child(2) { animation-delay: .05s; }
+    .pm-sheet .pm-sum > div:nth-child(3) { animation-delay: .1s; }
+    .pm-sheet .pm-sum > div:nth-child(4) { animation-delay: .15s; }
+    .pm-sheet .pm-sum span { font-size: 1.0625rem; }
+    .pm-sheet .pm-sum b { margin-top: .2rem; font-size: 1.75rem; font-weight: 700; line-height: 1.25; }
+    .pm-sheet .pm-sum .pm-status b { font-size: 1.3125rem; }
+    .pm-sheet .pm-sec { margin-bottom: .55rem; font-size: 1.125rem; }
+    .pm-sheet .pm-l { padding: .8rem 1.1rem; font-size: 1.125rem; }
+    .pm-sheet .pm-l small { margin-top: .1rem; font-size: .9375rem; line-height: 1.45; }
+    .pm-sheet .pm-l b { font-size: 1.1875rem; }
+    .pm-sheet .pm-l.is-total { font-size: 1.1875rem; }
+    .pm-sheet .pm-l.is-total b { font-size: 1.375rem; }
+    .pm-sheet .pm-l.is-total small { font-weight: 500; }
+    /* one receipt: what it is and the amount, then its buttons on their own line */
+    .pm-sheet .pm-payrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .65rem .9rem; }
+    .pm-sheet .pm-paytext { min-width: 0; overflow-wrap: anywhere; }
+    .pm-sheet .pm-payacts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .55rem; }
+    .pm-sheet .pm-payrow.is-void { opacity: 1; text-decoration: none; }
+    .pm-sheet .pm-payrow.is-void .pm-paytext, .pm-sheet .pm-payrow.is-void .pm-payamt { opacity: .6; text-decoration: line-through; }
+    .pm-sheet .pm-b { min-height: 2.75rem; padding: 0 1.2rem; font-size: 1.0625rem; transition: background-color .15s, border-color .15s, color .15s, transform .12s; }
+    .pm-sheet .pm-b:active:not(:disabled) { transform: scale(.97); }
+    .dark .pm-sheet .pm-b--danger { border-color: rgba(240,68,56,.6); color: #fda29b; }          /* cancel / remove stay red in dark mode too */
+    .dark .pm-sheet .pm-b--danger:hover:not(:disabled) { background: rgba(240,68,56,.16); color: #fecdca; }
+    .pm-sheet .pm-b--small { min-height: 2.5rem; padding: 0 .95rem; font-size: 1rem; }
+    .pm-sheet .pm-b--big { min-height: 3rem; padding: 0 1.75rem; font-size: 1.125rem; }
+    .pm-sheet .pm-form { gap: .9rem; padding: 1.15rem 1.25rem; }
+    .pm-sheet .pm-form label { margin-bottom: .35rem; font-size: 1.0625rem; }
+    .pm-sheet .pm-lbl { font-size: 1.0625rem; }
+    .pm-sheet .pm-lblrow { margin-bottom: .4rem; }
+    .pm-sheet .pm-in { height: 3.1rem; padding: .5rem .95rem; font-size: 1.1875rem; }
+    .pm-sheet .pm-radios { gap: .65rem; }
+    .pm-sheet .pm-radios label { min-height: 2.85rem; margin: 0; padding: .55rem 1.1rem; gap: .6rem; font-size: 1.0625rem; transition: background-color .15s, border-color .15s, color .15s; }
+    .pm-sheet .pm-radios input { width: 1.1rem; height: 1.1rem; }
+    .pm-sheet .pm-hint { font-size: 1rem; line-height: 1.5; }
+    .pm-sheet .pm-err { padding: .7rem 1rem; font-size: 1.0625rem; }
+    .pm-sheet .pm-ok { padding: .9rem 1.15rem; font-size: 1.0625rem; }
+    .pm-sheet .pm-legacy { font-size: 1rem; }
+    .pm-sheet .pm-summary { cursor: pointer; font-size: 1.0625rem; font-weight: 600; line-height: 1.5; color: #344054; }
+    .pm-sheet .pm-summary span { font-weight: 400; color: #667085; }
+    .dark .pm-sheet .pm-summary { color: #d0d5dd; }
+    .dark .pm-sheet .pm-summary span { color: #98a2b3; }
+    .pm-sheet .ht-tip-pop { font-size: .9375rem; line-height: 1.5; }
+    .pm-sheet .pm-qr-title { font-size: 1.1875rem; }
+    .pm-sheet .pm-qr-amount { font-size: 2.25rem; }
+    .pm-sheet .pm-qr-clock { font-size: 1rem; }
+    .pm-sheet .pm-qr-img { width: 15rem; }
+    .pm-sheet .pm-wf { gap: .75rem; padding: .6rem 1.75rem .7rem; }
+    .pm-sheet .pm-panel2.only-pay .pm-s2pay, .pm-sheet .pm-panel2:not(.only-pay):not(.only-ret) .pm-s2extra { max-width: 58rem; }
+    .pm-sheet .pm-col, .pm-sheet .pm-panel, .pm-sheet .pm-panel2 { scrollbar-width: thin; scrollbar-color: #d0d5dd transparent; }
+    .dark .pm-sheet .pm-col, .dark .pm-sheet .pm-panel, .dark .pm-sheet .pm-panel2 { scrollbar-color: #475467 transparent; }
+    /* A wide screen: the two steps sit in the header, so the booking gets the room under it. */
+    @media (min-width: 1100px) {
+      .pm-sheet .pm-steps { position: absolute; top: .95rem; right: 6.25rem; padding: 0; }
+      .pm-sheet.has-steps .pm-wh > div { max-width: calc(100% - 34rem); }
+    }
+    /* A laptop's shorter screen: the same text, closer together, so a booking's receipt buttons are in view. */
+    @media (min-width: 761px) and (max-height: 820px) {
+      .pm-sheet .pm-col { gap: .65rem; }
+      .pm-sheet .pm-sum { gap: .5rem; }
+      .pm-sheet .pm-sum > div { padding-top: .4rem; padding-bottom: .45rem; }
+      .pm-sheet .pm-sec { margin-bottom: .3rem; }
+      .pm-sheet .pm-l { padding-top: .55rem; padding-bottom: .55rem; }
+      .pm-sheet .pm-payrow { row-gap: .45rem; }
+    }
+    @keyframes pm-tile { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    @media (max-width: 760px) {
+      .pm-win { padding: .5rem; }
+      .pm-sheet { height: calc(100vh - 1rem); height: calc(100dvh - 1rem); }
+      .pm-sheet .pm-wh, .pm-sheet .pm-steps, .pm-sheet .pm-wb, .pm-sheet .pm-wf { padding-left: .9rem; padding-right: .9rem; }
+      .pm-sheet .pm-wt { font-size: 1.3125rem; }
+      .pm-sheet .pm-steps { flex-wrap: nowrap; gap: .5rem; }
+      .pm-sheet .pm-steparrow { display: none; }
+      .pm-sheet .pm-stepbtn { min-height: 2.6rem; gap: .4rem; padding: .25rem .7rem .25rem .3rem; font-size: .9375rem; }
+      .pm-sheet .pm-stepbtn b { width: 1.7rem; height: 1.7rem; font-size: .875rem; }
+      .pm-sheet .pm-sum > div { padding: .7rem .8rem; }
+      .pm-sheet .pm-sum b { font-size: 1.375rem; overflow-wrap: anywhere; }
+      .pm-sheet .pm-sum .pm-status b { font-size: 1.125rem; }
+      .pm-sheet .pm-l { padding: .7rem .85rem; font-size: 1.0625rem; }
+      .pm-sheet .pm-payacts .pm-b { flex: 1 1 auto; }
+      .pm-sheet .pm-form { padding: .9rem; }
+      .pm-sheet .pm-b--big { padding: .35rem .9rem; font-size: 1rem; line-height: 1.3; }
+      .pm-sheet .pm-wfsp { display: none; }
+      .pm-sheet .pm-wf .pm-b--main { flex: 1 1 11rem; }
+    }
+    @media (prefers-reduced-motion: reduce) { .pm-sheet .pm-sum > div { animation: none; } .pm-sheet .pm-b, .pm-sheet .pm-radios label { transition: none; } }
   </style>
 </head>
   <body
@@ -1682,7 +1784,7 @@
                   <div class="rc-c rc-acts">
                     <button type="button" class="ar-ib rc-view" @click="arabelaReceipt.open({{ p.reservation_id }}, { payment: {{ p.pk }}, viewOnly: true })" title="View the receipt" aria-label="View receipt {{ p.receipt_number }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                     <button type="button" class="ar-ib rc-print" @click="arabelaReceipt.print('{% url 'arabela_admin:payment_receipt_print' p.id %}?embed=1', $el)" title="Print the receipt" aria-label="Print receipt {{ p.receipt_number }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></button>
-                    <a class="ar-ib rc-book" href="{% url 'arabela_admin:payments' %}?open={{ p.reservation_id }}" title="Open the booking: send again, void" aria-label="Open the booking {{ p.reservation.reference_code }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a>
+                    <a class="ar-ib rc-book" href="{% url 'arabela_admin:payments' %}?open={{ p.reservation_id }}" title="Open the booking: email the receipt again, or cancel a wrong one" aria-label="Open the booking {{ p.reservation.reference_code }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a>
                   </div>
                 </div>
                 {% empty %}
@@ -1703,7 +1805,7 @@
           {% if mode == "bookings" %}
           <!-- The booking's window: what it owes, its payments and receipts, and the three actions. Everything shown comes from the server (api/payments/booking/<id>/). -->
           <div class="pm-win" x-show="openId" x-cloak @click.self="close()" role="dialog" aria-modal="true" aria-labelledby="pm-title" data-overlay-root :aria-hidden="openId ? 'false' : 'true'">
-            <div class="pm-sheet" :class="back && 'is-back'">
+            <div class="pm-sheet" :class="{ 'is-back': back, 'has-steps': stepLabel() !== '' }">
               <div class="pm-wh">
                 <div>
                   <h2 class="pm-wt" id="pm-title" x-text="d ? d.customer : 'Loading...'"></h2>
@@ -1723,16 +1825,17 @@
                   <div class="pm-body">
                     <div class="pm-ok" x-show="last" x-cloak>
                       <span x-text="last ? last.message : ''"></span>
-                      <div class="pm-btns"><button type="button" class="pm-b pm-b--main" x-show="last && last.printUrl" @click="arabelaReceipt.open(d.id, {payment: last.paymentId})">Receipt</button></div>
+                      <div class="pm-btns"><button type="button" class="pm-b pm-b--main" x-show="last && last.printUrl" @click="arabelaReceipt.open(d.id, {payment: last.paymentId})">View receipt</button></div>
                     </div>
 
                     <template x-if="voiding">
                       <div class="pm-form pm-voidbox">
-                        <p class="pm-sec" style="margin: 0;" x-text="'Void ' + voiding.label + '?'"></p>
-                        <p class="pm-hint">It stays in the records marked VOID with your name and the reason, and the booking's numbers go back as they were.</p>
+                        <p class="pm-sec" style="margin: 0;" x-text="voiding ? (voiding.kind === 'payment' ? 'Cancel ' : 'Remove ') + voiding.label + '?' : ''"></p>
+                        <p class="pm-hint" x-show="voiding && voiding.kind === 'payment'">Only for a receipt recorded by mistake. No money is sent back. It stays in the records marked VOID with your name and the reason, and the booking's numbers go back as they were.</p>
+                        <p class="pm-hint" x-show="voiding && voiding.kind !== 'payment'">It stays in the records marked removed with your name and the reason, and the booking's numbers go back as they were.</p>
                         <div><label for="pm-void-reason">Why? (required)</label><input id="pm-void-reason" type="text" class="pm-in" x-model="voiding.reason" maxlength="200" placeholder="For example: typed on the wrong booking" @keydown.enter.prevent="doVoid()"></div>
                         <p class="pm-err" x-show="formError" x-text="formError"></p>
-                        <div class="pm-btns"><button type="button" class="pm-b pm-b--danger" @click="doVoid()" :disabled="busy" x-text="busy ? 'Saving...' : 'Yes, void it'"></button><button type="button" class="pm-b" @click="voiding = null; formError = ''">Cancel</button></div>
+                        <div class="pm-btns"><button type="button" class="pm-b pm-b--danger" @click="doVoid()" :disabled="busy" x-text="busy ? 'Saving...' : (voiding && voiding.kind === 'payment' ? 'Yes, cancel this receipt' : 'Yes, remove it')"></button><button type="button" class="pm-b" @click="voiding = null; formError = ''">Keep it</button></div>
                       </div>
                     </template>
 
@@ -1743,13 +1846,13 @@
                       <div><span>Paid</span><b x-text="peso(d.peso.received)"></b></div>
                       <div><span>Handed back</span><b x-text="peso(d.peso.refunded)"></b></div>
                       <div :class="d.s.refund_available !== '0.00' ? 'is-due' : ''"><span>Still to give back</span><b x-text="peso(d.peso.refund_available)"></b></div>
-                      <div><span>Status</span><b style="font-size: .9rem;" x-text="d.s.state_label"></b></div>
+                      <div class="pm-status"><span>Status</span><b x-text="d.s.state_label"></b></div>
                     </div>
                     <div class="pm-sum" x-show="!d.s.cancelled">
                       <div><span>Total to pay</span><b x-text="peso(d.peso.total)"></b></div>
                       <div><span>Paid so far</span><b x-text="peso(d.peso.paid_net)"></b></div>
                       <div :class="d.s.balance_due !== '0.00' ? 'is-due' : ''"><span>Balance to pay</span><b x-text="peso(d.peso.balance_due)"></b></div>
-                      <div><span>Status</span><b style="font-size: .9rem;" x-text="d.s.state_label"></b></div>
+                      <div class="pm-status"><span>Status</span><b x-text="d.s.state_label"></b></div>
                     </div>
 
                     <div>
@@ -1766,21 +1869,21 @@
                       <div class="pm-lines">
                         <p class="pm-hint" style="padding: .7rem .85rem;" x-show="!d.payments.length">Nothing recorded yet.</p>
                         <template x-for="(p, pi) in d.payments" :key="'pay' + pi + '-' + p.id">
-                          <div class="pm-l" :class="p.void ? 'is-void' : ''">
-                            <span><span x-text="(p.direction === 'Out' ? 'Handed back: ' : '') + p.purposeLabel + ' - ' + p.method"></span>
-                              <small><span x-text="p.receiptNumber || 'before the Payments page'"></span><span x-show="p.when"> - <span x-text="p.when"></span></span><span x-show="p.by"> - <span x-text="p.by"></span></span><span x-show="p.reference"> - ref <span x-text="p.reference"></span></span><span x-show="p.void"> - VOIDED: <span x-text="p.voidReason"></span></span></small></span>
-                            <span style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .45rem;">
-                              <b x-text="(p.direction === 'Out' ? '-' : '') + peso(p.amount)"></b>
-                              <button type="button" class="pm-b pm-b--small" x-show="p.printUrl" @click="arabelaReceipt.open(d.id, {payment: p.id})" title="See the receipt and print it">Receipt</button>
-                              <button type="button" class="pm-b pm-b--small" x-show="p.printUrl && d.hasAccount && !p.void" @click="send(p)" :disabled="busy" title="Send the receipt to the customer's account and email again">Send</button>
-                              <button type="button" class="pm-b pm-b--small pm-b--danger" x-show="d.canVoid && !p.legacy && !p.void && p.printUrl" @click="startVoid('payment', p.id, 'receipt ' + p.receiptNumber)">Void</button>
+                          <div class="pm-l pm-payrow" :class="p.void ? 'is-void' : ''">
+                            <span class="pm-paytext"><span x-text="(p.direction === 'Out' ? 'Handed back: ' : '') + p.purposeLabel + ' - ' + p.method"></span>
+                              <small><span x-text="p.receiptNumber || 'before the Payments page'"></span><span x-show="p.when"> - <span x-text="p.when"></span></span><span x-show="p.by"> - <span x-text="p.by"></span></span><span x-show="p.reference"> - ref <span x-text="p.reference"></span></span><span x-show="p.void"> - VOIDED: <span x-text="p.voidReason"></span></span><span x-show="d.canVoid && p.onlineKeeps"> - online money, can't be cancelled</span></small></span>
+                            <b class="pm-payamt" x-text="(p.direction === 'Out' ? '-' : '') + peso(p.amount)"></b>
+                            <span class="pm-payacts">
+                              <button type="button" class="pm-b pm-b--small" x-show="p.printUrl" @click="arabelaReceipt.open(d.id, {payment: p.id})" title="See the receipt and print it">View receipt</button>
+                              <button type="button" class="pm-b pm-b--small" x-show="p.printUrl && d.hasAccount && !p.void" @click="send(p)" :disabled="busy" title="Send this receipt to the customer's account and email again. No money is sent.">Email receipt</button>
+                              <button type="button" class="pm-b pm-b--small pm-b--danger" x-show="d.canVoid && p.canCancel" @click="startVoid('payment', p.id, 'receipt ' + p.receiptNumber)" title="Only for a receipt recorded by mistake. No money is sent back.">Cancel wrong receipt</button>
                             </span>
                           </div>
                         </template>
                       </div>
                     </div>
 
-                    <p class="pm-hint" x-show="d.canDeduct && !d.canVoid">Voiding a receipt or adding a deduction needs the owner's permission. Ask the owner.</p>
+                    <p class="pm-hint" x-show="d.canDeduct && !d.canVoid">Cancelling a wrong receipt or charging for damage needs the owner's permission. Ask the owner.</p>
                     <p class="pm-hint" x-show="d.s.legacy">This booking was made before the Payments page. Its payments above are read from what it already carried.</p>
                     </div>
                     <div class="pm-col">
@@ -1908,15 +2011,15 @@
                       <div class="pm-ret-b">
                       <div><label for="pm-ret-amount">Amount handed back (pesos)</label><input id="pm-ret-amount" type="text" inputmode="decimal" class="pm-in" x-model="ret.amount" autocomplete="off"></div>
                       <div>
-                        <div class="pm-lblrow"><span class="pm-lbl">Handed back by</span><details class="ht-tip"><summary aria-label="About handing the deposit back" title="About handing the deposit back">?</summary><div class="ht-tip-pop"><p><b>Cash:</b> hand over the money, then record it.</p><p><b>Shop's GCash:</b> send it from the shop's own GCash app, then type its reference number and record it.</p><p x-show="d.onlineRefund && d.onlineRefund.available"><b>Pay online:</b> {{ payment_provider }} sends it back to the <span x-text="d.onlineRefund ? d.onlineRefund.label : ''"></span> account the customer paid with, usually within a day. It cannot be undone.</p><p x-show="d.onlineRefund && !d.onlineRefund.available"><b>Why only cash:</b> <span x-text="d.onlineRefund ? d.onlineRefund.reason : ''"></span></p></div></details></div>
+                        <div class="pm-lblrow"><span class="pm-lbl">Handed back by</span><details class="ht-tip"><summary aria-label="About handing the deposit back" title="About handing the deposit back">?</summary><div class="ht-tip-pop"><p><b>Cash:</b> hand over the money, then record it.</p><p><b>Shop's GCash:</b> send it from the shop's own GCash app, then type its reference number and record it.</p><p x-show="d.onlineRefund && d.onlineRefund.available"><b>Online:</b> {{ payment_provider }} sends it back to the <span x-text="d.onlineRefund ? d.onlineRefund.label : ''"></span> account the customer paid with, usually within a day. It cannot be undone.</p><p x-show="d.onlineRefund && !d.onlineRefund.available"><b>Why only cash:</b> <span x-text="d.onlineRefund ? d.onlineRefund.reason : ''"></span></p></div></details></div>
                         <div class="pm-radios" role="radiogroup" aria-label="How it is handed back">
                           <label :class="ret.method === 'Cash' ? 'is-on' : ''"><input type="radio" name="pm-ret-method" value="Cash" x-model="ret.method" @change="pickReturnWay()" style="accent-color: #465fff;"> Cash</label>
                           <label :class="ret.method === 'GCash' ? 'is-on' : ''"><input type="radio" name="pm-ret-method" value="GCash" x-model="ret.method" @change="pickReturnWay()" style="accent-color: #465fff;"> Shop's GCash</label>
-                          <label x-show="d.onlineRefund && d.onlineRefund.available" :class="ret.method === 'PayMongo' ? 'is-on' : ''"><input type="radio" name="pm-ret-method" value="PayMongo" x-model="ret.method" @change="pickReturnWay()" style="accent-color: #465fff;"> <span x-text="'Pay online (back to their ' + (d.onlineRefund ? d.onlineRefund.label : '') + ')'">Pay online</span></label>
+                          <label x-show="d.onlineRefund && d.onlineRefund.available" :class="ret.method === 'PayMongo' ? 'is-on' : ''"><input type="radio" name="pm-ret-method" value="PayMongo" x-model="ret.method" @change="pickReturnWay()" style="accent-color: #465fff;"> <span x-text="'Online, back to customer\u2019s ' + (d.onlineRefund ? d.onlineRefund.label : '')">Online</span></label>
                         </div></div>
                       <!-- Paid in separate online payments: online it goes back one payment at a time. -->
                       <p class="pm-hint pm-ret-parts" x-show="d.onlineRefund && d.onlineRefund.part" x-text="d.onlineRefund && d.onlineRefund.part ? d.onlineRefund.reason : ''"></p>
-                      <p class="pm-hint" x-show="ret.method === 'PayMongo'">It is sent as soon as you press the button and cannot be undone.</p>
+                      <p class="pm-hint pm-warn" x-show="ret.method === 'PayMongo'">The money leaves as soon as you press Return, and it cannot be undone.</p>
                       <div x-show="ret.method === 'GCash'"><label for="pm-ret-ref">GCash reference number (13 digits)</label><input id="pm-ret-ref" type="text" inputmode="numeric" class="pm-in" x-model="ret.reference" maxlength="20" autocomplete="off" placeholder="Send it first, then type its number"></div>
                       <div><label for="pm-ret-note">Note (optional)</label><input id="pm-ret-note" type="text" class="pm-in" x-model="ret.note" maxlength="200"></div>
                       </div>
@@ -1927,7 +2030,7 @@
                     <!-- Owner only: the cancel was the shop's fault, so the deposit goes back too. -->
                     <template x-if="d.isOwner && d.s.cancelled && d.s.refunds_rental && d.s.deposit_paid !== '0.00' && !d.s.deposit_back_too">
                       <details class="pm-form pm-depx">
-                        <summary style="cursor: pointer; font-size: .8125rem; font-weight: 600; color: #475467;">Also give the security deposit back (only when the cancel is the shop's fault)</summary>
+                        <summary class="pm-summary">Also give the security deposit back (only when the cancel is the shop's fault)</summary>
                         <div style="display: grid; gap: .7rem; margin-top: .7rem;">
                           <div><label for="pm-depx-reason">Why? (required, the customer is told)</label><input id="pm-depx-reason" type="text" class="pm-in" x-model="depx" maxlength="200" placeholder="For example: the gown was damaged at the shop"></div>
                           <p class="pm-err" x-show="formError && formWhere === 'depx'" x-text="formError"></p>
@@ -1944,12 +2047,12 @@
                     </template>
 
                     <details class="pm-form" x-show="d.canVoid && d.canDeduct">
-                      <summary style="cursor: pointer; font-size: .8125rem; font-weight: 600; color: #475467;">Take an amount off the deposit (damage, a stain, a missing item)</summary>
+                      <summary class="pm-summary">Charge for damage or missing item <span>(taken from the deposit)</span></summary>
                       <div style="display: grid; gap: .7rem; margin-top: .7rem;">
                         <div><label for="pm-ded-amount">Amount (pesos)</label><input id="pm-ded-amount" type="text" inputmode="decimal" class="pm-in" x-model="ded.amount" autocomplete="off"></div>
                         <div><label for="pm-ded-reason">Reason (required, the customer is told)</label><input id="pm-ded-reason" type="text" class="pm-in" x-model="ded.reason" maxlength="200" placeholder="For example: stain on the skirt"></div>
                         <p class="pm-err" x-show="formError && formWhere === 'ded'" x-text="formError"></p>
-                        <div class="pm-btns"><button type="button" class="pm-b pm-b--main" @click="deduct()" :disabled="busy" x-text="busy && formWhere === 'ded' ? 'Saving...' : 'Add deduction'"></button></div>
+                        <div class="pm-btns"><button type="button" class="pm-b pm-b--main" @click="deduct()" :disabled="busy" x-text="busy && formWhere === 'ded' ? 'Saving...' : 'Add charge'"></button></div>
                       </div>
                     </details>
                     </div>
@@ -1964,7 +2067,7 @@
                   <span class="pm-wfsp"></span>
                   <button type="button" class="pm-b pm-b--main pm-b--big pm-next" x-show="step === 1 && stepLabel() !== ''" @click="goStep(2)"><span x-text="'Next: ' + stepLabel()"></span>&nbsp;&rarr;</button>
                   <button type="button" class="pm-b pm-b--main pm-b--big" x-show="d && step === 2 && d.choices.kind !== 'none' && !pay" @click="record()" :disabled="busy" x-text="busy && formWhere === 'rec' ? (rec.method === 'Online' ? 'Opening...' : 'Saving...') : (rec.method === 'Online' ? 'Show payment QR' : 'Record payment')"></button>
-                  <button type="button" class="pm-b pm-b--main pm-b--big" x-show="d && step === 2 && d.canReturn && d.canReturnMoney" @click="giveBack()" :disabled="busy" x-text="!d ? '' : (busy && formWhere === 'ret' ? 'Saving...' : (ret.method === 'PayMongo' ? (retNumber() > 0 ? 'Send ' + retShown() + ' back' : 'Send deposit back') : (d.s.cancelled || !d.s.all_returned ? 'Record the return' : 'Record deposit return')))"></button>
+                  <button type="button" class="pm-b pm-b--main pm-b--big" x-show="d && step === 2 && d.canReturn && d.canReturnMoney" @click="giveBack()" :disabled="busy" x-text="!d ? '' : (busy && formWhere === 'ret' ? 'Saving...' : (ret.method === 'PayMongo' ? (retNumber() > 0 ? 'Return ' + retShown() + ' to customer' : 'Return deposit to customer') : (d.s.cancelled || !d.s.all_returned ? 'Record the return' : 'Record deposit return')))"></button>
                 </div>
               </template>
             </div>
@@ -2408,9 +2511,9 @@
           if (this.ret.method !== 'PayMongo') { send(); return; }
           // Money leaves at once and cannot be called back: ask first.
           adminConfirm({
-            title: this.d.s.cancelled || !this.d.s.all_returned ? 'Send this money back now?' : 'Send the deposit back now?',
+            title: this.d.s.cancelled || !this.d.s.all_returned ? 'Return this money now?' : 'Return the deposit now?',
             message: this.retShown() + ' goes back to the ' + (this.d.onlineRefund ? this.d.onlineRefund.label : 'account') + ' the customer paid with, through {{ payment_provider }}.' + this.workingText() + ' This cannot be undone.',
-            confirmText: 'Send it back', danger: true
+            confirmText: 'Yes, return it', danger: true
           }).then(function (ok) { if (ok) send(); });
         },
         returnTitle: function () {
@@ -2459,20 +2562,20 @@
           return ' That is the ' + this.peso(d.peso.deposit_paid) + ' deposit' + extra + ' less the ' + list + '.';
         },
         deduct: function () {
-          this.run('ded', this.url(DEDUCT, this.d.id), { amount: this.ded.amount, reason: this.ded.reason, request_id: this.ded.rid }, 'Deduction added. The customer has been told.');
+          this.run('ded', this.url(DEDUCT, this.d.id), { amount: this.ded.amount, reason: this.ded.reason, request_id: this.ded.rid }, 'Charge added. The customer has been told.');
         },
         startVoid: function (kind, id, label) { this.voiding = { kind: kind, id: id, label: label, reason: '' }; this.formError = ''; this.formWhere = 'void'; },
         doVoid: function () {
           var v = this.voiding;
           if (!v) { return; }
-          this.run('void', this.url(v.kind === 'payment' ? VOID_PAYMENT : VOID_DEDUCTION, v.id), { reason: v.reason }, v.kind === 'payment' ? 'The receipt was voided.' : 'The deduction was removed.');
+          this.run('void', this.url(v.kind === 'payment' ? VOID_PAYMENT : VOID_DEDUCTION, v.id), { reason: v.reason }, v.kind === 'payment' ? 'The wrong receipt was cancelled. It stays in the records marked VOID.' : 'The deduction was removed.');
         },
         send: function (p) {
           if (this.busy) { return; }
           this.busy = true; this.formError = '';
           var self = this;
           this.api(this.url(SEND, p.id), 'POST', {}).then(function () {
-            self.busy = false; self.last = { message: 'Receipt ' + p.receiptNumber + ' was sent to the customer again.', printUrl: '' };
+            self.busy = false; self.last = { message: 'Receipt ' + p.receiptNumber + ' was emailed to the customer again. No money was sent.', printUrl: '' };
           }).catch(function (e) { self.busy = false; self.last = null; self.loadError = e.message; setTimeout(function () { self.loadError = ''; }, 6000); });
         },
         init: function () {

@@ -1040,7 +1040,7 @@ def return_deposit_online(*, reservation_id, amount, note="", user=None, request
             earlier = Payment.objects.filter(request_id=request_id).first()
             if earlier is not None:
                 if earlier.provider in gateway.PROVIDERS and not earlier.provider_ref and not earlier.is_void:
-                    raise PaymentError(f"An earlier try to send this refund did not finish. Check {gateway.label()}'s dashboard to see whether it was sent, then void "
+                    raise PaymentError(f"An earlier try to send this refund did not finish. Check {gateway.label()}'s dashboard to see whether it was sent, then cancel "
                                        "that receipt before trying again.", status=409)
                 return earlier
         before = _before_return(reservation, amount)
@@ -1131,7 +1131,8 @@ def add_deduction(*, reservation_id, amount, reason, user=None, request_id="", n
         )
         after = ledger.statement(_fresh(reservation.pk))
         if after.refunded > after.refundable_total or after.deposit_given > after.deposit_refundable:
-            raise PaymentError("The deposit was already handed back. Void the deposit return receipt first, then add the deduction.", status=409)
+            raise PaymentError("The deposit was already handed back. If that return was recorded by mistake, cancel its receipt first, then add the charge "
+                               "(an online return can't be cancelled).", status=409)
         _event(reservation, DEDUCTION_EVENT, f"{peso(amount)} was taken off the security deposit: {reason}.")
         _notify(reservation, None,
                 f"{peso(amount)} was taken off the security deposit of {reservation.reference_code}: {reason}. "
@@ -1142,10 +1143,23 @@ def add_deduction(*, reservation_id, amount, reason, user=None, request_id="", n
 
 
 # ---------------------------------------------------------------- voiding a mistake
+def online_money_reason(payment):
+    """Why this receipt can't be cancelled as a mistake: its money really moved through the online service ('' when it can). Cancelling it would
+    make the booking read as unpaid although the shop has the money -- or, for a refund that was sent, offer the same money to be returned again.
+    An online refund that never reached the service (it has no reference there) can still be cancelled."""
+    if payment.provider not in gateway.PROVIDERS:
+        return ""
+    if payment.direction == Payment.Direction.IN:
+        return "This was paid online and the money really arrived, so its receipt can't be cancelled."
+    if payment.provider_ref:
+        return "This money was sent back online, so its receipt can't be cancelled."
+    return ""
+
+
 def void_payment(*, payment_id, reason, user=None, now=None):
     """Void a recorded payment (a mistake). The row stays, marked void with the reason, who and when; the booking's numbers follow."""
     now = now or timezone.now()
-    reason = _clean_reason(reason, what="reason for voiding it")
+    reason = _clean_reason(reason, what="reason for cancelling it")
     with transaction.atomic():
         try:
             payment = Payment.objects.select_for_update().get(pk=payment_id)
@@ -1154,9 +1168,11 @@ def void_payment(*, payment_id, reason, user=None, now=None):
         reservation = _lock(payment.reservation_id)
         payment = Payment.objects.select_for_update().get(pk=payment_id)
         if payment.is_void:
-            raise PaymentError("This receipt is already voided.", status=409)
+            raise PaymentError("This receipt is already cancelled.", status=409)
         if payment.is_legacy:
-            raise PaymentError("This payment was recorded before the Payments page, so it has no receipt to void.", status=409)
+            raise PaymentError("This payment was recorded before the Payments page, so it has no receipt to cancel.", status=409)
+        if online_money_reason(payment):
+            raise PaymentError(online_money_reason(payment), status=409)
         payment.status = Payment.Status.VOID
         payment.void_reason = reason
         payment.voided_by = user if getattr(user, "pk", None) else None
@@ -1166,8 +1182,8 @@ def void_payment(*, payment_id, reason, user=None, now=None):
         after = ledger.statement(_fresh(reservation.pk))
         if after.refunded > after.refundable_total or (not after.cancelled and after.deposit_given > after.deposit_refundable):
             if after.cancelled or after.rental_to_return > 0 or after.rental_returned > 0:
-                raise PaymentError("The money was already handed back out of this payment. Void the return receipt first.", status=409)
-            raise PaymentError("The deposit was already handed back out of this money. Void the deposit return receipt first.", status=409)
+                raise PaymentError("The money was already handed back out of this payment. Cancel the return receipt first.", status=409)
+            raise PaymentError("The deposit was already handed back out of this money. Cancel the deposit return receipt first.", status=409)
         _event(reservation, VOID_EVENT, f"Receipt {payment.receipt_number} ({peso(payment.amount)}) was voided: {reason}.")
         _notify(reservation, payment, _notice_text(payment), subject=_subject(payment), heading=_heading(payment))
         sync_settled(reservation.pk, quiet=True, reopens=True)
@@ -1220,7 +1236,7 @@ def set_deposit_return(*, reservation_id, reason, user=None):
         Reservation.objects.filter(pk=reservation.pk).update(deposit_refund_reason=reason[:REASON_MAX], updated_at=timezone.now())
         after = ledger.statement(_fresh(reservation.pk))
         if after.refunded > after.refundable_total:
-            raise PaymentError("The deposit was already handed back. Void that refund receipt first.", status=409)
+            raise PaymentError("The deposit was already handed back. If that refund was recorded by mistake, cancel its receipt first.", status=409)
         deposit = peso(after.deposit_paid)
         if reason:
             _event(reservation, DEPOSIT_BACK_EVENT, f"The {deposit} security deposit will be returned too: {reason}.")

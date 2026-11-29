@@ -202,7 +202,7 @@ class CashReturnTests(TestCase):
         self.assertEqual((data["peso"]["deposit_paid"], data["peso"]["refund_available"], data["canReturn"]), ("2,000.00", "1,300.00", True))
         page = self.client.get(reverse("arabela_admin:payments")).content.decode()
         for piece in ("How the amount to hand back is worked out", "To hand back now", "Already handed back", "No fees and no deductions: the whole deposit goes back.",
-                      "retShown()", "workingText()", "Send deposit back"):
+                      "retShown()", "workingText()", "Return deposit to customer"):
             with self.subTest(piece=piece):
                 self.assertIn(piece, page)
 

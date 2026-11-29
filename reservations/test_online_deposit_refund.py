@@ -248,6 +248,6 @@ class RefundThroughThePaymentsPageTests(Base):
         booking = self.returned_booking()
         self.client.force_login(self.owner)
         html = self.client.get(reverse("arabela_admin:payments")).content.decode()
-        for needle in ('value="PayMongo"', "through PayMongo", "Send deposit back", "Send the deposit back now?", "d.onlineRefund"):
+        for needle in ('value="PayMongo"', "through PayMongo", "Return deposit to customer", "Return the deposit now?", "d.onlineRefund"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, html)

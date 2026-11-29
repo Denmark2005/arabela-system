@@ -267,13 +267,13 @@ class VoidTests(Base):
         payment = self.record(booking, P.DEPOSIT, "2000")
         self.assertIn("reason", self.refused(payments.void_payment, payment_id=payment.pk, reason="", user=self.staff))
         payments.void_payment(payment_id=payment.pk, reason="mistake", user=self.staff)
-        self.assertIn("already voided", self.refused(payments.void_payment, payment_id=payment.pk, reason="again", user=self.staff))
+        self.assertIn("already cancelled", self.refused(payments.void_payment, payment_id=payment.pk, reason="again", user=self.staff))
 
     def test_the_money_a_deposit_return_depends_on_cannot_be_voided_first(self):
         booking = make_booking(stage=ReservationItem.Stage.RETURNED, ret=-3, returned_on=-3)
         paid = self.record(booking, P.FULL, "5500")
         returned = payments.return_deposit(reservation_id=booking.pk, amount=D("2000"), method=M.CASH, user=self.staff)
-        self.assertIn("Void the deposit return receipt first", self.refused(payments.void_payment, payment_id=paid.pk, reason="mistake", user=self.staff))
+        self.assertIn("Cancel the deposit return receipt first", self.refused(payments.void_payment, payment_id=paid.pk, reason="mistake", user=self.staff))
         payments.void_payment(payment_id=returned.pk, reason="wrong amount", user=self.staff)          # the return can be voided at any time
         self.assertEqual(stmt(booking).refund_available, D("2000.00"))
         payments.void_payment(payment_id=paid.pk, reason="mistake", user=self.staff)

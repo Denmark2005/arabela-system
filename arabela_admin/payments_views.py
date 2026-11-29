@@ -186,6 +186,9 @@ def _payment_json(payment, request):
         "voidReason": payment.void_reason, "voidedBy": payment.voided_by_name, "legacy": payment.is_legacy,
         "printUrl": reverse("arabela_admin:payment_receipt_print", args=[payment.pk]) if payment.receipt_number else "",
         "reprints": payment.reprint_count, "notified": payment.customer_notified_at is not None,
+        # "Cancel wrong receipt": not for one already cancelled, from before the Payments page, or whose money moved online (the server refuses it too)
+        "canCancel": bool(payment.receipt_number) and not payment.is_void and not payment.is_legacy and not payments.online_money_reason(payment),
+        "onlineKeeps": "" if payment.is_void else payments.online_money_reason(payment),
     }
 
 
