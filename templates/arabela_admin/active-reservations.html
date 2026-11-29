@@ -168,7 +168,7 @@
       .dark .ar-open { border-color: #1d2939; }
       .ar-open > .ar-strip { grid-area: facts; padding: .7rem 1.25rem; border-bottom: 1px solid #f2f4f7; } .dark .ar-open > .ar-strip { border-color: #1d2939; }
       .ar-open > .ar-gowns { grid-area: gowns; min-width: 0; border-top: 0; }
-      .ar-gown { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "info dates" "bar bar" "more more"; align-content: start; }
+      .ar-gown { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "info dates" "bar bar"; align-content: start; }
       .ar-gl.ar-gl2 { grid-area: info; display: block; min-width: 0; padding: .95rem 1.25rem 1.1rem; }
       .ar-dates { grid-area: dates; min-width: 0; padding: .95rem 1.25rem 1.1rem; border-left: 1px solid #f2f4f7; } .dark .ar-dates { border-color: #1d2939; }
       .ar-pay { grid-area: pay; min-width: 0; padding: .95rem 1.25rem 1.1rem; border-left: 1px solid #f2f4f7; } .dark .ar-pay { border-color: #1d2939; }
@@ -213,21 +213,23 @@
       /* The buttons: the one thing to do next in the admin blue, the rest quiet; the others behind More. */
       .ar-gbar { grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .75rem 1.25rem; border-top: 1px solid #f2f4f7; } .dark .ar-gbar { border-color: #1d2939; }
       .ar-gown + .ar-gown { border-top: 6px solid #f2f4f7; } .dark .ar-gown + .ar-gown { border-color: #1d2939; }
+      .ar-gbar .ar-sp { display: none; }
+      .ar-gbar .ar-more { margin-left: auto; }                 /* at the right end, also when the bar needs two lines */
+      @container arlist (max-width: 62rem) { .ar-gbar { gap: .5rem; padding-inline: 1rem; } .ar-gbar .ar-ib.ar-lb { padding-inline: .8rem; } }
       .ar-sp { flex: 1 1 1rem; }
       .ar-ib.ar-lb { width: auto; height: auto; min-height: 2.5rem; padding: 0 1rem; gap: .5rem; border-radius: .65rem; font-size: .875rem; font-weight: 600; line-height: 1.2; white-space: nowrap; }
       .ar-ib.ar-lb svg { width: 1.1rem; height: 1.1rem; }
       .ar-ib.ar-more svg { width: .9rem; height: .9rem; transition: transform .18s ease; } .ar-ib.ar-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+      .ar-ib.ar-more[aria-expanded="true"] { background: #f2f4f7; border-color: #98a2b3; } .dark .ar-ib.ar-more[aria-expanded="true"] { background: rgba(255,255,255,.07); border-color: #667085; color: #f2f4f7; }
       .ar-ib.ar-go { background: #465fff; border-color: #465fff; color: #fff; }
       .ar-ib.ar-go:hover:not(:disabled) { background: #3641f5; border-color: #3641f5; color: #fff; }
       .dark .ar-ib.ar-go { background: #465fff; border-color: #465fff; color: #fff; }
       .dark .ar-ib.ar-go:hover:not(:disabled) { background: #3641f5; border-color: #3641f5; color: #fff; }
-      .ar-gmore { grid-area: more; padding: 0 1.25rem .95rem; }
-      .ar-gbtns { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding-top: .75rem; border-top: 1px dashed #d0d5dd; } .dark .ar-gbtns { border-color: #344054; }
       .ar-acts { grid-area: acts; justify-content: space-between; gap: .75rem 1.5rem; padding: .85rem 1.25rem 1rem; border-top: 1px solid #f2f4f7; } .dark .ar-acts { border-color: #1d2939; }
       .ar-bgroup, .ar-bcancel { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
       .ar-bcancel { margin-left: auto; }
       .ar-bcancel:empty { display: none; }
-      .ar-acts .cb-open-btn, .ar-gbtns .cb-open-btn { min-height: 2.5rem; padding: 0 1rem; border-radius: .65rem; font-size: .875rem; font-weight: 600; justify-content: center; }
+      .ar-acts .cb-open-btn { min-height: 2.5rem; padding: 0 1rem; border-radius: .65rem; font-size: .875rem; font-weight: 600; justify-content: center; }
       /* The event day outside the rental days: an amber note on the gown and its "Set new event date" button. */
       .ar-ib.ar-warn { background: #fffaeb; border-color: #fedf89; color: #b54708; }
       .ar-ib.ar-warn:hover:not(:disabled) { background: #fef0c7; color: #93370d; }
@@ -242,18 +244,57 @@
       .dark .ar-feeline { background: rgba(247,144,9,.16); color: #fdb022; } .dark .ar-feeline:hover { background: rgba(247,144,9,.26); }
       .dark .ar-feeline--over { background: rgba(240,68,56,.18); color: #fda29b; } .dark .ar-feeline--over:hover { background: rgba(240,68,56,.28); }
 
+      /* ---- The More menu: text only, floating from its button, rising into place. ---- */
+      .ar-float { position: fixed; z-index: 100000; display: flex; flex-direction: column; min-width: 14rem; box-sizing: border-box; padding: .35rem 0; overflow-y: auto; border: 1px solid #e4e7ec; border-radius: .8rem; background: #fff; box-shadow: 0 18px 36px -10px rgba(16,24,40,.28); opacity: 0; transform: translateY(8px) scale(.96); transform-origin: bottom right; pointer-events: none; transition: opacity .16s ease, transform .18s cubic-bezier(.16,1,.3,1); }
+      .ar-float[hidden] { display: none; }
+      .ar-float.is-below { transform: translateY(-8px) scale(.96); transform-origin: top right; }
+      .ar-float.is-open { opacity: 1; transform: none; pointer-events: auto; }
+      .dark .ar-float { border-color: #344054; background: #1a2231; box-shadow: 0 18px 36px -10px rgba(0,0,0,.6); }
+      .ar-float .ar-menu-main, .ar-float .ar-menu-danger { display: flex; flex: none; flex-direction: column; }
+      .ar-float .ar-menu-main:not(:has(a, button)), .ar-float .ar-menu-danger:not(:has(button)) { display: none; }
+      .ar-float .ar-menu-danger { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid #e4e7ec; } .dark .ar-float .ar-menu-danger { border-color: #344054; }
+      .ar-float .ar-menu-main:not(:has(a, button)) + .ar-menu-danger { margin-top: 0; padding-top: 0; border-top: 0; }
+      .ar-float svg { display: none; }
+      .ar-float .ar-ib.ar-lb, .ar-float .cb-open-btn { display: flex; flex: none; align-items: center; justify-content: flex-start; width: 100%; min-height: 2.75rem; box-sizing: border-box; padding: .5rem 1.15rem; border: 0; border-radius: 0; background: transparent; color: #344054; font-size: .9375rem; font-weight: 500; line-height: 1.3; text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
+      .dark .ar-float .ar-ib.ar-lb, .dark .ar-float .cb-open-btn { background: transparent; color: #e4e7ec; }
+      .ar-float .ar-ib.ar-lb:hover:not(:disabled), .ar-float .ar-ib.ar-lb:focus-visible, .ar-float .ar-ib.ar-lb.is-on, .ar-float .cb-open-btn:hover, .ar-float .cb-open-btn:focus-visible { outline: 0; background: #f2f4f7; color: #101828; }
+      .dark .ar-float .ar-ib.ar-lb:hover:not(:disabled), .dark .ar-float .ar-ib.ar-lb:focus-visible, .dark .ar-float .ar-ib.ar-lb.is-on, .dark .ar-float .cb-open-btn:hover, .dark .ar-float .cb-open-btn:focus-visible { background: rgba(255,255,255,.07); color: #fff; }
+      .ar-float .ar-menu-danger .ar-ib.ar-lb, .ar-float .ar-menu-danger .cb-open-btn { color: #b42318; }
+      .ar-float .ar-menu-danger .ar-ib.ar-lb:hover:not(:disabled), .ar-float .ar-menu-danger .ar-ib.ar-lb:focus-visible, .ar-float .ar-menu-danger .cb-open-btn:hover, .ar-float .ar-menu-danger .cb-open-btn:focus-visible { background: #fef3f2; color: #912018; }
+      .dark .ar-float .ar-menu-danger .ar-ib.ar-lb, .dark .ar-float .ar-menu-danger .cb-open-btn { color: #fda29b; }
+      .dark .ar-float .ar-menu-danger .ar-ib.ar-lb:hover:not(:disabled), .dark .ar-float .ar-menu-danger .ar-ib.ar-lb:focus-visible, .dark .ar-float .ar-menu-danger .cb-open-btn:hover, .dark .ar-float .ar-menu-danger .cb-open-btn:focus-visible { background: rgba(240,68,56,.16); color: #fecdca; }
+
+      /* ---- Easier to read: the opened booking's Gown, Dates and Payment columns. ---- */
+      .ar-open .ar-col-h { margin-bottom: .75rem; font-size: .9375rem; font-weight: 700; }
+      .ar-open .ar-of { font-size: .875rem; }
+      .ar-open .ar-gtitle { font-size: 1.0625rem; font-weight: 600; }
+      .ar-open .ar-tag { align-items: flex-start; font-size: .9375rem; }
+      .ar-open .ar-tag .admin-tag-dot { flex: none; margin-top: .3rem; }
+      .ar-open .ar-gstat > span, .ar-open .ar-facts > span:not(.ar-evnote), .ar-open .ar-strip > span, .ar-open .ar-strip .ar-idchip { font-size: .875rem; }
+      .ar-open .ar-strip, .ar-open .ar-phone { font-size: .9375rem; }
+      .ar-open .ar-row { padding: .25rem 0; font-size: 1rem; }
+      .ar-open .ar-row small { font-size: .875rem; }
+      .ar-open .ar-row b { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; column-gap: .5rem; }
+      .ar-open .ar-row b .ar-was { margin-right: 0; }
+      .ar-open .ar-row.is-owes { font-size: 1.0625rem; }
+      .ar-open .ar-row.is-owes b { font-size: 1.3125rem; }
+      .ar-open .ar-note, .ar-open .ar-paylink, .ar-open .ar-free-h, .ar-open .ar-feeline, .ar-open .ar-evnote { font-size: .9375rem; }
+      .ar-open .ar-free-key { font-size: .875rem; }
+      .ar-open .ar-dd { min-width: 2.75rem; font-size: .9375rem; }
+      .ar-open .ar-dd i { font-size: .8125rem; }
+
       @container arlist (max-width: 51.99rem) {
         .ar-open { grid-template-columns: minmax(0, 1fr); grid-template-areas: "facts" "gowns" "pay" "acts"; }
         .ar-pay { border-left: 0; border-top: 6px solid #f2f4f7; } .dark .ar-pay { border-color: #1d2939; }
       }
       @container arlist (max-width: 40rem) {
-        .ar-gown { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "dates" "bar" "more"; }
+        .ar-gown { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "dates" "bar"; }
         .ar-dates { border-left: 0; border-top: 1px solid #f2f4f7; } .dark .ar-dates { border-color: #1d2939; }
         .ar-gl.ar-gl2, .ar-dates, .ar-pay, .ar-gbar, .ar-open > .ar-strip { padding-inline: 1rem; }
-        .ar-gmore { padding-inline: 1rem; }
         .ar-alert { margin-inline: 1rem; }
-        .ar-gbar, .ar-gbtns { flex-direction: column; align-items: stretch; }
-        .ar-gbar .ar-lb, .ar-gbtns .ar-lb, .ar-gbtns .cb-open-btn { width: 100%; min-height: 2.75rem; }
+        .ar-gbar { flex-direction: column; align-items: stretch; }
+        .ar-gbar .ar-lb { width: 100%; min-height: 2.75rem; }
+        .ar-gbar .ar-more { margin-left: 0; }
         .ar-sp { display: none; }
         .ar-acts { flex-direction: column; align-items: stretch; padding-inline: 1rem; }
         .ar-bgroup { display: grid; grid-template-columns: 1fr 1fr; }
@@ -327,7 +368,7 @@
       .dark .dr-title, .dark .dr-amount { color: #f2f4f7; }
       .dark .dr-text { color: #98a2b3; }
       .dark .dr-clock { color: #d0d5dd; }
-      @media (prefers-reduced-motion: reduce) { .dr-card, .rw.is-open, .rw.is-open .rw-card { animation: none; } .ar-dayfold svg, .ar-ib.ar-more svg { transition: none; } }
+      @media (prefers-reduced-motion: reduce) { .dr-card, .rw.is-open, .rw.is-open .rw-card { animation: none; } .ar-dayfold svg, .ar-ib.ar-more svg, .ar-float { transition: none; } }
     </style>
     <!-- One shared floating popover, reused for both the pickup/return date "Edit"
          form and the "Mark Returned" condition choice -- position: fixed so it
@@ -339,6 +380,8 @@
     <div id="row-popover" style="display: none; position: fixed; z-index: 9998;">
       <div id="row-popover-content" class="shadow-theme-lg dark:bg-gray-dark rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800"></div>
     </div>
+    <!-- The More menu of a gown (filled and placed by the script). -->
+    <div id="ar-menu" class="ar-float" role="group" aria-label="More actions" hidden></div>
     <!-- The Change dates window: the dates now and new, the free days, and the date calendar (the script draws it into #resv-cal). -->
     <div id="resv-win" class="rw" role="dialog" aria-modal="true" aria-labelledby="rw-title" aria-hidden="true">
       <div class="rw-card">
@@ -1596,7 +1639,7 @@
                         {% if item_count > 1 %}{% include "arabela_admin/partials/ar_booking_facts.html" %}{% endif %}
                         <div class="ar-gowns">
                         {% for item in r.items.all %}
-                        <div class="ar-gown" x-data="{ more: false }">
+                        <div class="ar-gown">
                           <div class="ar-gl ar-gl2">
                             <p class="ar-col-h">Gown{% if item_count > 1 %} <span class="ar-of">{{ forloop.counter }} of {{ item_count }}</span>{% endif %}</p>
                             <div class="ar-gtop">
@@ -1680,15 +1723,17 @@
                             {% endif %}
                             {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_buttons.html" with part="receipt" %}{% endif %}
                             <span class="ar-sp"></span>
-                            {% if item_count == 1 or item.picked_up_on or r.has_account or item.can_cancel_gown %}
-                            <button type="button" class="ar-ib ar-more ar-lb" :class="more ? 'is-on' : ''" @click="more = !more" :aria-expanded="more ? 'true' : 'false'" aria-controls="ar-more-{{ item.id }}"
-                              title="Show or hide more you can do" aria-label="More actions for {{ item.gown_name }}">More<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
+                            {% if item_count == 1 or item.picked_up_on or r.has_account or item.can_cancel_gown and not r.cancel_request or item.can_cancel_gown and admin_perms.cancel_bookings %}
+                            <button type="button" class="ar-ib ar-more ar-lb" aria-haspopup="true" aria-expanded="false" aria-controls="ar-more-{{ item.id }}"
+                              title="More you can do" aria-label="More actions for {{ item.gown_name }}">More<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
                             {% endif %}
                           </div>
                           {% endif %}
 
-                          <div class="ar-gmore" id="ar-more-{{ item.id }}" x-show="more" x-cloak x-slide>
-                            <div class="ar-gbtns">
+                          <!-- What More offers for this gown (and, with one gown, for the booking). The script shows a copy of it as a small menu floating from
+                               the More button (#ar-menu), so the list never cuts it off. What undoes or cancels something sits apart, in red. -->
+                          <template class="ar-menu" id="ar-more-{{ item.id }}">
+                            <div class="ar-menu-main">
                               {% if item.stage != "Returned" and item.stage != "Cancelled" and r.has_account %}
                               <button type="button" class="resv-remind-btn ar-ib ar-lb"
                                 data-url="{% url 'arabela_admin:reservation_item_send_reminder' item.id %}"
@@ -1700,12 +1745,13 @@
                               {% endif %}
                               <!-- No website account (a walk-in): no Send reminder button, a message can't reach them. Staff call the cellphone number of the booking. -->
                               {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_buttons.html" with part="links" %}{% endif %}
+                            </div>
+                            <div class="ar-menu-danger">
                               {% if item.picked_up_on and item.stage != "Returned" and item.stage != "Cancelled" %}
                               <button type="button" class="resv-undo-pickup-btn ar-ib ar-lb" title="Undo pick-up" aria-label="Undo the pick-up of {{ item.gown_name }}"
                                 data-item-id="{{ item.id }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 103-7.7L3 8"/></svg>Undo pick-up</button>
                               {% endif %}
                               {% if item.can_cancel_gown and not r.cancel_request or item.can_cancel_gown and admin_perms.cancel_bookings %}
-                              <span class="ar-sp"></span>
                               <!-- Cancels just this gown (nobody picked it up); the rest of the booking carries on.
                                    Opens the small confirm window in partials/cancel_booking.html. -->
                               <button type="button" class="cb-open-btn cb-open-btn--small{% if item.cancel_urgent %} cb-open-btn--urgent{% endif %}"
@@ -1718,9 +1764,9 @@
                                 data-event="{{ item.cancel_event_text }}"
                                 data-reason="{{ item.cancel_default_reason }}">{% if admin_perms.cancel_bookings %}Cancel gown{% else %}Request cancellation{% endif %}</button>
                               {% endif %}
-                              {% if item_count == 1 %}<span class="ar-bcancel">{% include "arabela_admin/partials/ar_booking_buttons.html" with part="cancel" %}</span>{% endif %}
+                              {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_buttons.html" with part="cancel" %}{% endif %}
                             </div>
-                          </div>
+                          </template>
                         </div>
                         {% endfor %}
                         </div>
@@ -1959,7 +2005,7 @@
     function arDaysSoon() { window.clearTimeout(arDayTimer); arDayTimer = window.setTimeout(arPaintDays, 0); }
     function arSetupDays(watch) {
       ['search', 'stateFilter', 'dateFocus', 'dateKind'].forEach(function (name) {
-        watch(name, function () { AR_FOLDED = {}; closeRowPopover(); arDaysSoon(); });
+        watch(name, function () { AR_FOLDED = {}; closeRowPopover(); arCloseMenu(); arDaysSoon(); });
       });
       var list = document.querySelector('.ar-cq[data-arpg]');
       if (list) {
@@ -2078,6 +2124,66 @@
       }
       box.appendChild(days);
     }
+
+    // ---- More: a small menu floating from its button --------------------------------------------------------------------
+    // The choices are the page's own buttons (a copy of the gown's <template>), so each one does exactly what it did; the menu sits at the top of
+    // <body>, where the list can't cut it off. It opens upward, or downward when there is no room above, and closes on a choice, a click outside,
+    // Escape, a scroll or a resize.
+    var menuButton = null, menuTimer = null;
+    function arPlaceMenu(menu, button) {
+      var gap = 6, margin = 8;
+      var header = document.querySelector('header');
+      var ceiling = (header ? Math.max(0, header.getBoundingClientRect().bottom) : 0) + margin;
+      var at = button.getBoundingClientRect();
+      menu.style.width = window.innerWidth < 640 ? Math.round(at.width) + 'px' : '';        // a phone: as wide as the (full-width) button
+      menu.style.maxHeight = '';
+      var width = menu.offsetWidth, height = menu.offsetHeight;
+      var above = at.top - gap - ceiling, below = window.innerHeight - margin - gap - at.bottom;
+      var up = height <= above || (height > below && above >= below);          // up if it fits, else down, else the roomier side
+      var room = Math.max(120, up ? above : below);                            // (a very short screen: the choices scroll inside)
+      menu.style.maxHeight = room + 'px';
+      menu.style.top = Math.max(ceiling, up ? at.top - gap - Math.min(height, room) : at.bottom + gap) + 'px';
+      menu.style.left = Math.max(margin, Math.min(at.right - width, window.innerWidth - margin - width)) + 'px';
+      menu.classList.toggle('is-below', !up);
+    }
+    function arCloseMenu(backToButton) {
+      if (!menuButton) return;
+      var menu = document.getElementById('ar-menu'), button = menuButton;
+      menuButton = null;
+      button.setAttribute('aria-expanded', 'false');
+      menu.classList.remove('is-open');
+      window.clearTimeout(menuTimer);
+      menuTimer = window.setTimeout(function () { menu.hidden = true; menu.textContent = ''; }, 180);     // after it has faded out
+      if (backToButton && button.isConnected) button.focus({ preventScroll: true });
+    }
+    function arToggleMenu(button, byKeyboard) {
+      if (menuButton === button) { arCloseMenu(); return; }
+      arCloseMenu();
+      var source = document.getElementById(button.getAttribute('aria-controls'));
+      if (!source) return;
+      var menu = document.getElementById('ar-menu');
+      window.clearTimeout(menuTimer);
+      menu.classList.remove('is-open');
+      menu.innerHTML = source.innerHTML;
+      menu.hidden = false;
+      arPlaceMenu(menu, button);
+      void menu.offsetWidth;                                   // so the rise starts from the closed look
+      menu.classList.add('is-open');
+      menuButton = button;
+      button.setAttribute('aria-expanded', 'true');
+      var first = menu.querySelector('a, button');
+      if (byKeyboard && first) first.focus({ preventScroll: true });
+    }
+    document.addEventListener('keydown', function (e) {
+      if (!menuButton || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+      var items = Array.prototype.slice.call(document.querySelectorAll('#ar-menu a, #ar-menu button'));
+      if (!items.length) return;
+      e.preventDefault();
+      var at = items.indexOf(document.activeElement), step = e.key === 'ArrowDown' ? 1 : -1;
+      items[at === -1 ? (step === 1 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus({ preventScroll: true });
+    });
+    document.addEventListener('scroll', function (e) { if (menuButton && !(e.target && e.target.id === 'ar-menu')) arCloseMenu(); }, true);
+    window.addEventListener('resize', function () { arCloseMenu(); });
 
     function sendReminder(btn) {
       var url = btn.dataset.url;
@@ -2786,6 +2892,11 @@
     })();
 
     document.addEventListener('click', function (e) {
+      var moreBtn = e.target.closest('.ar-more');
+      if (moreBtn) { closeRowPopover(); arToggleMenu(moreBtn, e.detail === 0); return; }
+      // A choice in the menu, or a click anywhere else, closes it; the choice then does its own work below.
+      if (menuButton && (!e.target.closest('#ar-menu') || e.target.closest('#ar-menu a, #ar-menu button'))) arCloseMenu();
+
       var requestBtn = e.target.closest('.dr-act');
       if (requestBtn) { dateRequestAction(requestBtn); return; }
 
@@ -2874,6 +2985,7 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape' || e.defaultPrevented) return;          // a message window on top answers Escape itself
+      if (menuButton) { arCloseMenu(true); return; }
       if (dateWindowOpen()) { closeDateWindow(); } else { closeRowPopover(); }
     });
     // A press on the dimmed page around the Change dates window closes it.

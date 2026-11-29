@@ -164,7 +164,7 @@ class RedesignedPageTests(ActiveDropdownBase):
             self.assertIn("Change dates</button>", bar)
             self.assertIn('class="ar-ib ar-more ar-lb"', bar)
             self.assertIn(f'aria-controls="ar-more-{item.id}"', bar)
-        self.assertEqual(self.card.count('x-data="{ more: false }"'), 6)                          # 2 walk-in gowns + 4 account gowns
+        self.assertEqual(self.card.count('<template class="ar-menu" id="ar-more-'), 6)             # 2 walk-in gowns + 4 account gowns
         self.assertNotIn(f'data-item-actions="{self.m_items[3].id}"', self.card)                 # a returned gown has nothing to press
 
     def test_the_status_words_are_written_out_on_the_gown_line_itself(self):
@@ -189,6 +189,25 @@ class RedesignedPageTests(ActiveDropdownBase):
         self.assertIn(":aria-pressed=\"openTimeline ===", self.card)
         # the block no longer re-checks the search text (it hid the timeline when a booking was found by its phone number)
         self.assertNotIn("search.toLowerCase()))\" x-cloak", self.card[self.card.index('<div class="ar-tl"'):][:400])
+
+    def menu(self, item):
+        start = self.card.index(f'<template class="ar-menu" id="ar-more-{item.id}">')
+        block = self.card[start:self.card.index("</template>", start)]
+        main, danger = block.split('<div class="ar-menu-danger">')
+        words = lambda part: [re.sub(r"\s+", " ", re.sub(r"<!--.*?-->|<svg.*?</svg>|<[^>]+>", "", tag, flags=re.S)).strip()
+                              for tag in re.findall(r"<(?:a|button)\b.*?</(?:a|button)>", part, flags=re.S)]
+        return words(main), words(danger)
+
+    def test_more_offers_the_same_choices_as_a_menu_with_what_undoes_or_cancels_apart(self):
+        waiting, out = self.m_items[0], self.m_items[1]                       # the account holder: one gown waiting, one out
+        self.assertEqual(self.menu(waiting), (["Send reminder"], ["Cancel gown"]))
+        self.assertEqual(self.menu(out), (["Send reminder"], ["Undo pick-up"]))
+        self.assertEqual(self.menu(self.w_items[0]), ([], ["Cancel gown"]))           # a walk-in: no reminder can reach them
+        self.assertEqual(self.html.count('<div id="ar-menu" class="ar-float"'), 1)
+        _, [single] = self.book("Single Menu", "09170007777", [(3, 7, P, {})], customer=self.customer)
+        _, html = self.page()
+        self.card = html[html.index('class="ar-card"'):html.index('x-show="openCustomerModal"')]
+        self.assertEqual(self.menu(single), (["Send reminder", "Payment", "Customer", "Timeline"], ["Cancel booking"]))
 
     # ---- the Remind icon can no longer rely on text
     def test_the_remind_script_swaps_the_icon_and_never_touches_the_buttons_text(self):
