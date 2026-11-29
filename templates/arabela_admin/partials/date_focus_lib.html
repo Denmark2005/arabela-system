@@ -22,7 +22,9 @@
     }
     window.arabelaDF = {
       clean: function (value) { return parse(value) ? String(value) : ''; },
-      kind: function (value) { return KINDS[value] || 'pickup'; },
+      // `more`: the page also has "Booking" and "Paid" (Active Reservations).
+      kind: function (value, more) { return KINDS[value] || (more && this.isDay(value) ? value : 'pickup'); },
+      isDay: function (kind) { return kind === 'booked' || kind === 'paid'; },            // "Booking" and "Paid": a day something happened
       today: function () { return iso(new Date()); },
       tomorrow: function () { var d = new Date(); d.setDate(d.getDate() + 1); return iso(d); },
       // One day before / after the date (or before / after today when none is chosen yet).
@@ -38,6 +40,8 @@
       sentence: function (kind, value) {
         var when = this.label(value);
         if (!when) { return ''; }
+        if (kind === 'booked') { return 'Showing customers who booked on ' + when; }
+        if (kind === 'paid') { return 'Showing bookings with money received or handed back on ' + when; }
         if (kind === 'return') { return 'Showing gowns that come back on ' + when; }
         if (kind === 'event') { return 'Showing gowns for events on ' + when; }
         return 'Showing gowns picked up on ' + when;
@@ -45,7 +49,7 @@
       // Does this row (an element with data-d-* attributes) have the date, of that kind?
       has: function (el, value, kind) {
         if (!parse(value)) { return true; }
-        var held = (el && el.getAttribute('data-d-' + this.kind(kind))) || '';
+        var held = (el && el.getAttribute('data-d-' + this.kind(kind, true))) || '';
         return (' ' + held + ' ').indexOf(' ' + value + ' ') !== -1;
       },
       // The same test for a row kept as data: a list of YYYY-MM-DD strings.

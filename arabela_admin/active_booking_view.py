@@ -118,6 +118,31 @@ def next_date(live_items, state, today):
     return {"day": day, "kind": kind, "late": late, "when": when}
 
 
+def collect_when(statement, live_items, today):
+    """When the money still owed is to be collected -- {"short" (under the amount), "long" (in the opened booking), "late"} -- or None when
+    nothing is owed. A gown leaves the shop only once everything is paid, so while one is still waiting, its pick-up is the moment."""
+    if not statement.tracked or statement.balance_due <= 0:
+        return None
+
+    def told(short, long, late=False):
+        return {"short": short, "long": long, "late": late}
+
+    waiting = [i.rental_date for i in live_items if i.stage == Stage.PICKUP]
+    if waiting:
+        day = min(waiting)
+        name = f"{day:%b} {day.day}" + (f", {day.year}" if day.year != today.year else "")
+        if day > today:
+            return told(f"at pick-up, {name}", f"Collect at pick-up, {name}")
+        if day == today:
+            return told("at pick-up today", "Collect at pick-up today")
+        return told(f"pick-up was {name}", f"Pick-up was {name}: collect now", late=True)
+    if any(i.stage != Stage.RETURNED for i in live_items):
+        if statement.rental_unpaid > 0 or statement.deposit_unpaid > 0:
+            return told("now: gown is out", "Collect now: gown is out", late=True)
+        return told("at return", "Collect at return")
+    return told("now", "Collect now", late=True)
+
+
 def day_strip(item):
     """The boxes under one gown's dates, for a booking with free days: each day from the first to the last, marked free, charged (booked and
     outside the free days) or neither, and whether it is the event day. None for an older booking (it has no free days)."""

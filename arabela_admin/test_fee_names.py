@@ -127,8 +127,8 @@ class PageTests(Base):
         html = self.page("active_reservations").content.decode()
         self.assertEqual(breakdown(html), [("Date change fee", "1,400"), ("Overdue fee", "400")])
         self.assertIn('class="ar-feeline ar-feeline--over"', html)
-        self.assertIn("7 days &times; &#8369;200, return moved to", html)
-        self.assertIn("2 days &times; &#8369;200 so far, growing each day it is out", html)
+        self.assertIn("&middot; 7 &times; &#8369;200", html)
+        self.assertIn("&middot; 2 &times; &#8369;200", html)
         self.assertRegex(html, r'<small class="ar-when is-late"[^>]*>2 days late</small>')     # in red under the return date
         self.assertNotIn("Late fee", html)
 

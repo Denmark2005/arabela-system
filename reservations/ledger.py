@@ -310,8 +310,9 @@ class Statement:
         return out
 
 
-def statement(reservation, today=None):
-    """The Statement of one booking. Reads reservation.items / payments / deductions / receipt_records (prefetch them for a list)."""
+def statement(reservation, today=None, pending_charge=ZERO):
+    """The Statement of one booking. Reads reservation.items / payments / deductions / receipt_records (prefetch them for a list).
+    `pending_charge`: a charge not saved yet, counted like a deduction -- how the "Mark as returned" window shows the totals before saving."""
     today = today or timezone.localdate()
     tracked = counts_as_tracked(reservation)
     cancelled = reservation.status == Reservation.Status.CANCELLED
@@ -391,7 +392,7 @@ def statement(reservation, today=None):
     overdue_fee = sum((line["amount"] for line in fee_lines if line["kind"] == OVERDUE_FEE), ZERO)
 
     deductions = [d for d in reservation.deductions.all() if not d.is_void]
-    deductions_total = sum((money(d.amount) for d in deductions), ZERO)
+    deductions_total = sum((money(d.amount) for d in deductions), ZERO) + money(pending_charge)
 
     against = late_fee + deductions_total
     # A free-days booking's BOOKED days are charged from the day it is booked, so they can be there while the deposit is not paid yet: they

@@ -214,7 +214,7 @@ class DateChangeRequestTests(OverBase):
         self.assertContains(page, "Payment needed for new dates")
         self.assertContains(page, reverse("gowns:date_pay_start", args=[row.pk]))
         admin = self.admin.get(reverse("arabela_admin:active_reservations")).content.decode()
-        self.assertIn("Waiting for payment: &#8369;200.00", admin)
+        self.assertIn("Waiting for &#8369;200.00", admin)
         for words in ("Show QR", "Cancel request", "Resend"):
             self.assertIn(words, admin)
 

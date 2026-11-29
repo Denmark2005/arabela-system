@@ -1,6 +1,6 @@
 {% comment %}Active Reservations: the booking's own facts in the opened booking (one gown: under it; several gowns: on a line above them). Needs `r`.{% endcomment %}<div class="ar-strip">
+  {% if item_count > 1 %}<span class="ar-bookedon">Booked {{ r.booked_at|date:"M j, Y" }} &middot; {{ r.booked_at|date:"g:i A" }} &middot; {{ r.get_channel_display }}</span>{% endif %}
   {% if r.booked_as_name %}<span>Booked as: {{ r.booked_as_name }}</span>{% endif %}
-  {% if r.is_staff_recorded %}<span class="inline-flex w-fit items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-theme-xs font-medium text-brand-500 dark:bg-brand-500/15 dark:text-brand-400" title="Recorded by staff in New Booking">{{ r.get_channel_display }}</span>{% endif %}
   {% if r.id_chip.link %}<a class="ar-idchip ar-idchip--{{ r.id_chip.kind }}" href="{{ r.id_chip.link }}" title="Open this ID check in ID Checks">Valid ID: {{ r.id_chip.words }}</a>{% else %}<span class="ar-idchip ar-idchip--{{ r.id_chip.kind }}" title="The customer's valid ID. The owner opens it in ID Checks.">Valid ID: {{ r.id_chip.words }}</span>{% endif %}
   <span class="ar-call">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 1.9.7 2.8a2 2 0 01-.5 2.1L8.1 9.9a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.4c.9.3 1.8.6 2.8.7a2 2 0 011.7 2z"/></svg>

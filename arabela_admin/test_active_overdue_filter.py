@@ -95,7 +95,7 @@ class RunningRentals(Base):
             self.assertIn(f'{label} <span class="ar-n">{count}</span></button>', html)
         self.assertIn("ar-filter--hot", html)                             # the Overdue button is marked while something is late
         self.assertIn("stateFilter = 'overdue'", html)
-        self.assertIn("(stateFilter === 'all' || stateFilter === 'overdue')", html)
+        self.assertIn("(focusState === 'all' || focusState === 'overdue')", html)
         self.assertIn("matchCount() === 0", html)                         # the message for "nothing here"
         for leak in ("{%", "{{", "{#"):
             self.assertNotIn(leak, html)

@@ -97,8 +97,8 @@ class RedesignedPageTests(ActiveDropdownBase):
             self.assertIn(f'<span class="ar-dot {dot}"></span>', self.card)
         key = self.card[self.card.index('aria-label="What the circles mean"'):]
         key = key[:key.index("</details>")]
-        for word in ("Green: waiting for pick-up", "Blue: out with the customer", "Red: overdue, or late for pick-up", "Grey: already returned, or cancelled", "How many gowns are in the booking",
-                     "What the customer still owes", "Fees that come out of the security deposit", "Nothing to collect."):
+        for word in ("Green: days to pick-up", "Blue: days to return", "Red: days late", "Grey: returned or cancelled", "Gowns in the booking",
+                     "Still to pay, and when", "Fees from the deposit", "Nothing to collect"):
             self.assertIn(word, key)
         self.assertEqual(key.count("<li>"), 8)
 
@@ -114,18 +114,18 @@ class RedesignedPageTests(ActiveDropdownBase):
         expect = {self.m_items[0].id: ("confirmed", "6"), self.m_items[1].id: ("active", "3"), self.m_items[2].id: ("overdue", "5")}
         for item_id, (kind, number) in expect.items():
             more = self.card.index(f'id="ar-more-{item_id}"')
-            line = self.card[self.card.rindex('<div class="ar-gl ar-gl2">', 0, more):more]
+            line = self.card[self.card.rindex('class="ar-gpick"', 0, more):more]                        # several gowns: on the gown's own line
             with self.subTest(kind=kind):
                 self.assertRegex(line, r'class="ar-num ar-num--%s" role="img" title="[^"]+" aria-label="[^"]+">%s</span>' % (kind, number))
         back = self.card.index(f'id="ar-more-{self.m_items[3].id}"')
-        self.assertIn('ar-num ar-num--returned', self.card[self.card.rindex('<div class="ar-gl ar-gl2">', 0, back):back])
+        self.assertIn('ar-num ar-num--returned', self.card[self.card.rindex('class="ar-gpick"', 0, back):back])
 
     # ---- the opened booking: icons, then one short line per gown
     def test_the_booking_actions_are_icon_buttons_with_their_words_a_tooltip_and_a_label(self):
-        start = self.card.index('class="ar-acts"')                                   # (a booking with several gowns: its own line of buttons, under them)
+        start = self.card.index('class="ar-acts"')                                   # (several gowns, all closed: Receipt and More; the rest is in More)
         acts = self.card[start:self.card.index('class="ar-tl"', start)]
         tags = re.findall(r'<(?:a|button)\b[^>]*class="ar-ib[^"]*"[^>]*>.*?</(?:a|button)>', acts, flags=re.S)
-        self.assertEqual(len(tags), 3)
+        self.assertEqual(len(tags), 4)
         words = []
         for tag in tags:
             with self.subTest(tag=tag[:90]):
@@ -133,7 +133,9 @@ class RedesignedPageTests(ActiveDropdownBase):
                 self.assertRegex(tag, r"aria-label=")
                 self.assertIn("<svg", tag)
                 words.append(re.sub(r"\s+", " ", re.sub(r"<svg.*?</svg>", "", re.sub(r"<[^>]+>", "", tag, count=0), flags=re.S)).strip())
-        self.assertEqual(words, ["Payment", "Customer", "Timeline"])             # (the Receipt button only shows when the booking has a receipt)
+        self.assertEqual(words, ["More", "Payment", "Customer", "Timeline"])     # (the Receipt button only shows when the booking has a receipt)
+        self.assertIn('x-show="!openGowns[', self.card[start:start + 120])                            # the line leaves once a gown is open
+        self.assertEqual(acts[:acts.index("<template")].count("<button"), 1)
 
     def test_every_gown_action_is_an_icon_with_its_words_a_tooltip_and_a_label(self):
         icons = re.findall(r'<button\b[^>]*class="(?:resv-[a-z-]+-btn )?ar-ib[^"]*"[^>]*>.*?</button>', self.card, flags=re.S)
@@ -155,17 +157,20 @@ class RedesignedPageTests(ActiveDropdownBase):
         self.assertIn(">Cancel all not picked up (2)</button>", html)
 
     def test_the_gown_and_date_columns_have_no_buttons_and_the_bar_under_them_holds_the_main_ones(self):
-        for item in self.m_items[:3]:
+        for item in self.m_items:                                                # a returned gown too: Receipt and More are there
             more = self.card.index(f'id="ar-more-{item.id}"')
             block = self.card[self.card.rindex('<div class="ar-gl ar-gl2">', 0, more):more]
             columns, bar = block.split(f'<div class="ar-gbar" data-item-actions="{item.id}">')
             self.assertIn('<div class="ar-dates">', columns)
-            self.assertEqual(columns.count("<button"), 0)
-            self.assertIn("Change dates</button>", bar)
+            self.assertEqual(len(re.findall(r'<button(?![^>]*class="ar-photo")', columns)), 0)       # only the Photo button
+            if item != self.m_items[3]:
+                self.assertIn("Change dates</button>", bar)
             self.assertIn('class="ar-ib ar-more ar-lb"', bar)
             self.assertIn(f'aria-controls="ar-more-{item.id}"', bar)
-        self.assertEqual(self.card.count('<template class="ar-menu" id="ar-more-'), 6)             # 2 walk-in gowns + 4 account gowns
-        self.assertNotIn(f'data-item-actions="{self.m_items[3].id}"', self.card)                 # a returned gown has nothing to press
+        self.assertEqual(self.card.count('<template class="ar-menu" id="ar-more-'), 8)             # 2 walk-in gowns + 4 account gowns + each booking's own
+        back = self.card[self.card.index(f'data-item-actions="{self.m_items[3].id}"'):]
+        back = back[:back.index("<template")]
+        self.assertNotRegex(back, r"resv-(mark|change|undo|remind)")                              # a returned gown has nothing to do but look
 
     def test_the_status_words_are_written_out_on_the_gown_line_itself(self):
         more = self.card.index(f'id="ar-more-{self.m_items[2].id}"')
@@ -180,11 +185,11 @@ class RedesignedPageTests(ActiveDropdownBase):
         _, html = self.page()
         booked = self.today + timedelta(days=6)
         self.assertIn(f'<small class="ar-was">was {booked:%b} {booked.day}</small>', html)               # under the Pick-up column of the table
-        self.assertIn("Changed pick-up date by customer", html)                                          # the early-by-N-days note stays inside the gown's dots
+        self.assertIn("Pick-up 2 days early", html)                                          # the early-by-N-days note stays inside the gown's dots
         self.assertNotIn('title="Dates changed', html)                                                    # no hover-only icon any more
 
     def test_the_timeline_is_a_toggle_icon_over_one_block_per_booking(self):
-        self.assertEqual(self.card.count('aria-label="Timeline"'), 2)
+        self.assertEqual(self.card.count('aria-label="Timeline"'), 8)                              # in every More menu
         self.assertEqual(self.card.count('<div class="ar-tl"'), 2)
         self.assertIn(":aria-pressed=\"openTimeline ===", self.card)
         # the block no longer re-checks the search text (it hid the timeline when a booking was found by its phone number)
@@ -200,9 +205,11 @@ class RedesignedPageTests(ActiveDropdownBase):
 
     def test_more_offers_the_same_choices_as_a_menu_with_what_undoes_or_cancels_apart(self):
         waiting, out = self.m_items[0], self.m_items[1]                       # the account holder: one gown waiting, one out
-        self.assertEqual(self.menu(waiting), (["Send reminder"], ["Cancel gown"]))
-        self.assertEqual(self.menu(out), (["Send reminder"], ["Undo pick-up"]))
-        self.assertEqual(self.menu(self.w_items[0]), ([], ["Cancel gown"]))           # a walk-in: no reminder can reach them
+        links = ["Payment", "Customer", "Timeline"]                                    # the same choices with several gowns as with one
+        self.assertEqual(self.menu(waiting), (["Send reminder"] + links, ["Cancel gown"]))
+        self.assertEqual(self.menu(out), (["Send reminder"] + links, ["Undo pick-up"]))
+        self.assertEqual(self.menu(self.m_items[3]), (links, []))
+        self.assertEqual(self.menu(self.w_items[0]), (links, ["Cancel gown", "Cancel booking"]))      # a walk-in: no reminder can reach them
         self.assertEqual(self.html.count('<div id="ar-menu" class="ar-float"'), 1)
         _, [single] = self.book("Single Menu", "09170007777", [(3, 7, P, {})], customer=self.customer)
         _, html = self.page()

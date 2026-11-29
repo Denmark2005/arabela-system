@@ -160,12 +160,13 @@ class DropdownContentTests(ActiveDropdownBase):
         self.assertNotIn(">Call</a>", html)                                              # no Call button anywhere: the walk-in has no Remind either, staff dial the number on the line
         self.assertEqual(html.count(">Cancel gown</button>"), 3)                         # the walk-in's two waiting gowns + the account holder's one
         # per booking
-        self.assertEqual(html.count('title="View customer"'), 2)                           # three icon buttons per booking: View, View customer, Timeline
-        self.assertEqual(html.count('aria-label="Timeline"'), 2)
-        self.assertEqual(html.count(f'data-url="{reverse("arabela_admin:reservation_cancel", args=[walkin.id])}"'), 1)    # the walk-in can be cancelled whole
+        menus = html.count('<template class="ar-menu" id="ar-more-')                       # one per gown, and one for each booking with several gowns
+        self.assertEqual(html.count('title="View customer"'), menus)                       # View, View customer and Timeline are in every More
+        self.assertEqual(html.count('aria-label="Timeline"'), menus)
+        self.assertEqual(html.count(f'data-url="{reverse("arabela_admin:reservation_cancel", args=[walkin.id])}"'), 3)    # cancelled whole: its 2 gowns' More and its own
         self.assertEqual(html.count(f'data-url="{reverse("arabela_admin:reservation_cancel", args=[online.id])}"'), 0)    # the other has a gown out
         self.assertIn(reverse("arabela_admin:reservation_cancel_gowns", args=[walkin.id]), html)
-        self.assertEqual(html.count("payment-verification/?search="), 2)                  # View
+        self.assertEqual(html.count("payment-verification/?search="), menus)              # View
 
     def test_the_line_shows_the_dates_the_payment_column_the_price_and_the_gown_column_only_the_gown(self):
         reservation, [item] = self.book("Columns Check", "09170000001", [(3, 7, P, {})])
@@ -195,14 +196,15 @@ class DropdownContentTests(ActiveDropdownBase):
         self.book("Moved Pickup", "09170000002", [
             (4, 8, P, {"original_rental_date": self.today + timedelta(days=6), "original_return_date": self.today + timedelta(days=8)})])
         _, html = self.page()
-        self.assertIn("(originally ", html)
+        self.assertIn("Pick-up 2 days early", html)
+        self.assertIn('<small class="ar-was">was ', html)
 
     def test_the_booked_as_name_and_channel_moved_into_the_opened_part(self):
         reservation, _ = self.book("Walk Name", "09170000003", [(3, 7, P, {})], channel=Reservation.Channel.WALK_IN)
         _, html = self.page()
         panel = html[html.index('id="ar-panel-%d"' % reservation.id):html.index('class="ar-pay"')]
         strip = panel[panel.index('<div class="ar-strip">'):]
-        self.assertIn("Walk-in", strip)
+        self.assertIn("Walk-in", panel)                                                  # said once, with the booking date
         self.assertIn('href="tel:09170000003"', strip)                                   # with the number to call
 
     def test_timelines_are_still_one_per_booking(self):

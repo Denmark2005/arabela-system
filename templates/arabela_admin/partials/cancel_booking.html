@@ -122,20 +122,14 @@
     var confirmBtn = $('cb-confirm'), keepBtn = $('cb-keep');
     var current = null, busy = false, lastFocus = null;
 
-    var WARN_REQUEST = 'Nothing is cancelled yet. The owner will see your request and decide. Until then the booking stays exactly as it is.';
+    var WARN_REQUEST = 'The owner decides. Nothing changes yet.';
     // The money part of each warning; `back` is the amount to return ('' when there is nothing), worked out by the server.
     function warnText(kind, back) {
-      var money = '<strong>&#8369;' + back + '</strong>';
+      var money = back ? 'Give back <strong>&#8369;' + back + '</strong> (Refund due)' : 'Nothing to give back';
       if (kind === 'booking') {
-        return 'The security deposit is <strong>not refunded</strong>: the shop keeps it. '
-          + (back ? money + ' that was paid besides it goes back to the customer (it shows as <strong>Refund due</strong> in Payments). ' : 'Nothing else was paid, so there is nothing to give back. ')
-          + 'The gown is released, the customer is told by message and email, and this can’t be undone.';
+        return 'Deposit <strong>not refunded</strong> &middot; ' + money + ' &middot; Can’t be undone';
       }
-      var one = kind === 'gown';
-      return 'Only ' + (one ? 'this gown is' : 'these gowns are') + ' cancelled. The rest of the booking carries on. '
-        + (one ? 'Its' : 'Their') + ' rental is <strong>no longer charged</strong>. '
-        + (back ? money + ' of rental already paid goes back to the customer (it shows as <strong>Refund due</strong> in Payments). ' : '')
-        + 'The security deposit stays on the booking. ' + (one ? 'The gown is' : 'The gowns are') + ' released, the customer is told by message and email, and this can’t be undone.';
+      return 'Rental <strong>no longer charged</strong> &middot; ' + (back ? money + ' &middot; ' : '') + 'Deposit stays &middot; Can’t be undone';
     }
 
     function csrf() {
@@ -327,14 +321,14 @@
       if (action === 'approve') {
         window.adminConfirm({
           title: 'Approve this cancellation?',
-          message: who + ' asked to cancel ' + what + ' on ' + ref + '. Approving cancels it now and the customer is told by message and email. The security deposit of a cancelled booking is not refunded; anything else paid for what is cancelled goes back to the customer.',
+          message: who + ' asked to cancel ' + what + ' on ' + ref + '. A cancelled booking’s deposit is not refunded.',
           confirmText: 'Approve and cancel', danger: true,
         }).then(function (ok) {
           if (!ok) { return; }
           post({}).then(function (data) {
             if (!data) { return; }
             if (data.outcome === 'closed') {
-              alertBox({ title: 'No longer possible', message: data.message + ' Nothing was cancelled, and the request is closed.' }).then(reload);
+              alertBox({ title: 'No longer possible', message: data.message + ' Request closed.' }).then(reload);
             } else { reload(); }
           });
         });
@@ -348,7 +342,7 @@
         });
       } else if (action === 'withdraw') {
         window.adminConfirm({
-          title: 'Take back this request?', message: 'The booking was not changed, so nothing else happens.', confirmText: 'Withdraw request',
+          title: 'Take back this request?', message: 'Nothing else changes.', confirmText: 'Withdraw request',
         }).then(function (ok) {
           if (ok) { post({}).then(function (data) { if (data) { reload(); } }); }
         });

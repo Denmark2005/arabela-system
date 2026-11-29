@@ -141,8 +141,12 @@ def item_pickup(ctx):
 
 def item_return(ctx):
     item = _item(ctx.kwargs.get("item_id"))
-    return {"summary": f"marked {_item_text(item)} as returned", "target": _booking_target(item.reservation if item else None),
-            "details": _keep(ctx.body, "condition", "result", "note", "notes")}
+    charge = ctx.data.get("charge") or ""
+    details = _keep(ctx.body, "condition", "result", "note", "notes", "repairs")
+    if charge:
+        details.update({"repair charge": f"₱{charge}", "reason": ctx.data.get("reason") or ""})
+    return {"summary": f"marked {_item_text(item)} as returned" + (f" with a ₱{charge} repair charge" if charge else ""),
+            "target": _booking_target(item.reservation if item else None), "sensitive": bool(charge), "details": details}
 
 
 def item_undo_pickup(ctx):

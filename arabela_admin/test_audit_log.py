@@ -280,6 +280,10 @@ class CoverageTests(TestCase):
         # Gown Monitoring only shows what is to be got ready and what comes back (its Ready and Undo buttons are @audited); the old Gown Board address
         # just forwards to it.
         "gown_monitoring", "gown_board",
+        # Active Reservations "Booking" / "Paid": it only reads what happened on one day.
+        "day_activity",
+        # "Mark as returned" window: it only works out totals; and the deposit statement page only shows one.
+        "reservation_item_return_preview", "payment_statement",
     }
 
     def admin_patterns(self):

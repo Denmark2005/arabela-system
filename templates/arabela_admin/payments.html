@@ -2072,6 +2072,7 @@
                       </details>
                     </template>
 
+                    <a class="pm-b" style="display: inline-flex; align-items: center; justify-content: center; text-decoration: none;" x-show="d.statementUrl" :href="d.statementUrl" target="_blank" rel="noopener">Deposit statement</a>
                     <details class="pm-form" x-show="d.canVoid && d.canDeduct">
                       <summary class="pm-summary">Charge for damage or missing item <span>(taken from the deposit)</span></summary>
                       <div style="display: grid; gap: .7rem; margin-top: .7rem;">

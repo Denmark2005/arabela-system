@@ -2,12 +2,14 @@
 disagree with the pages it links to.
 
   latest_transactions()   the last few movements of money (received, extra charge, deposit handed back), each with how it was paid, who paid, the rental and the amount
+  day_transactions(day)   every movement of money of one day with its totals (Active Reservations: "Paid")
+  day_bookings(day)       the bookings made on one day, and the ones with money that day
   shop_today(today)       three small counts: bookings made today, pick-ups in the next 2 days that still owe money, and what needs a look (overdue gowns, online payments)
   alerts(shop_today)      the warning line under the greeting: only what needs a person (overdue gowns, pick-ups that still owe money, online payments)
   month_money(today)      Rental Income: the gown rental paid this month, and the fees and deductions the shop kept (never the security deposits)
   greeting(hour)          "Good morning" / "Good afternoon" / "Good evening" for an hour of the shop's clock
 """
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.db.models import Prefetch
 from django.urls import reverse
@@ -93,37 +95,114 @@ def _rental(reservation):
     return gown, dates
 
 
-def latest_transactions(limit=LATEST):
-    """The last `limit` payments the shop recorded (a voided one stays in the list, marked Void), newest first. Rows from before the Payments page
-    (is_legacy) are left out: they have no receipt and no real date of their own."""
-    from django.utils import timezone
-
-    rows = (
+def _transaction_rows():
+    """The payments the shop recorded, newest first. Rows from before the Payments page (is_legacy) are left out: they have no receipt and no
+    real date of their own."""
+    return (
         Payment.objects.filter(is_legacy=False)
         .select_related("reservation__customer__profile")
         .prefetch_related("reservation__items")
-        .order_by("-paid_at", "-id")[:limit]
+        .order_by("-paid_at", "-id")
     )
-    out = []
-    for p in rows:
-        reservation = p.reservation
+
+
+def _transaction_row(p):
+    """One payment as the lists show it."""
+    reservation = p.reservation
+    when = timezone.localtime(p.paid_at)
+    what, purpose = _kind(p)
+    method, method_kind = _METHOD_BADGE.get(p.method, (p.get_method_display(), "other"))
+    gown, dates = _rental(reservation)
+    is_out = p.direction == Payment.Direction.OUT
+    return {
+        "id": p.pk, "booking_id": reservation.pk, "code": reservation.reference_code, "customer": reservation.display_customer_name,
+        "day": f"{when:%b} {when.day}, {when.year}", "time": f"{when:%I:%M %p}".lstrip("0"),
+        "what": what, "purpose": purpose, "method": method, "method_kind": method_kind,
+        "gown": gown, "dates": dates,
+        "amount": f"{ledger.money(p.amount):,.2f}", "sign": "-" if is_out else "+", "is_out": is_out,
+        "void": p.is_void, "status": "Void" if p.is_void else "Success",
+        # A practice or test payment never moved real money (the online payment writes it in the note); it is marked so nobody counts it.
+        "test": "TEST PAYMENT" in (p.note or ""),
+        "receipt": p.receipt_number or "",
+    }
+
+
+def _plain_amount(amount):
+    """"1,500", or "1,500.50" when there are centavos (the way the booking lines write money)."""
+    return f"{amount:,.0f}" if amount == amount.to_integral_value() else f"{amount:,.2f}"
+
+
+def booking_money_days(payments):
+    """For Active Reservations' "Paid" button: the days ONE booking had money, newest first, each with the words under the customer's name:
+    [{"day", "at": the latest moment of that day, "lines": [{"text": "Paid Nov 29 · ₱1,500", "how": "Cash · 3:10 PM", "out": False}]}]. What
+    came in and what was handed back are separate lines.
+    The same payments the day's totals count: cancelled receipts and rows from before the Payments page are left out."""
+    days = {}
+    for p in payments:
+        if p.is_void or p.is_legacy:
+            continue
         when = timezone.localtime(p.paid_at)
-        what, purpose = _kind(p)
-        method, method_kind = _METHOD_BADGE.get(p.method, (p.get_method_display(), "other"))
-        gown, dates = _rental(reservation)
-        is_out = p.direction == Payment.Direction.OUT
-        out.append({
-            "id": p.pk, "booking_id": reservation.pk, "code": reservation.reference_code, "customer": reservation.display_customer_name,
-            "day": f"{when:%b} {when.day}, {when.year}", "time": f"{when:%I:%M %p}".lstrip("0"),
-            "what": what, "purpose": purpose, "method": method, "method_kind": method_kind,
-            "gown": gown, "dates": dates,
-            "amount": f"{ledger.money(p.amount):,.2f}", "sign": "-" if is_out else "+", "is_out": is_out,
-            "void": p.is_void, "status": "Void" if p.is_void else "Success",
-            # A practice or test payment never moved real money (the online payment writes it in the note); it is marked so nobody counts it.
-            "test": "TEST PAYMENT" in (p.note or ""),
-            "receipt": p.receipt_number or "",
-        })
+        days.setdefault(when.date(), {}).setdefault(p.direction == Payment.Direction.OUT, []).append((when, p))
+    out = []
+    this_year = timezone.localdate().year
+    for day in sorted(days, reverse=True):
+        named = f"{day:%b} {day.day}" + (f", {day.year}" if day.year != this_year else "")
+        lines = []
+        for is_out in (False, True):
+            rows = sorted(days[day].get(is_out, []), key=lambda row: row[0])
+            if not rows:
+                continue
+            total = sum((ledger.money(p.amount) for _, p in rows), ledger.ZERO)
+            methods = dict.fromkeys(_METHOD_BADGE.get(p.method, (p.get_method_display(), ""))[0] for _, p in rows)      # each name once, in order
+            last = f"{len(rows)} payments" if len(rows) > 1 else f"{rows[0][0]:%I:%M %p}".lstrip("0")
+            lines.append({"out": is_out, "text": f"{'Handed back' if is_out else 'Paid'} {named} · ₱{_plain_amount(total)}", "how": f"{', '.join(methods)} · {last}"})
+        latest = max(when for rows in days[day].values() for when, _ in rows)
+        out.append({"day": day, "at": f"{latest:%Y-%m-%dT%H:%M:%S}", "lines": lines})
     return out
+
+
+def latest_transactions(limit=LATEST):
+    """The last `limit` payments the shop recorded (a voided one stays in the list, marked Void), newest first."""
+    return [_transaction_row(p) for p in _transaction_rows()[:limit]]
+
+
+def _day_span(day):
+    """The first moment of one day on the shop's own clock, and of the next."""
+    start = timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+    return start, start + timedelta(days=1)
+
+
+def day_bookings(day):
+    """{"booked": the bookings made on that day, "paid": the bookings with money that day} -- the same payments day_transactions counts."""
+    start, end = _day_span(day)
+    money = Payment.objects.filter(is_legacy=False, status=Payment.Status.RECORDED, paid_at__gte=start, paid_at__lt=end)
+    return {
+        "booked": Reservation.objects.filter(created_at__gte=start, created_at__lt=end),
+        "paid": Reservation.objects.filter(pk__in=money.values("reservation_id")),
+    }
+
+
+def day_transactions(day):
+    """Every payment recorded on one day of the shop's own clock, newest first -- whatever stage its booking is at -- and what they add up to:
+    {"rows", "count", "received", "returned", "net", "methods"} (amounts as text). A voided one is listed and counted nowhere."""
+    start, end = _day_span(day)
+    rows, count = [], 0
+    received = returned = ledger.ZERO
+    by_method = {name: ledger.ZERO for name in METHOD_GROUPS}
+    for p in _transaction_rows().filter(paid_at__gte=start, paid_at__lt=end):
+        rows.append(_transaction_row(p))
+        if p.is_void:
+            continue
+        count += 1
+        amount = ledger.money(p.amount)
+        if p.direction == Payment.Direction.OUT:
+            returned += amount
+            by_method[method_group(p.method)] -= amount
+        else:
+            received += amount
+            by_method[method_group(p.method)] += amount
+    return {"rows": rows, "count": count, "received": f"{received:,.2f}", "returned": f"{returned:,.2f}", "net": f"{received - returned:,.2f}",
+            "methods": method_lines(by_method)}
 
 
 def shop_today(today):

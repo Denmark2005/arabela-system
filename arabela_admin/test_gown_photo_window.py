@@ -183,8 +183,8 @@ class ThePagesCarryTheNamesTests(TestCase):
         self.assertIn("GPWT-0001", names["Gpwt Photo Gown"][0])
         self.assertTrue(names["Gpwt Photo Gown"][0].endswith("Large"))
         self.assertNotIn("GPWT", names["Gpwt Deleted Gown"][0])                                           # no code for a gown that is no longer in the catalog
-        self.assertIn('role="button" tabindex="0" data-gpw-name="Gpwt Photo Gown"', html)
-        self.assertIn('title="Click to see the photo"', html)
+        self.assertIn('class="ar-photo" data-gpw-name="Gpwt Photo Gown"', html)          # several gowns: the Photo button of the opened gown
+        self.assertIn('title="See the photo"', html)
         self.assertIn('id="gpw"', html)                                                                   # the window itself is on the page, once
         self.assertEqual(html.count('id="gpw"'), 1)
 

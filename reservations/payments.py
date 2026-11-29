@@ -315,6 +315,34 @@ def _snapshot(reservation, payment, before, after, *, served_by):
     return snap
 
 
+def statement_ready(reservation, statement):
+    """Whether the booking's deposit statement applies: every gown is back, fees or charges took from the deposit, and no money moves any more
+    -- nothing to pay, nothing to hand back and nothing handed back before. No receipt is made then, so this paper shows where the deposit went."""
+    return bool(statement.tracked and not statement.cancelled and statement.all_returned and statement.total_deduction > 0
+                and statement.balance_due <= 0 and statement.refund_available <= 0
+                and not any(p.direction == Payment.Direction.OUT and not p.is_void for p in reservation.payments.all()))
+
+
+def deposit_statement(reservation, after):
+    """The deposit statement, drawn on the same paper as a receipt (it is not a receipt: no money moved, so it has no number). Worked out when
+    it is opened, from the same lines a deposit return receipt prints."""
+    local = timezone.localtime(timezone.now())
+    return {
+        "title": "DEPOSIT STATEMENT", "statement": True, "fee_names": True, "free_days": any(i.uses_free_days for i in reservation.items.all()),
+        "shop": _shop(), "number": "", "served_by": "", "method": "", "reference": "",
+        "when": f"{local:%b} {local.day}, {local.year} {local.hour % 12 or 12}:{local:%M} {'AM' if local.hour < 12 else 'PM'}",
+        "booking": reservation.reference_code, "customer": reservation.display_customer_name, "phone": reservation.phone,
+        "gowns": _gown_lines(reservation), "late_rate": f"{after.late_rate:.0f}",
+        "return": {
+            "deposit_paid": f"{after.deposit_paid:.2f}", "extra_paid": f"{after.extra_received:.2f}", **_working(reservation, after),
+            "returned_before": "0.00", "returned_now": "0.00", "still_to_return": "0.00", "gowns": _return_gowns(reservation),
+            "why": (f"The fees and charges used the {peso(after.deposit_paid)} security deposit"
+                    + (f" and the {peso(after.extra_received)} paid over it" if after.extra_received > 0 else "")
+                    + ", so there is nothing to give back."),
+        },
+    }
+
+
 def _notify(reservation, payment, text, *, subject, heading):
     """The bell message always (a customer with a website account), and the email when customer emails are on and the database commits."""
     from accounts.models import CustomerMessage
@@ -1140,9 +1168,10 @@ def add_deduction(*, reservation_id, amount, reason, user=None, request_id="", n
             raise PaymentError("The deposit was already handed back. If that return was recorded by mistake, cancel its receipt first, then add the charge "
                                "(an online return can't be cancelled).", status=409)
         _event(reservation, DEDUCTION_EVENT, f"{peso(amount)} was taken off the security deposit: {reason}.")
+        more = f" {peso(after.extra_owed)} more than the deposit is to be paid at the shop." if after.extra_owed > 0 else ""
         _notify(reservation, None,
                 f"{peso(amount)} was taken off the security deposit of {reservation.reference_code}: {reason}. "
-                f"Deposit to get back: {peso(after.deposit_refundable)}.",
+                f"Deposit to get back: {peso(after.deposit_refundable)}.{more}",
                 subject=f"A deduction on your security deposit - {reservation.reference_code}", heading="A deduction on your security deposit")
         sync_settled(reservation.pk, quiet=True, reopens=True)
     return deduction

@@ -495,8 +495,9 @@ class ActiveReservationsButtonTests(GownBase):
         reservation, items = self.mixed(gowns=4)
         html = self.page()
         self.assertEqual(sorted(self.gown_buttons(html)), sorted([str(items[2].pk), str(items[3].pk)]))   # not the returned / out ones
-        [shortcut] = re.findall(r'data-mode="gowns" data-ids="([\d,]+)"', html)
-        self.assertEqual(sorted(shortcut.split(",")), sorted([str(items[2].pk), str(items[3].pk)]))
+        shortcuts = re.findall(r'data-mode="gowns" data-ids="([\d,]+)"', html)
+        self.assertEqual(len(shortcuts), 5)                                          # the booking's own choice: in every More (4 gowns' and its own)
+        self.assertEqual({tuple(sorted(s.split(","))) for s in shortcuts}, {tuple(sorted([str(items[2].pk), str(items[3].pk)]))})
         self.assertIn("Cancel all not picked up (2)", html)
         self.assertNotIn(reverse("arabela_admin:reservation_cancel", args=[reservation.pk]), html)   # a gown went out: not as a whole
         self.assertIn(reverse("arabela_admin:reservation_cancel_gowns", args=[reservation.pk]), html)
@@ -527,8 +528,9 @@ class ActiveReservationsButtonTests(GownBase):
         self.cancel_gowns(reservation, [items[1]])
         html = self.page()
         self.assertIn("Cancelled · never picked up", html)
-        self.assertNotIn(f'data-item-actions="{items[1].pk}"', html)                  # no Remind / Mark Picked Up / Cancel on it
-        self.assertIn(f'data-item-actions="{items[0].pk}"', html)
+        for nothing in (f'data-item-id="{items[1].pk}"', f'data-ids="{items[1].pk}"', f'/reservation-items/{items[1].pk}/'):
+            self.assertNotIn(nothing, html)                                           # no Remind / Mark Picked Up / Cancel on it (only the booking's own choices)
+        self.assertIn(f'data-item-id="{items[0].pk}"', html)
         self.assertNotIn(f'data-kind="return" data-item-id="{items[1].pk}"', html)    # and no Change return date
         self.assertEqual(sorted(self.gown_buttons(html)), sorted([str(items[0].pk), str(items[2].pk)]))
 

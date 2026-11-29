@@ -213,7 +213,7 @@ class DateBarWiringTests(Base):
         html = self.client.get(reverse("arabela_admin:active_reservations")).content.decode()
         self.assertIn('class="df-bar"', html)
         self.assertIn("dateFocus: '', dateKind: 'pickup'", html)
-        self.assertIn("arabelaDF.has($el, dateFocus, dateKind)", html)
+        self.assertIn("arabelaDF.has($el, focusDate, dateKind)", html)
         self.assertIn(f"{self.today + timedelta(days=3):%Y-%m-%d}", html[html.index(f'data-booking-id="{booking.id}"'):][:4000])
 
     def test_reservation_records_carries_the_days_and_the_receipt_flag_of_every_booking(self):

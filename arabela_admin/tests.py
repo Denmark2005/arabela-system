@@ -3895,7 +3895,7 @@ class ScheduleActionsTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.rental_date, self.today)
         self.assertEqual(item.original_rental_date, self.today + timedelta(days=6))
-        self.assertIn("Changed pick-up date by customer · 6 days early", self._remarks(item))
+        self.assertIn("Pick-up 6 days early", self._remarks(item))
 
     def test_a_second_pickup_change_still_counts_from_the_original(self):
         item = self._item(10, 14)
@@ -3903,7 +3903,7 @@ class ScheduleActionsTests(TestCase):
         self._post("reservation_item_change_pickup", item, self.today + timedelta(days=3))
         item.refresh_from_db()
         self.assertEqual(item.original_rental_date, self.today + timedelta(days=10))
-        self.assertIn("Changed pick-up date by customer · 7 days early", self._remarks(item))
+        self.assertIn("Pick-up 7 days early", self._remarks(item))
 
     def test_the_early_remark_survives_the_actual_pickup_and_a_late_one(self):
         """Booked for the 6th, moved to today (6 days early): collecting it today -- or even
@@ -3911,11 +3911,11 @@ class ScheduleActionsTests(TestCase):
         item = self._item(6, 10)
         self._post("reservation_item_change_pickup", item, self.today)
         self.assertEqual(self._post("reservation_item_mark_picked_up", item).status_code, 200)
-        self.assertIn("Changed pick-up date by customer · 6 days early", self._remarks(item))
+        self.assertIn("Pick-up 6 days early", self._remarks(item))
         late = self._item(-3, 1, name="Late Collector", gown=_make_gown(2),
                           original_rental_date=self.today + timedelta(days=3))
         self.assertEqual(self._post("reservation_item_mark_picked_up", late).status_code, 200)
-        self.assertIn("Changed pick-up date by customer · 6 days early", self._remarks(late))
+        self.assertIn("Pick-up 6 days early", self._remarks(late))
 
     def test_extending_the_return_does_not_move_the_customers_event_date(self):
         item = self._item(-2, 2, stage=ReservationItem.Stage.RESERVED, picked_up_on=self.today - timedelta(days=2))
@@ -3942,7 +3942,7 @@ class ScheduleActionsTests(TestCase):
         item = self._item(10, 14)
         booked = self.today + timedelta(days=10)
         self.assertEqual(self._post("reservation_item_change_pickup", item, self.today + timedelta(days=2)).status_code, 200)
-        self.assertIn("Changed pick-up date by customer · 8 days early", self._remarks(item))
+        self.assertIn("Pick-up 8 days early", self._remarks(item))
         back = self._post("reservation_item_change_pickup", item, booked)
         self.assertEqual(back.status_code, 200, back.content)
         self.assertEqual(back.json()["days_early"], 0)
@@ -3951,7 +3951,7 @@ class ScheduleActionsTests(TestCase):
         self.assertFalse([t for t in self._remarks(item) if "Changed pick-up" in t or "moved" in t.lower()])
         # ... and it can go earlier again afterwards
         self.assertEqual(self._post("reservation_item_change_pickup", item, self.today + timedelta(days=1)).status_code, 200)
-        self.assertIn("Changed pick-up date by customer · 9 days early", self._remarks(item))
+        self.assertIn("Pick-up 9 days early", self._remarks(item))
 
     def test_pickup_can_go_back_to_a_day_between_the_early_day_and_the_original(self):
         item = self._item(10, 14)
@@ -3962,7 +3962,7 @@ class ScheduleActionsTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.rental_date, self.today + timedelta(days=7))
         self.assertEqual(item.original_rental_date, self.today + timedelta(days=10))
-        self.assertIn("Changed pick-up date by customer · 3 days early", self._remarks(item))
+        self.assertIn("Pick-up 3 days early", self._remarks(item))
 
     def test_pickup_can_go_past_the_day_originally_booked_and_the_booking_remembers_what_was_booked(self):
         item = self._item(10, 14)                                                   # the event day is day 12
@@ -4109,7 +4109,7 @@ class ScheduleActionsTests(TestCase):
         self.assertEqual(item.return_date, self.today + timedelta(days=7))
         self.assertEqual(item.original_return_date, self.today + timedelta(days=4))
         self.assertEqual((block.start_date, block.end_date), (self.today + timedelta(days=8), self.today + timedelta(days=7 + COOLDOWN_DAYS)))
-        self.assertIn("Changed return date by customer · 3 days later", self._remarks(item))
+        self.assertIn("Return 3 days later", self._remarks(item))
 
     def test_return_cannot_move_earlier_or_stay_the_same(self):
         item = self._item(0, 6)
@@ -4152,7 +4152,7 @@ class ScheduleActionsTests(TestCase):
                           original_return_date=self.today - timedelta(days=4))
         remarks = self._remarks(item)
         self.assertIn("Overdue · 1 day", remarks)                                          # the 3 moved days are the date change fee
-        self.assertIn("Changed return date by customer · 3 days later", remarks)
+        self.assertIn("Return 3 days later", remarks)
 
     def test_a_late_return_keeps_its_overdue_remark_after_it_comes_back(self):
         item = self._item(-8, -2, stage=ReservationItem.Stage.RETURNED, returned_on=self.today - timedelta(days=1))
@@ -4166,7 +4166,7 @@ class ScheduleActionsTests(TestCase):
                          name="Out Customer", gown=_make_gown(2))
         response = self.client.get(reverse("arabela_admin:active_reservations"))
         html = response.content.decode()
-        self.assertContains(response, "Changed pick-up date by customer · 4 days early")
+        self.assertContains(response, "Pick-up 4 days early")
         self.assertContains(response, "tel:09171234567")
         self.assertContains(response, f'data-item-id="{waiting.id}"')
         self.assertEqual(response.context["today_iso"], self.today.isoformat())
@@ -4199,8 +4199,8 @@ class ScheduleActionsTests(TestCase):
         self.assertEqual(props["returnDate"], (self.today + timedelta(days=12)).isoformat())
         self.assertEqual(props["originalReturnDate"], (self.today + timedelta(days=10)).isoformat())
         texts = [r["text"] for r in props["remarks"]]
-        self.assertIn("Changed pick-up date by customer · 5 days early", texts)
-        self.assertIn("Changed return date by customer · 2 days later", texts)
+        self.assertIn("Pick-up 5 days early", texts)
+        self.assertIn("Return 2 days later", texts)
         self.assertIn(item.reservation.reference_code, props["activeUrl"])
         # The pick-up / return stretches are painted by the same Pick-up / Return markers --
         # the pick-up starts on the NEW day, the return runs to the NEW end.

@@ -6,7 +6,8 @@
    Follows the panel's dark mode via the `.dark` class Alpine puts on <body>.
 
    API (all return a Promise):
-     adminConfirm({title, message, confirmText, cancelText, danger, extraText}) -> bool, or 'extra' for the extraText button
+     adminConfirm({title, message, confirmText, cancelText, danger, extraText, icon}) -> bool, or 'extra' for the extraText button
+                                                     (icon: 'warn' = an amber warning sign, the buttons stay as they are)
      adminAlert({title, message, confirmText})                       -> true
      adminPrompt({title, message, placeholder, confirmText, value, multiline})
                                                                      -> string|null
@@ -52,6 +53,7 @@
   .adm-dlg.is-open .adm-dlg__icon { transform: none; opacity: 1; }
   .adm-dlg__icon svg { width: 24px; height: 24px; }
   .adm-dlg--danger .adm-dlg__icon { background: #fef3f2; color: #d92d20; }
+  .adm-dlg--warn .adm-dlg__icon { background: #fffaeb; color: #dc6803; }
   .adm-dlg--info .adm-dlg__icon { background: #eff8ff; color: #175cd3; }
   .adm-dlg__title {
     font-size: 1.05rem; font-weight: 600; color: #101828; margin: 0 0 0.4rem;
@@ -98,6 +100,7 @@
   .dark .adm-dlg__btn--ghost:hover { background: rgba(255, 255, 255, 0.04); }
   .dark .adm-dlg__icon { background: rgba(3, 152, 85, 0.15); }
   .dark .adm-dlg--danger .adm-dlg__icon { background: rgba(217, 45, 32, 0.15); }
+  .dark .adm-dlg--warn .adm-dlg__icon { background: rgba(247, 144, 9, 0.16); color: #fdb022; }
   .dark .adm-dlg--info .adm-dlg__icon { background: rgba(23, 92, 211, 0.15); }
 
   @media (prefers-reduced-motion: reduce) {
@@ -199,8 +202,9 @@
       msgEl.style.display = opts.message ? '' : 'none';
       root.classList.toggle('adm-dlg--danger', !!opts.danger);
       root.classList.toggle('adm-dlg--info', mode === 'alert' && !opts.danger);
+      root.classList.toggle('adm-dlg--warn', opts.icon === 'warn');
       iconEl.innerHTML = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">'
-        + (opts.danger ? ICONS.warn : mode === 'alert' ? ICONS.info : ICONS.check)
+        + (opts.danger || opts.icon === 'warn' ? ICONS.warn : mode === 'alert' ? ICONS.info : ICONS.check)
         + '</svg>';
 
       if (mode === 'prompt') {

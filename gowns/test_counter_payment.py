@@ -449,6 +449,6 @@ class AfterReturnTests(Base):
 
     def test_the_page_words_each_case(self):
         source = (ADMIN / "active-reservations.html").read_text(encoding="utf8")
-        for words in ("stays held until every gown is back", "Next: hand back the", "used up the deposit", "No deposit was paid", "Open Payments", "Later"):
+        for words in ("Deposit held until all gowns are back", "Hand back ₱", "Deposit used up by fees", "No deposit paid", "Open Payments", "Later"):
             self.assertIn(words, source)
         self.assertNotIn("now shows as returned in Security Deposits", source)

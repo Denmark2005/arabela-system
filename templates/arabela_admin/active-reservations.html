@@ -12,15 +12,30 @@
     <link rel="icon" type="image/svg+xml" href="{% static 'arabela_admin/images/logo/favicon-arabela.svg' %}" />
   <link href="{% static 'arabela_admin/style.css' %}" rel="stylesheet"></head>
   <body
-    x-data="{ page: 'active', 'loaded': true, 'darkMode': false, 'stickyMenu': false, 'sidebarToggle': false, 'scrollTop': false, openCustomerModal: false, viewingCustomer: {}, search: '', stateFilter: 'all', dateFocus: '', dateKind: 'pickup', openTimeline: null, openBookings: [], autoOpen: [],
+    x-data="{ page: 'active', 'loaded': true, 'darkMode': false, 'stickyMenu': false, 'sidebarToggle': false, 'scrollTop': false, openCustomerModal: false, viewingCustomer: {}, search: '', stateFilter: 'all', dateFocus: '', dateKind: 'pickup', openTimeline: null, openBookings: [], autoOpen: [], openGowns: {},
+      get words() { return String(this.search || '').trim().toLowerCase(); },
+      get focusDate() { return this.words ? '' : this.dateFocus; },
+      get focusState() { return this.words ? 'all' : this.stateFilter; },
+      get cellDate() { return arabelaDF.isDay(this.dateKind) ? '' : this.focusDate; },
+      hasMoney(el) { return this.words !== '' || this.dateKind !== 'paid' || (el.getAttribute('data-d-paid') || '').trim() !== ''; },
+      pressedFilter(event) { return event.target.closest('.ar-filter, .df-chip, .df-seg button, .df-arrow'); },
+      keepOn(event) {
+        const pressed = this.pressedFilter(event);
+        if (!this.words || !pressed || !pressed.classList.contains('is-on')) { return; }
+        event.stopPropagation();
+        this.search = '';
+      },
+      resume(event) { if (this.words && this.pressedFilter(event)) { this.search = ''; } },
       isBookingOpen(id) { return this.openBookings.includes(id) || this.autoOpen.includes(id); },
       toggleBooking(id) {
-        if (this.isBookingOpen(id)) { this.openBookings = this.openBookings.filter(x => x !== id); this.autoOpen = this.autoOpen.filter(x => x !== id); }
+        if (this.isBookingOpen(id)) { this.openBookings = this.openBookings.filter(x => x !== id); this.autoOpen = this.autoOpen.filter(x => x !== id); this.openGowns = Object.assign({}, this.openGowns, { [id]: null }); }
         else { this.openBookings = this.openBookings.concat([id]); }
       },
+      isGownOpen(booking, item) { return this.openGowns[booking] === item; },
+      toggleGown(booking, item) { this.openGowns = Object.assign({}, this.openGowns, { [booking]: this.openGowns[booking] === item ? null : item }); },
       matchCount() {
-        const q = String(this.search || '').toLowerCase(); const f = this.stateFilter;
-        return Array.from(document.querySelectorAll('.ar-booking[data-booking-id]')).filter(el => (f === 'all' || el.getAttribute('data-state') === f) && (q === '' || (el.getAttribute('data-search') || '').indexOf(q) !== -1) && arabelaDF.has(el, this.dateFocus, this.dateKind)).length;
+        const q = this.words; const f = this.focusState;
+        return Array.from(document.querySelectorAll('.ar-booking[data-booking-id]')).filter(el => (f === 'all' || el.getAttribute('data-state') === f) && (q === '' || (el.getAttribute('data-search') || '').indexOf(q) !== -1) && arabelaDF.has(el, this.focusDate, this.dateKind) && this.hasMoney(el)).length;
       } }"
     x-init="
          darkMode = JSON.parse(localStorage.getItem('darkMode'));
@@ -31,7 +46,8 @@
          const presetState = presetSearchParams.get('state');
          if (['confirmed', 'active', 'overdue'].includes(presetState)) { stateFilter = presetState; }
          const presetDate = arabelaDF.clean(presetSearchParams.get('date'));
-         if (presetDate) { dateFocus = presetDate; dateKind = arabelaDF.kind(presetSearchParams.get('kind')); }
+         if (presetDate) { dateFocus = presetDate; dateKind = arabelaDF.kind(presetSearchParams.get('kind'), true); }
+         else if (arabelaDF.isDay(presetSearchParams.get('kind'))) { dateKind = presetSearchParams.get('kind'); }
          $watch('search', value => {
            const params = new URLSearchParams(window.location.search);
            value ? params.set('search', value) : params.delete('search');
@@ -46,7 +62,8 @@
          });
          const keepDateInAddress = () => {
            const params = new URLSearchParams(window.location.search);
-           if (dateFocus) { params.set('date', dateFocus); params.set('kind', dateKind); } else { params.delete('date'); params.delete('kind'); }
+           if (dateFocus) { params.set('date', dateFocus); } else { params.delete('date'); }
+           if (dateFocus || arabelaDF.isDay(dateKind)) { params.set('kind', dateKind); } else { params.delete('kind'); }
            const query = params.toString();
            history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
          };
@@ -82,6 +99,23 @@
       .ar-whotext { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; min-width: 0; }
       .ar-flags { display: flex; flex-wrap: wrap; gap: .3rem; }
       .ar-flags .cr-chip { font-size: .8125rem; padding: .05rem .5rem; }
+      /* When it was booked (under the name; blue while "Booking" is chosen), and the money of the chosen day ("Paid"). */
+      .ar-booked, .ar-paidline { font-size: .8125rem; line-height: 1.3; color: #667085; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      .ar-booked.is-on { color: #465fff; font-weight: 600; }
+      .ar-bookhow { display: block; }
+      .ar-paidline { color: #067647; font-weight: 600; } .ar-paidline.is-out { color: #b42318; }
+      .dark .ar-booked { color: #98a2b3; } .dark .ar-booked.is-on { color: #9bb0ff; } .dark .ar-paidline { color: #47cd89; } .dark .ar-paidline.is-out { color: #fda29b; }
+      .ar-open .ar-row b .ar-how { flex-basis: 100%; text-align: right; font-weight: 400; color: #667085; white-space: normal; } .dark .ar-open .ar-row b .ar-how { color: #98a2b3; }
+      .ar-bookedon { font-variant-numeric: tabular-nums; }
+      .ar-dayinfo { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem 1.25rem; padding: 0 1.25rem .85rem; font-size: .875rem; color: #475467; }
+      .ar-dayinfo[hidden] { display: none; }
+      .ar-dayinfo p { margin: 0; }
+      .ar-di-money { font-weight: 600; color: #1d2939; font-variant-numeric: tabular-nums; } .ar-di-money .is-in { color: #067647; } .ar-di-money .is-out { color: #b42318; }
+      .ar-dayinfo a, .ar-di-again { margin-left: .15rem; border: 0; background: transparent; padding: 0; font: inherit; font-weight: 600; color: #465fff; cursor: pointer; }
+      .ar-dayinfo a:hover, .ar-di-again:hover { text-decoration: underline; }
+      .dark .ar-dayinfo { color: #98a2b3; } .dark .ar-di-money { color: #f2f4f7; } .dark .ar-di-money .is-in { color: #47cd89; } .dark .ar-di-money .is-out { color: #fda29b; }
+      .dark .ar-dayinfo a, .dark .ar-di-again { color: #9bb0ff; }
+      @media (max-width: 620px) { .ar-dayinfo { padding: 0 1rem .75rem; } }
       .ar-dt { font-size: .875rem; color: #667085; font-variant-numeric: tabular-nums; line-height: 1.35; }
       .dark .ar-dt { color: #98a2b3; }
       .ar-dt .ar-d { display: block; }
@@ -94,6 +128,13 @@
       .ar-was { color: #b54708; font-weight: 500; } .dark .ar-was { color: #fdb022; }
 
       /* The one amount of a booking, and the button that lists what it is made of. */
+      .ar-paused .df-bar, .ar-filters.ar-paused .ar-filter { opacity: .5; transition: opacity .2s ease; }
+      .ar-searching { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin: 0 1.25rem .75rem; padding: .55rem .85rem; border: 1px solid #b2ddff; border-radius: .65rem; background: #eff8ff; color: #175cd3; font-size: .875rem; animation: ar-search-in .25s ease both; }
+      .ar-searching button { padding: .15rem .35rem; border: 0; border-radius: .35rem; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+      .ar-searching button:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+      .dark .ar-searching { border-color: rgba(21,112,239,.5); background: rgba(21,112,239,.14); color: #84caff; }
+      @keyframes ar-search-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { .ar-searching { animation: none; } .ar-paused .df-bar, .ar-filters.ar-paused .ar-filter { transition: none; } }
       .ar-money { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: .25rem; min-width: 0; }
       .ar-pill { display: inline-flex; align-items: center; padding: .28rem .75rem; border: 1px solid; border-radius: 999px; font-size: .8125rem; font-weight: 600; line-height: 1.25; white-space: nowrap; text-decoration: none; font-variant-numeric: tabular-nums; transition: filter .15s; }
       a.ar-pill:hover { filter: brightness(.96); } .dark a.ar-pill:hover { filter: brightness(1.18); }
@@ -108,6 +149,12 @@
       .dark .ar-pill--paid { background: rgba(255,255,255,.06); border-color: #344054; color: #d0d5dd; }
       .ar-fees { display: inline-flex; align-items: center; gap: .2rem; padding: .05rem .25rem; border: 0; border-radius: .35rem; background: none; color: #667085; font: inherit; font-size: .8125rem; cursor: pointer; }
       .ar-fees svg { width: .8rem; height: .8rem; }
+      .ar-due { font-size: .8125rem; line-height: 1.3; color: #475467; text-align: right; }
+      .ar-due.is-late, .ar-fees.ar-due.is-late { color: #b42318; font-weight: 600; }
+      .dark .ar-due { color: #d0d5dd; }
+      .dark .ar-due.is-late, .dark .ar-fees.ar-due.is-late { color: #fda29b; }
+      .ar-note.ar-collect { font-weight: 600; color: #344054; } .ar-note.ar-collect.is-late { color: #b42318; }
+      .dark .ar-note.ar-collect { color: #e4e7ec; } .dark .ar-note.ar-collect.is-late { color: #fda29b; }
       .ar-fees:hover { color: #101828; background: rgba(152,162,179,.16); }
       .dark .ar-fees { color: #98a2b3; } .dark .ar-fees:hover { color: #f2f4f7; }
 
@@ -213,6 +260,27 @@
       /* The buttons: the one thing to do next in the admin blue, the rest quiet; the others behind More. */
       .ar-gbar { grid-area: bar; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .75rem 1.25rem; border-top: 1px solid #f2f4f7; } .dark .ar-gbar { border-color: #1d2939; }
       .ar-gown + .ar-gown { border-top: 6px solid #f2f4f7; } .dark .ar-gown + .ar-gown { border-color: #1d2939; }
+      /* One gown: its parts sit straight in the gown's grid. Several: a line per gown, and the pressed one opens under it. */
+      .ar-gown > .ar-gbody { display: contents; }
+      .ar-gown.ar-gown--fold { display: block; }
+      .ar-gown--fold > .ar-gbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "info dates" "bar bar"; align-content: start; border-top: 1px solid #f2f4f7; }
+      .dark .ar-gown--fold > .ar-gbody { border-color: #1d2939; }
+      .ar-gown.ar-gown--fold + .ar-gown.ar-gown--fold { border-top-width: 1px; }
+      .ar-open .ar-col-h.ar-gowns-h { margin: 0; padding: .95rem 1.25rem .55rem; }
+      .ar-gpick { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 3.25rem; box-sizing: border-box; padding: .7rem 1.25rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .18s ease; }
+      .ar-gpick:hover { background: rgba(152,162,179,.09); }
+      .ar-gpick.is-open { background: rgba(70,95,255,.08); }
+      .ar-gpick:focus-visible { outline: 2px solid #465fff; outline-offset: -2px; }
+      .ar-gpick-name { flex: 1 1 auto; min-width: 0; font-size: 1.0625rem; font-weight: 600; color: #101828; overflow-wrap: anywhere; } .dark .ar-gpick-name { color: #f2f4f7; }
+      .ar-gpick-name.is-gone { text-decoration: line-through; opacity: .65; }
+      .ar-gpick-ic { flex: none; width: 1.25rem; height: 1.25rem; color: #667085; transition: transform .28s ease; } .dark .ar-gpick-ic { color: #98a2b3; }
+      .ar-gpick.is-open .ar-gpick-ic { transform: rotate(180deg); }
+      .ar-gname--fold { display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; }
+      .ar-photo { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.25rem; padding: 0 .8rem; border: 1px solid #d0d5dd; border-radius: .65rem; background: transparent; color: #344054; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; transition: border-color .18s ease, background-color .18s ease; }
+      .ar-photo svg { width: 1rem; height: 1rem; }
+      .ar-photo[data-gpw-name]:hover { border-color: #465fff; background: rgba(70,95,255,.08); text-decoration: none; }
+      .dark .ar-photo { border-color: #344054; color: #d0d5dd; }
+      @media (prefers-reduced-motion: reduce) { .ar-gpick, .ar-gpick-ic, .ar-photo { transition: none; } }
       .ar-gbar .ar-sp { display: none; }
       .ar-gbar .ar-more { margin-left: auto; }                 /* at the right end, also when the bar needs two lines */
       @container arlist (max-width: 62rem) { .ar-gbar { gap: .5rem; padding-inline: 1rem; } .ar-gbar .ar-ib.ar-lb { padding-inline: .8rem; } }
@@ -226,17 +294,12 @@
       .dark .ar-ib.ar-go { background: #465fff; border-color: #465fff; color: #fff; }
       .dark .ar-ib.ar-go:hover:not(:disabled) { background: #3641f5; border-color: #3641f5; color: #fff; }
       .ar-acts { grid-area: acts; justify-content: space-between; gap: .75rem 1.5rem; padding: .85rem 1.25rem 1rem; border-top: 1px solid #f2f4f7; } .dark .ar-acts { border-color: #1d2939; }
-      .ar-bgroup, .ar-bcancel { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
-      .ar-bcancel { margin-left: auto; }
-      .ar-bcancel:empty { display: none; }
-      .ar-acts .cb-open-btn { min-height: 2.5rem; padding: 0 1rem; border-radius: .65rem; font-size: .875rem; font-weight: 600; justify-content: center; }
-      /* The event day outside the rental days: an amber note on the gown and its "Set new event date" button. */
+      .ar-acts .ar-more { margin-left: auto; }
+      /* The event day outside the rental days: the amber "Set new event date" button. */
       .ar-ib.ar-warn { background: #fffaeb; border-color: #fedf89; color: #b54708; }
       .ar-ib.ar-warn:hover:not(:disabled) { background: #fef0c7; color: #93370d; }
       .dark .ar-ib.ar-warn { background: rgba(247,144,9,.14); border-color: rgba(247,144,9,.5); color: #fdb022; }
       .dark .ar-ib.ar-warn:hover:not(:disabled) { background: rgba(247,144,9,.22); color: #fec84b; }
-      .ar-evnote { display: inline-flex; align-items: center; padding: .3rem .8rem; border-radius: .65rem; background: #fffaeb; color: #b54708; font-size: .8125rem; font-weight: 600; line-height: 1.35; }
-      .dark .ar-evnote { background: rgba(247,144,9,.16); color: #fdb022; }
       /* The fees (what will be taken from the security deposit): the date change fee amber, the overdue fee red; each a link to the booking in Payments. */
       .ar-feeline { display: inline-flex; align-items: center; padding: .35rem .7rem; border-radius: .6rem; background: #fffaeb; color: #b54708; font-size: .8125rem; font-weight: 500; line-height: 1.4; text-decoration: none; }
       .ar-feeline:hover { background: #fef0c7; }
@@ -270,7 +333,7 @@
       .ar-open .ar-gtitle { font-size: 1.0625rem; font-weight: 600; }
       .ar-open .ar-tag { align-items: flex-start; font-size: .9375rem; }
       .ar-open .ar-tag .admin-tag-dot { flex: none; margin-top: .3rem; }
-      .ar-open .ar-gstat > span, .ar-open .ar-facts > span:not(.ar-evnote), .ar-open .ar-strip > span, .ar-open .ar-strip .ar-idchip { font-size: .875rem; }
+      .ar-open .ar-gstat > span, .ar-open .ar-facts > span, .ar-open .ar-strip > span, .ar-open .ar-strip .ar-idchip { font-size: .875rem; }
       .ar-open .ar-strip, .ar-open .ar-phone { font-size: .9375rem; }
       .ar-open .ar-row { padding: .25rem 0; font-size: 1rem; }
       .ar-open .ar-row small { font-size: .875rem; }
@@ -278,7 +341,7 @@
       .ar-open .ar-row b .ar-was { margin-right: 0; }
       .ar-open .ar-row.is-owes { font-size: 1.0625rem; }
       .ar-open .ar-row.is-owes b { font-size: 1.3125rem; }
-      .ar-open .ar-note, .ar-open .ar-paylink, .ar-open .ar-free-h, .ar-open .ar-feeline, .ar-open .ar-evnote { font-size: .9375rem; }
+      .ar-open .ar-note, .ar-open .ar-paylink, .ar-open .ar-free-h, .ar-open .ar-feeline { font-size: .9375rem; }
       .ar-open .ar-free-key { font-size: .875rem; }
       .ar-open .ar-dd { min-width: 2.75rem; font-size: .9375rem; }
       .ar-open .ar-dd i { font-size: .8125rem; }
@@ -288,7 +351,8 @@
         .ar-pay { border-left: 0; border-top: 6px solid #f2f4f7; } .dark .ar-pay { border-color: #1d2939; }
       }
       @container arlist (max-width: 40rem) {
-        .ar-gown { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "dates" "bar"; }
+        .ar-gown, .ar-gown--fold > .ar-gbody { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "dates" "bar"; }
+        .ar-gpick, .ar-open .ar-col-h.ar-gowns-h { padding-inline: 1rem; }
         .ar-dates { border-left: 0; border-top: 1px solid #f2f4f7; } .dark .ar-dates { border-color: #1d2939; }
         .ar-gl.ar-gl2, .ar-dates, .ar-pay, .ar-gbar, .ar-open > .ar-strip { padding-inline: 1rem; }
         .ar-alert { margin-inline: 1rem; }
@@ -297,9 +361,8 @@
         .ar-gbar .ar-more { margin-left: 0; }
         .ar-sp { display: none; }
         .ar-acts { flex-direction: column; align-items: stretch; padding-inline: 1rem; }
-        .ar-bgroup { display: grid; grid-template-columns: 1fr 1fr; }
-        .ar-bcancel { margin-left: 0; }
-        .ar-bcancel > .cb-open-btn { flex: 1 1 100%; }
+        .ar-acts .ar-lb { width: 100%; min-height: 2.75rem; }
+        .ar-acts .ar-more { margin-left: 0; }
       }
 
       /* ---- The Change dates window: the dates now and new on one side, the calendar on the other. ---- */
@@ -332,6 +395,18 @@
       .rw-new.is-need { color: #b54708; } .dark .rw-new.is-need { color: #fdb022; }
       .rw-new.is-same { font-weight: 400; color: #667085; } .dark .rw-new.is-same { color: #98a2b3; }
       .rw-free { margin-top: .9rem; }
+      /* The summary under the calendar: names on the left, amounts on the right, the total set apart. */
+      .rw-sum { margin-top: .75rem; padding: .7rem .85rem; border: 1px solid #e4e7ec; border-radius: .75rem; font-size: .875rem; animation: rw-rise .22s cubic-bezier(.16,1,.3,1); }
+      .rw-sum-l { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin: 0; padding: .16rem 0; color: #667085; }
+      .rw-sum-l b { font-weight: 600; color: #101828; text-align: right; font-variant-numeric: tabular-nums; }
+      .rw-sum-l.is-total { margin-top: .35rem; padding-top: .5rem; border-top: 1px solid #e4e7ec; font-weight: 700; color: #101828; } .rw-sum-l.is-total b { font-size: 1.0625rem; font-weight: 700; }
+      .rw-sum-l.is-warn, .rw-sum-l.is-warn b { color: #b42318; font-weight: 700; }
+      .rw-sum-n { margin: .35rem 0 0; font-size: .8125rem; color: #b54708; }
+      .rw-key { display: flex; align-items: center; gap: .35rem; margin: .5rem 0 0; font-size: .8125rem; color: #667085; }
+      .rw-k { display: inline-block; width: .75rem; height: .75rem; border-radius: .2rem; box-shadow: inset 0 0 0 2px #f79009; } .rw-k--return { margin-left: .6rem; box-shadow: inset 0 0 0 2px #2e90fa; }
+      .dark .rw-sum { border-color: #344054; } .dark .rw-sum-l { color: #98a2b3; } .dark .rw-sum-l b, .dark .rw-sum-l.is-total { color: #f2f4f7; } .dark .rw-sum-l.is-total { border-color: #344054; }
+      .dark .rw-sum-l.is-warn, .dark .rw-sum-l.is-warn b { color: #fda29b; } .dark .rw-sum-n { color: #fdb022; } .dark .rw-key { color: #98a2b3; }
+      @media (prefers-reduced-motion: reduce) { .rw-sum { animation: none; } }
       .rw-cal { width: 300px; max-width: 100%; }
       .rw-cal #resv-cal { max-width: 100%; }
       /* The calendar's own buttons stay pinned to the bottom of the window, so Save is always in reach; Save in the admin blue. */
@@ -383,6 +458,7 @@
     <!-- The More menu of a gown (filled and placed by the script). -->
     <div id="ar-menu" class="ar-float" role="group" aria-label="More actions" hidden></div>
     <!-- The Change dates window: the dates now and new, the free days, and the date calendar (the script draws it into #resv-cal). -->
+    {% include "arabela_admin/partials/return_window.html" %}
     <div id="resv-win" class="rw" role="dialog" aria-modal="true" aria-labelledby="rw-title" aria-hidden="true">
       <div class="rw-card">
         <div class="rw-head">
@@ -1499,7 +1575,7 @@
                   <svg class="ar-search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                   <input type="text" class="ar-search-input" x-model="search" placeholder="Search by customer, reference, cellphone or gown ID..." aria-label="Search active reservations">
                 </div>
-                <div class="ar-filters" role="group" aria-label="Show bookings by status" data-live-region="active-filters" data-live-hold="details[open]">
+                <div class="ar-filters" role="group" aria-label="Show bookings by status" data-live-region="active-filters" data-live-hold="details[open]" :class="words !== '' && 'ar-paused'" @click.capture="keepOn($event)" @click="resume($event)">
                   <button type="button" class="ar-filter" :class="stateFilter === 'all' ? 'is-on' : ''" :aria-pressed="stateFilter === 'all' ? 'true' : 'false'" @click="stateFilter = 'all'">All <span class="ar-n">{{ state_counts.all }}</span></button>
                   <button type="button" class="ar-filter" :class="stateFilter === 'confirmed' ? 'is-on' : ''" :aria-pressed="stateFilter === 'confirmed' ? 'true' : 'false'" @click="stateFilter = 'confirmed'" title="Waiting for the first pick-up"><span class="ar-dot ar-dot--confirmed"></span>Confirmed <span class="ar-n">{{ state_counts.confirmed }}</span></button>
                   <button type="button" class="ar-filter" :class="stateFilter === 'active' ? 'is-on' : ''" :aria-pressed="stateFilter === 'active' ? 'true' : 'false'" @click="stateFilter = 'active'" title="A gown is out with the customer"><span class="ar-dot ar-dot--active"></span>Active <span class="ar-n">{{ state_counts.active }}</span></button>
@@ -1509,20 +1585,27 @@
                     <div class="ar-tip-pop">
                       <p class="ar-leg-title">What the circles and amounts mean</p>
                       <ul class="ar-leg">
-                        <li><span class="ar-num ar-num--confirmed">3</span><span>Green: waiting for pick-up. The number is the days until pick-up.</span></li>
-                        <li><span class="ar-num ar-num--active">2</span><span>Blue: out with the customer. The number is the days until it is due back.</span></li>
-                        <li><span class="ar-num ar-num--overdue">14</span><span>Red: overdue, or late for pick-up. The number is how many days.</span></li>
-                        <li><span class="ar-num ar-num--returned"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></span><span>Grey: already returned, or cancelled.</span></li>
-                        <li><span class="ar-count-pill">4 gowns</span><span>How many gowns are in the booking.</span></li>
-                        <li><span class="ar-pill ar-pill--collect">Collect</span><span>What the customer still owes.</span></li>
-                        <li><span class="ar-pill ar-pill--deposit">deposit</span><span>Fees that come out of the security deposit: nothing to collect.</span></li>
-                        <li><span class="ar-pill ar-pill--paid">Paid</span><span>Nothing to collect.</span></li>
+                        <li><span class="ar-num ar-num--confirmed">3</span><span>Green: days to pick-up</span></li>
+                        <li><span class="ar-num ar-num--active">2</span><span>Blue: days to return</span></li>
+                        <li><span class="ar-num ar-num--overdue">14</span><span>Red: days late</span></li>
+                        <li><span class="ar-num ar-num--returned"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></span><span>Grey: returned or cancelled</span></li>
+                        <li><span class="ar-count-pill">4 gowns</span><span>Gowns in the booking</span></li>
+                        <li><span class="ar-pill ar-pill--collect">Collect</span><span>Still to pay, and when</span></li>
+                        <li><span class="ar-pill ar-pill--deposit">deposit</span><span>Fees from the deposit</span></li>
+                        <li><span class="ar-pill ar-pill--paid">Paid</span><span>Nothing to collect</span></li>
                       </ul>
                     </div>
                   </details>
                 </div>
               </div>
-              {% include "arabela_admin/partials/date_focus.html" %}
+              <div :class="words !== '' && 'ar-paused'" @click.capture="keepOn($event)" @click="resume($event)" @change="search = ''">
+              {% include "arabela_admin/partials/date_focus.html" with activity=True %}
+              </div>
+              <div class="ar-dayinfo" id="ar-dayinfo" data-url="{% url 'arabela_admin:day_activity' %}" aria-live="polite" hidden></div>
+              <div class="ar-searching" role="status" x-show="words !== '' && (dateFocus !== '' || stateFilter !== 'all')" x-cloak>
+                <span>Searching <b>all bookings</b></span>
+                <button type="button" @click="search = ''">Clear</button>
+              </div>
               <div class="ar-count" id="ar-count" aria-live="polite"></div>
 
               <div class="custom-scrollbar overflow-y-auto ar-cq" style="max-height: 760px;" data-arpg=".ar-booking" data-arpg-noun="bookings" data-arpg-top="off" data-arpg-count="#ar-count" data-live-region="active-list" data-live-hold="#row-popover[style*='display: block'], #resv-win.is-open, .ar-more[aria-expanded='true'], details[open]">
@@ -1539,7 +1622,7 @@
                 {% with item_count=r.items.all|length m=r.money_view next=r.next_date %}
                 <!-- One booking: a closed line (status, name, booking number, the three dates with the one it is waiting for in bold, and one amount) and,
                      hidden until it is opened, three columns for each gown: the gown, its dates, and the booking's money. -->
-                  <div class="ar-booking{% if r.state == 'overdue' %} is-overdue{% endif %}" data-booking-id="{{ r.id }}" data-search="{{ r.display_customer_name|lower }} {{ r.reference_code|lower }}{% for gi in r.items.all %} {{ gi.gown_code|lower }}{% endfor %} {{ r.phone|cut:' ' }} {{ r.proof_search_text }}" x-show="(stateFilter === 'all' || stateFilter === '{{ r.state }}') && (search === '' || '{{ r.display_customer_name|lower|escapejs }} {{ r.reference_code|lower|escapejs }}{% for gi in r.items.all %} {{ gi.gown_code|lower|escapejs }}{% endfor %} {{ r.phone|cut:" "|escapejs }}'.includes(search.toLowerCase())) && arabelaDF.has($el, dateFocus, dateKind)" data-state="{{ r.state }}" data-d-pickup="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.rental_date|date:'Y-m-d' }} {{ gi.picked_up_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-return="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.return_date|date:'Y-m-d' }} {{ gi.returned_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-event="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.effective_event_date|date:'Y-m-d' }} {% endif %}{% endfor %}" data-day="{{ next.day|date:'Y-m-d' }}" data-day-kind="{{ next.kind }}">
+                  <div class="ar-booking{% if r.state == 'overdue' %} is-overdue{% endif %}" data-booking-id="{{ r.id }}" data-search="{{ r.display_customer_name|lower }} {{ r.reference_code|lower }}{% for gi in r.items.all %} {{ gi.gown_code|lower }}{% endfor %} {{ r.phone|cut:' ' }} {{ r.proof_search_text }}" x-show="(focusState === 'all' || focusState === '{{ r.state }}') && (words === '' || '{{ r.display_customer_name|lower|escapejs }} {{ r.reference_code|lower|escapejs }}{% for gi in r.items.all %} {{ gi.gown_code|lower|escapejs }}{% endfor %} {{ r.phone|cut:" "|escapejs }}'.includes(words)) && arabelaDF.has($el, focusDate, dateKind) && hasMoney($el)" data-state="{{ r.state }}" data-d-pickup="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.rental_date|date:'Y-m-d' }} {{ gi.picked_up_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-return="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.return_date|date:'Y-m-d' }} {{ gi.returned_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-event="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.effective_event_date|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-booked="{{ r.booked_at|date:'Y-m-d' }}" data-d-paid="{% for md in r.money_days %}{{ md.day|date:'Y-m-d' }} {% endfor %}" data-booked-at="{{ r.booked_at|date:'c' }}" data-paid-at="{% for md in r.money_days %}{{ md.at }} {% endfor %}" data-day="{{ next.day|date:'Y-m-d' }}" data-day-kind="{{ next.kind }}">
                     <!-- The heading of this booking's date. The script shows it on the first booking of each date (arPaintDays). -->
                     <div class="ar-day" hidden>
                       <button type="button" class="ar-dayfold" aria-expanded="true" title="Show or hide the bookings of this date">
@@ -1554,6 +1637,9 @@
                           title="{% if r.state == 'overdue' %}Overdue: at least one gown in this booking is past its return date{% elif r.state == 'active' %}Active: a gown from this booking is out with the customer{% else %}Confirmed: waiting for the first pick-up{% endif %}"></span>
                         <div class="ar-whotext">
                           <span class="ar-name">{{ r.display_customer_name }}</span>
+                          <!-- When it was booked; with "Booking" chosen in the date bar, the time and how it was booked too. With "Paid", its money (of the chosen day, or all of it). -->
+                          <small class="ar-booked" :class="words === '' && dateKind === 'booked' && 'is-on'">Booked {{ r.booked_at|date:"M j" }}{% if r.booked_at.year != this_year %}, {{ r.booked_at.year }}{% endif %}<span class="ar-bookhow" x-show="words === '' && dateKind === 'booked'" x-cloak>{{ r.booked_at|date:"g:i A" }} &middot; {{ r.get_channel_display }}</span></small>
+                          {% for money_day in r.money_days %}{% for line in money_day.lines %}<small class="ar-paidline{% if line.out %} is-out{% endif %}" x-show="words === '' && dateKind === 'paid' && (focusDate === '' || focusDate === '{{ money_day.day|date:'Y-m-d' }}')" x-cloak>{{ line.text }}<span class="ar-bookhow">{{ line.how }}</span></small>{% endfor %}{% endfor %}
                           {% if r.cancel_request or r.pay_request %}<span class="ar-flags">{% if r.cancel_request %}<span class="cr-chip{% if r.cancel_request.overdue %} is-late{% endif %}" title="{{ r.cancel_request.by }} asked to cancel {{ r.cancel_request.what }}. Open the booking to answer.">Cancel requested</span>{% endif %}{% if r.pay_request %}<span class="cr-chip dr-chip" title="&#8369;{{ r.pay_request.amount }} for new dates of {{ r.pay_request.gown }}: {{ r.pay_request.left }}. Open the booking.">Waiting for payment</span>{% endif %}</span>{% endif %}
                         </div>
                       </div>
@@ -1564,22 +1650,22 @@
                       <!-- The first pick-up, the first event day (to the last one when the gowns are for different days) and the last return. The date the booking is
                            waiting for is bold with how far off it is; with a date chosen in the bar above, that date shows in its column instead. -->
                       <div class="ar-dts">
-                        <div class="ar-dt{% if next.kind == 'pickup' %} is-key{% endif %}" data-label="Pick-up" :class="{ 'is-key': (dateFocus ? dateKind : '{{ next.kind }}') === 'pickup' }">
-                          <span class="ar-d" x-text="arCell('pickup', dateFocus, dateKind, '{{ r.column_pickup|date:"M j" }}{% if r.column_pickup and r.column_pickup.year != this_year %}, {{ r.column_pickup.year }}{% endif %}')">{{ r.column_pickup|date:"M j" }}{% if r.column_pickup and r.column_pickup.year != this_year %}, {{ r.column_pickup.year }}{% endif %}</span>
-                          <small class="ar-when{% if next.late and next.kind == 'pickup' %} is-late{% endif %}" x-show="(dateFocus ? dateKind : '{{ next.kind }}') === 'pickup'" :class="{ 'is-late': arLate(dateFocus, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', {{ next.late|yesno:'true,false' }}) }" x-text="arWhen(dateFocus, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', '{{ next.when }}')"{% if next.kind != 'pickup' %} x-cloak{% endif %}>{% if next.kind == 'pickup' %}{{ next.when }}{% endif %}</small>
-                          {% if r.column_pickup != r.span_start %}<small class="ar-to" x-show="!(dateFocus && dateKind === 'pickup')">first one {{ r.span_start|date:"M j" }}</small>{% endif %}
+                        <div class="ar-dt{% if next.kind == 'pickup' %} is-key{% endif %}" data-label="Pick-up" :class="{ 'is-key': (cellDate ? dateKind : '{{ next.kind }}') === 'pickup' }">
+                          <span class="ar-d" x-text="arCell('pickup', cellDate, dateKind, '{{ r.column_pickup|date:"M j" }}{% if r.column_pickup and r.column_pickup.year != this_year %}, {{ r.column_pickup.year }}{% endif %}')">{{ r.column_pickup|date:"M j" }}{% if r.column_pickup and r.column_pickup.year != this_year %}, {{ r.column_pickup.year }}{% endif %}</span>
+                          <small class="ar-when{% if next.late and next.kind == 'pickup' %} is-late{% endif %}" x-show="(cellDate ? dateKind : '{{ next.kind }}') === 'pickup'" :class="{ 'is-late': arLate(cellDate, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', {{ next.late|yesno:'true,false' }}) }" x-text="arWhen(cellDate, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', '{{ next.when }}')"{% if next.kind != 'pickup' %} x-cloak{% endif %}>{% if next.kind == 'pickup' %}{{ next.when }}{% endif %}</small>
+                          {% if r.column_pickup != r.span_start %}<small class="ar-to" x-show="!(cellDate && dateKind === 'pickup')">first one {{ r.span_start|date:"M j" }}</small>{% endif %}
                           {% if r.pickup_was %}<small class="ar-was">was {{ r.pickup_was|date:"M j" }}</small>{% endif %}
                         </div>
-                        <div class="ar-dt" data-label="Event" :class="{ 'is-key': dateFocus && dateKind === 'event' }">
-                          <span class="ar-d" x-text="arCell('event', dateFocus, dateKind, '{{ r.span_event_start|date:"M j" }}{% if r.span_event_start and r.span_event_start.year != this_year %}, {{ r.span_event_start.year }}{% endif %}')">{{ r.span_event_start|date:"M j" }}{% if r.span_event_start and r.span_event_start.year != this_year %}, {{ r.span_event_start.year }}{% endif %}</span>
-                          <small class="ar-when" x-show="dateFocus && dateKind === 'event'" x-text="arWhen(dateFocus, dateKind, '', 'event', '')" x-cloak></small>
-                          {% if r.span_event_end != r.span_event_start %}<small class="ar-to" x-show="!(dateFocus && dateKind === 'event')">to {{ r.span_event_end|date:"M j" }}</small>{% endif %}
+                        <div class="ar-dt" data-label="Event" :class="{ 'is-key': cellDate && dateKind === 'event' }">
+                          <span class="ar-d" x-text="arCell('event', cellDate, dateKind, '{{ r.span_event_start|date:"M j" }}{% if r.span_event_start and r.span_event_start.year != this_year %}, {{ r.span_event_start.year }}{% endif %}')">{{ r.span_event_start|date:"M j" }}{% if r.span_event_start and r.span_event_start.year != this_year %}, {{ r.span_event_start.year }}{% endif %}</span>
+                          <small class="ar-when" x-show="cellDate && dateKind === 'event'" x-text="arWhen(cellDate, dateKind, '', 'event', '')" x-cloak></small>
+                          {% if r.span_event_end != r.span_event_start %}<small class="ar-to" x-show="!(cellDate && dateKind === 'event')">to {{ r.span_event_end|date:"M j" }}</small>{% endif %}
                           {% if r.event_off %}<small class="ar-was" title="The event date is outside the rental days. Open the booking, then Set new event date.">needs a new date</small>{% endif %}
                         </div>
-                        <div class="ar-dt{% if next.kind == 'return' %} is-key{% endif %}" data-label="Return" :class="{ 'is-key': (dateFocus ? dateKind : '{{ next.kind }}') === 'return' }">
-                          <span class="ar-d" x-text="arCell('return', dateFocus, dateKind, '{{ r.column_return|date:"M j" }}{% if r.column_return and r.column_return.year != this_year %}, {{ r.column_return.year }}{% endif %}')">{{ r.column_return|date:"M j" }}{% if r.column_return and r.column_return.year != this_year %}, {{ r.column_return.year }}{% endif %}</span>
-                          <small class="ar-when{% if next.late and next.kind == 'return' %} is-late{% endif %}" x-show="(dateFocus ? dateKind : '{{ next.kind }}') === 'return'" :class="{ 'is-late': arLate(dateFocus, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', {{ next.late|yesno:'true,false' }}) }" x-text="arWhen(dateFocus, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', '{{ next.when }}')"{% if next.kind != 'return' %} x-cloak{% endif %}>{% if next.kind == 'return' %}{{ next.when }}{% endif %}</small>
-                          {% if r.column_return != r.span_end %}<small class="ar-to" x-show="!(dateFocus && dateKind === 'return')">last one {{ r.span_end|date:"M j" }}</small>{% endif %}
+                        <div class="ar-dt{% if next.kind == 'return' %} is-key{% endif %}" data-label="Return" :class="{ 'is-key': (cellDate ? dateKind : '{{ next.kind }}') === 'return' }">
+                          <span class="ar-d" x-text="arCell('return', cellDate, dateKind, '{{ r.column_return|date:"M j" }}{% if r.column_return and r.column_return.year != this_year %}, {{ r.column_return.year }}{% endif %}')">{{ r.column_return|date:"M j" }}{% if r.column_return and r.column_return.year != this_year %}, {{ r.column_return.year }}{% endif %}</span>
+                          <small class="ar-when{% if next.late and next.kind == 'return' %} is-late{% endif %}" x-show="(cellDate ? dateKind : '{{ next.kind }}') === 'return'" :class="{ 'is-late': arLate(cellDate, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', {{ next.late|yesno:'true,false' }}) }" x-text="arWhen(cellDate, dateKind, '{{ next.day|date:'Y-m-d' }}', '{{ next.kind }}', '{{ next.when }}')"{% if next.kind != 'return' %} x-cloak{% endif %}>{% if next.kind == 'return' %}{{ next.when }}{% endif %}</small>
+                          {% if r.column_return != r.span_end %}<small class="ar-to" x-show="!(cellDate && dateKind === 'return')">last one {{ r.span_end|date:"M j" }}</small>{% endif %}
                           {% if r.return_was %}<small class="ar-was">was {{ r.return_was|date:"M j" }}</small>{% endif %}
                         </div>
                       </div>
@@ -1590,7 +1676,10 @@
                         {% elif m.kind == 'giveback' %}<a class="ar-pill ar-pill--back" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Rental of a cancelled gown to give back. Open it in Payments." @click.stop>Give back &#8369;{{ m.amount|floatformat:'-2g' }}</a>
                         {% elif m.kind == 'paid' %}<span class="ar-pill ar-pill--paid" title="Nothing to collect">Paid</span>
                         {% else %}<span class="ar-none" title="No payment records">&mdash;</span>{% endif %}
-                        {% if m.more %}<button type="button" class="ar-fees" @click.stop="arShowFees($el)" aria-haspopup="dialog" aria-label="Show the fee breakdown of {{ r.display_customer_name }}, {{ r.reference_code }}">{{ m.more }}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>{% endif %}
+                        {% comment %}When to collect it. With nothing but "Details" to open, those words are the button, so the line stays short.{% endcomment %}
+                        {% if r.collect_when and m.more == 'Details' %}<button type="button" class="ar-fees ar-due{% if r.collect_when.late %} is-late{% endif %}" @click.stop="arShowFees($el)" aria-haspopup="dialog" aria-label="Collect {{ r.collect_when.short }}. Show the breakdown of {{ r.display_customer_name }}, {{ r.reference_code }}">{{ r.collect_when.short }}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
+                        {% else %}{% if r.collect_when %}<span class="ar-due{% if r.collect_when.late %} is-late{% endif %}">{{ r.collect_when.short }}</span>{% endif %}
+                        {% if m.more %}<button type="button" class="ar-fees" @click.stop="arShowFees($el)" aria-haspopup="dialog" aria-label="Show the fee breakdown of {{ r.display_customer_name }}, {{ r.reference_code }}">{{ m.more }}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>{% endif %}{% endif %}
                       </div>
                       <button type="button" class="ar-chev" @click.stop="toggleBooking({{ r.id }})" aria-expanded="false"
                         :aria-expanded="isBookingOpen({{ r.id }}) ? 'true' : 'false'" aria-controls="ar-panel-{{ r.id }}"
@@ -1603,7 +1692,7 @@
                       <!-- The fees are more than the security deposit. -->
                       <div class="ar-alert{% if r.fee_over_paid %} ar-alert--paid{% endif %}">
                         <span class="ar-alert-ic" aria-hidden="true">{% if r.fee_over_paid %}&#10003;{% else %}!{% endif %}</span>
-                        <p>{% if r.fee_over_paid %}<span class="ar-feeover ar-feeover--paid">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit, paid</span>{% else %}The fees are <span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% if m.owes_over > 0 %}. Collect &#8369;{{ m.owes|floatformat:'-2g' }} from the customer.{% else %}: the customer pays this extra.{% endif %}{% endif %}</p>
+                        <p>{% if r.fee_over_paid %}<span class="ar-feeover ar-feeover--paid">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit, paid</span>{% elif m.owes_over > 0 and m.owes == r.fee_over_deposit %}<span class="ar-feeover">Collect &#8369;{{ m.owes|floatformat:'-2g' }} over the deposit</span>{% elif m.owes_over > 0 %}Collect &#8369;{{ m.owes|floatformat:'-2g' }} &middot; <span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% else %}<span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% endif %}</p>
                       </div>
                       {% endif %}
 
@@ -1625,7 +1714,7 @@
                       {% if r.pay_request %}
                       <!-- New dates that cost more than the deposit: they change by themselves once the customer pays (reservations/date_requests.py). -->
                       <div class="cr-note dr-note" data-dr-id="{{ r.pay_request.id }}" data-amount="{{ r.pay_request.amount }}" data-booking="{{ r.id }}" data-customer="{{ r.display_customer_name }}">
-                        <span class="cr-text"><b>Waiting for payment: &#8369;{{ r.pay_request.amount }}</b> for new dates of {{ r.pay_request.gown }} ({{ r.pay_request.dates }}). <span class="cr-age">&middot; {{ r.pay_request.left }}</span><span class="dr-sub">The dates change by themselves once it is paid. The new days are held until {{ r.pay_request.until }}.{% if not r.pay_request.hasAccount %} No website account: show the QR code or take cash.{% endif %}</span></span>
+                        <span class="cr-text"><b>Waiting for &#8369;{{ r.pay_request.amount }}</b> &middot; {{ r.pay_request.gown }} ({{ r.pay_request.dates }}) <span class="cr-age">&middot; {{ r.pay_request.left }}</span><span class="dr-sub">Held until {{ r.pay_request.until }}{% if not r.pay_request.hasAccount %} &middot; QR or cash{% endif %}</span></span>
                         <span class="cr-btns">
                           {% if online_pay %}<button type="button" class="cb-btn cb-btn--primary dr-act" data-dr="qr">Show QR</button>{% endif %}
                           <button type="button" class="cb-btn {% if online_pay %}cb-btn--keep{% else %}cb-btn--primary{% endif %} dr-act" data-dr="cash">Cash</button>
@@ -1638,10 +1727,31 @@
                       <div class="ar-open{% if item_count == 1 %} is-single{% endif %}">
                         {% if item_count > 1 %}{% include "arabela_admin/partials/ar_booking_facts.html" %}{% endif %}
                         <div class="ar-gowns">
+                        {% if item_count > 1 %}<p class="ar-col-h ar-gowns-h">Gowns <span class="ar-of">{{ item_count }}</span></p>{% endif %}
                         {% for item in r.items.all %}
-                        <div class="ar-gown">
+                        <div class="ar-gown{% if item_count > 1 %} ar-gown--fold{% endif %}">
+                          {% if item_count > 1 %}
+                          <!-- Several gowns: one line each with its name; pressing it shows that gown (one at a time), so the booking stays short. -->
+                          <button type="button" class="ar-gpick" :class="isGownOpen({{ r.id }}, {{ item.id }}) && 'is-open'" aria-expanded="false" :aria-expanded="isGownOpen({{ r.id }}, {{ item.id }}) ? 'true' : 'false'" aria-controls="ar-gbody-{{ item.id }}" @click="toggleGown({{ r.id }}, {{ item.id }})">
+                            <span class="ar-num ar-num--{{ item.circle.kind }}" role="img" title="{{ item.circle.title }}" aria-label="{{ item.circle.title }}">{% if item.circle.kind == 'returned' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>{% elif item.circle.kind == 'cancelled' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>{% else %}{{ item.circle.number }}{% endif %}</span>
+                            <span class="ar-gpick-name{% if item.stage == 'Cancelled' %} is-gone{% endif %}">{{ item.gown_name }}</span>
+                            <svg class="ar-gpick-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
+                          </button>
+                          {% endif %}
+                          <div class="ar-gbody"{% if item_count > 1 %} id="ar-gbody-{{ item.id }}" x-show="isGownOpen({{ r.id }}, {{ item.id }})" x-cloak x-slide{% endif %}>
                           <div class="ar-gl ar-gl2">
                             <p class="ar-col-h">Gown{% if item_count > 1 %} <span class="ar-of">{{ forloop.counter }} of {{ item_count }}</span>{% endif %}</p>
+                            {% if item_count > 1 %}
+                            <div class="ar-gname ar-gname--fold">
+                              {% if item.gown_code %}
+                              <span class="ar-tag" title="Match this to the tag on the dress">
+                                <span class="admin-tag-dot" style="background-color: {{ item.tag_hex }};"></span>
+                                <span>{{ item.tag_color }} tag &middot; <span class="admin-tag-number font-medium text-gray-600 dark:text-gray-300">{{ item.gown_code }}</span></span>
+                              </span>
+                              {% endif %}
+                              <button type="button" class="ar-photo" data-gpw-name="{{ item.gown_name }}" data-gpw-sub="{{ item.window_sub }}" data-gpw-photo="{{ item.window_photo }}" title="See the photo" aria-label="Photo of {{ item.gown_name }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>Photo</button>
+                            </div>
+                            {% else %}
                             <div class="ar-gtop">
                               <span class="ar-num ar-num--{{ item.circle.kind }}" role="img" title="{{ item.circle.title }}" aria-label="{{ item.circle.title }}">{% if item.circle.kind == 'returned' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>{% elif item.circle.kind == 'cancelled' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>{% else %}{{ item.circle.number }}{% endif %}</span>
                               <div class="ar-gname">
@@ -1654,6 +1764,7 @@
                                 {% endif %}
                               </div>
                             </div>
+                            {% endif %}
                             <!-- Where the gown stands, in words (a phone has no hover, and the circle's colour alone is easy to misread). -->
                             <div class="ar-gstat" data-item-status="{{ item.id }}">{% if item.event_off %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400">Event date needs updating</span>{% endif %}{% for remark in item.line_remarks %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium {% if remark.tone == 'warning' %}bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400{% elif remark.tone == 'success' %}bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500{% elif remark.tone == 'primary' %}bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400{% elif remark.tone == 'danger' %}bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500{% else %}bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400{% endif %}">{{ remark.text }}</span>{% endfor %}</div>
                             {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_facts.html" %}{% endif %}
@@ -1661,6 +1772,7 @@
 
                           <div class="ar-dates">
                             <p class="ar-col-h">Dates</p>
+                            {% if item_count == 1 %}<div class="ar-row ar-row--booked"><span>Booked</span><b>{{ r.booked_at|date:"M j, Y" }}<small class="ar-how">{{ r.booked_at|date:"g:i A" }} &middot; {{ r.get_channel_display }}</small></b></div>{% endif %}
                             <div class="ar-row"><span>{% if item.picked_up_on %}Picked up{% else %}Pick-up{% endif %}</span><b>{% if item.rental_date != item.scheduled_pickup %}<small class="ar-was">was {{ item.scheduled_pickup|date:"M j" }}</small>{% endif %}{{ item.picked_up_on|default:item.rental_date|date:"M j, Y" }}</b></div>
                             <div class="ar-row"><span>Event</span><b>{{ item.effective_event_date|date:"M j, Y" }}</b></div>
                             <div class="ar-row"><span>{% if item.returned_on %}Returned{% elif item.picked_up_on %}Return due{% else %}Return{% endif %}</span><b>{% if item.return_date != item.scheduled_return %}<small class="ar-was">was {{ item.scheduled_return|date:"M j" }}</small>{% endif %}{{ item.returned_on|default:item.return_date|date:"M j, Y" }}</b></div>
@@ -1671,31 +1783,28 @@
                               <p class="ar-free-h">Free days: {{ item.strip.free_from|date:"M j" }} to {{ item.strip.free_until|date:"M j" }}</p>
                               <div class="ar-days" role="img" aria-label="Free days from {{ item.strip.free_from|date:'M j' }} to {{ item.strip.free_until|date:'M j' }}; the event is on {{ item.effective_event_date|date:'M j' }}">{% for d in item.strip.days %}<span class="ar-dd ar-dd--{{ d.kind }}{% if d.event %} is-event{% endif %}" title="{{ d.day|date:'D, M j' }}{% if d.event %} · event day{% endif %}{% if d.kind == 'free' %} · free{% elif d.kind == 'paid' %} · charged{% endif %}"><i>{% if d.month %}{{ d.day|date:"M" }}{% else %}&nbsp;{% endif %}</i>{{ d.day.day }}</span>{% endfor %}</div>
                               <p class="ar-free-key"><span class="ar-k ar-k--free"></span>Free<span class="ar-k ar-k--event"></span>Event{% if item.strip.charged %}<span class="ar-k ar-k--paid"></span>Charged{% endif %}</p>
-                              {% if item.strip.event_outside %}<p class="ar-note">The free days stay the ones of the event first booked.</p>{% endif %}
                             </div>
-                            {% elif not item.uses_free_days %}<p class="ar-note">No free days on this older booking: a fee is counted from the first booked return.</p>{% endif %}{% endif %}
-                            {% if item.note_remarks or item.late_fee_planned > 0 or item.event_off %}
+                            {% endif %}{% endif %}
+                            {% if item.note_remarks or item.late_fee_planned > 0 %}
                             <div class="ar-facts" data-item-remarks="{{ item.id }}">
-                              {% if item.event_off %}<span class="ar-evnote">The event date ({{ item.effective_event_date|date:"M j" }}) is {% if item.effective_event_date < item.rental_date %}before the pick-up ({{ item.rental_date|date:"M j" }}){% else %}after the return ({{ item.return_date|date:"M j" }}){% endif %}. Set the new event date.</span>{% endif %}
-                              {% if item.early_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Early pick-up fee &#8369;{{ item.early_fee_planned|floatformat:'-2g' }} &middot; {{ item.early_days_planned }} day{{ item.early_days_planned|pluralize }} &times; &#8369;{{ r.late_fee_per_day }}, picked up {{ item.rental_date|date:"M j" }} (free from {{ item.free_pickup_date|date:"M j" }}) &middot; comes out of the security deposit &rsaquo;</a>{% endif %}{% if item.later_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Later return fee &#8369;{{ item.later_fee_planned|floatformat:'-2g' }} &middot; {{ item.later_days_planned }} day{{ item.later_days_planned|pluralize }} &times; &#8369;{{ r.late_fee_per_day }}, return {{ item.later_until|date:"M j" }} (free until {{ item.free_return_date|date:"M j" }}) &middot; comes out of the security deposit &rsaquo;</a>{% endif %}{% if item.change_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Date change fee &#8369;{{ item.change_fee_planned|floatformat:'-2g' }} &middot; {{ item.change_days_planned }} day{{ item.change_days_planned|pluralize }} &times; &#8369;{{ r.late_fee_per_day }}{% if item.late_fee_kind == 'planned' and not item.uses_free_days %} if it comes back {{ item.return_date|date:"M j" }}{% elif item.late_fee_kind == 'back' and not item.overdue_days_planned %} (it came back {{ item.returned_on|date:"M j" }}){% else %}, return moved to {{ item.return_date|date:"M j" }}{% endif %} &middot; comes out of the security deposit &rsaquo;</a>{% endif %}{% if item.overdue_fee_planned > 0 %}<a class="ar-feeline ar-feeline--over" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Overdue fee &#8369;{{ item.overdue_fee_planned|floatformat:'-2g' }} &middot; {{ item.overdue_days_planned }} day{{ item.overdue_days_planned|pluralize }} &times; &#8369;{{ r.late_fee_per_day }}{% if item.late_fee_kind == 'back' %} (it came back {{ item.returned_on|date:"M j" }}){% else %} so far, growing each day it is out{% endif %} &middot; comes out of the security deposit &rsaquo;</a>{% endif %}
+                              {% if item.early_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Early pick-up fee &#8369;{{ item.early_fee_planned|floatformat:'-2g' }} &middot; {{ item.early_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}{% if item.later_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Later return fee &#8369;{{ item.later_fee_planned|floatformat:'-2g' }} &middot; {{ item.later_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}{% if item.change_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Date change fee &#8369;{{ item.change_fee_planned|floatformat:'-2g' }} &middot; {{ item.change_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}{% if item.overdue_fee_planned > 0 %}<a class="ar-feeline ar-feeline--over" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Overdue fee &#8369;{{ item.overdue_fee_planned|floatformat:'-2g' }} &middot; {{ item.overdue_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}
                               {% for remark in item.note_remarks %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium {% if remark.tone == 'warning' %}bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400{% elif remark.tone == 'success' %}bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500{% elif remark.tone == 'primary' %}bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400{% elif remark.tone == 'danger' %}bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500{% else %}bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400{% endif %}">{{ remark.text }}</span>{% endfor %}
                             </div>
                             {% endif %}
                             {% if item.reminded_at %}<div class="ar-row ar-row--sep"><span>Reminder sent</span><b>{{ item.reminded_at|date:"M j, g:i A" }}</b></div>{% endif %}
                           </div>
 
-                          {% if item.stage != "Returned" and item.stage != "Cancelled" or item_count == 1 %}
                           <div class="ar-gbar" data-item-actions="{{ item.id }}">
                             {% if item.stage == "Pick-up" %}
                             <!-- One click records today as the pick-up. The server only allows it on or after the booking's CURRENT pick-up date (the customer's
                                  changed one if they moved it) and says so if it's too early. -->
                             <button type="button" class="resv-mark-pickedup-btn ar-ib ar-lb ar-go" title="Mark as picked up" aria-label="Mark {{ item.gown_name }} as picked up"
-                              data-item-id="{{ item.id }}"{% if r.balance_due > 0 %} data-balance="{{ r.balance_text }}" data-pay-url="{% url 'arabela_admin:payments' %}?open={{ r.id }}"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Mark as picked up</button>
+                              data-item-id="{{ item.id }}"{% if r.balance_due > 0 %} data-balance="{{ r.balance_text }}" data-pay-url="{% url 'arabela_admin:payments' %}?open={{ r.id }}&amp;pay=cash"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Mark as picked up</button>
                             {% elif item.stage == "Reserved" or item.stage == "Return" or item.stage == "Overdue" %}
-                            <!-- The condition choices open in a floating popover (#row-popover near the end of <body>), not inline: revealing them in the row
-                                 would grow it and push every row below it down the page on every click. -->
+                            <!-- Opens the "Mark as returned" window (partials/return_window.html): condition, repair and totals. -->
                             <button type="button" class="resv-mark-returned-btn ar-ib ar-lb ar-go" title="Mark as returned" aria-label="Mark {{ item.gown_name }} as returned"
-                              data-item-id="{{ item.id }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Mark as returned</button>
+                              data-item-id="{{ item.id }}" data-gown="{{ item.gown_name }}" data-customer="{{ r.display_customer_name }}" data-ref="{{ r.reference_code }}"
+                              data-preview-url="{% url 'arabela_admin:reservation_item_return_preview' item.id %}" data-save-url="{% url 'arabela_admin:reservation_item_mark_returned' item.id %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Mark as returned</button>
                             {% endif %}
                             {% if item.may_change_pickup or item.may_change_return %}
                             <!-- One window for the pick-up, the return and (when it has to move) the event day. -->
@@ -1721,17 +1830,15 @@
                               data-rate="{{ r.late_fee_per_day }}" data-free-pickup="{{ item.free_pickup_date|date:'Y-m-d' }}" data-free-return="{{ item.free_return_date|date:'Y-m-d' }}" data-return-floor="{{ item.return_floor|date:'Y-m-d' }}" data-rental="{{ item.rental_date|date:'Y-m-d' }}" data-return="{{ item.return_date|date:'Y-m-d' }}"
                               data-orig-pickup="{{ item.scheduled_pickup|date:'Y-m-d' }}" data-orig-return="{{ item.scheduled_return|date:'Y-m-d' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 13.5v3M12 19h.01"/></svg>Set new event date</button>
                             {% endif %}
-                            {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_buttons.html" with part="receipt" %}{% endif %}
+                            {% include "arabela_admin/partials/ar_booking_buttons.html" with part="receipt" %}
                             <span class="ar-sp"></span>
-                            {% if item_count == 1 or item.picked_up_on or r.has_account or item.can_cancel_gown and not r.cancel_request or item.can_cancel_gown and admin_perms.cancel_bookings %}
                             <button type="button" class="ar-ib ar-more ar-lb" aria-haspopup="true" aria-expanded="false" aria-controls="ar-more-{{ item.id }}"
                               title="More you can do" aria-label="More actions for {{ item.gown_name }}">More<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
-                            {% endif %}
                           </div>
-                          {% endif %}
+                          </div>
 
-                          <!-- What More offers for this gown (and, with one gown, for the booking). The script shows a copy of it as a small menu floating from
-                               the More button (#ar-menu), so the list never cuts it off. What undoes or cancels something sits apart, in red. -->
+                          <!-- What More offers for this gown and for its booking (the same with one gown or several). The script shows a copy of it as a small menu
+                               floating from the More button (#ar-menu), so the list never cuts it off. What undoes or cancels something sits apart, in red. -->
                           <template class="ar-menu" id="ar-more-{{ item.id }}">
                             <div class="ar-menu-main">
                               {% if item.stage != "Returned" and item.stage != "Cancelled" and r.has_account %}
@@ -1744,7 +1851,7 @@
                                 onclick="sendReminder(this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>Send reminder</button>
                               {% endif %}
                               <!-- No website account (a walk-in): no Send reminder button, a message can't reach them. Staff call the cellphone number of the booking. -->
-                              {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_buttons.html" with part="links" %}{% endif %}
+                              {% include "arabela_admin/partials/ar_booking_buttons.html" with part="links" %}
                             </div>
                             <div class="ar-menu-danger">
                               {% if item.picked_up_on and item.stage != "Returned" and item.stage != "Cancelled" %}
@@ -1764,7 +1871,7 @@
                                 data-event="{{ item.cancel_event_text }}"
                                 data-reason="{{ item.cancel_default_reason }}">{% if admin_perms.cancel_bookings %}Cancel gown{% else %}Request cancellation{% endif %}</button>
                               {% endif %}
-                              {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_buttons.html" with part="cancel" %}{% endif %}
+                              {% include "arabela_admin/partials/ar_booking_buttons.html" with part="cancel" %}
                             </div>
                           </template>
                         </div>
@@ -1777,23 +1884,27 @@
                           {% if m.tracked %}
                           {% for line in m.column %}<div class="ar-row{% if line.fee %} is-fee{% endif %}{% if line.minus %} is-minus{% endif %}"><span>{{ line.label }}{% if line.sub %}<small>{{ line.sub }}</small>{% endif %}</span><b>{% if line.minus %}&minus;{% endif %}&#8369;{{ line.amount|floatformat:'-2g' }}</b></div>{% endfor %}
                           <div class="ar-row is-owes{% if m.owes > 0 %} is-due{% endif %}"><span>Customer owes</span><b>&#8369;{{ m.owes|floatformat:'-2g' }}</b></div>
-                          {% if m.growing_rate > 0 %}<p class="ar-note">An overdue fee grows &#8369;{{ m.growing_rate|floatformat:'-2g' }} each day a late gown stays out.</p>{% endif %}
-                          {% if m.deposit_left > 0 and m.owes == 0 %}<p class="ar-note">&#8369;{{ m.deposit_left|floatformat:'-2g' }} of the deposit is left after the fees.</p>{% endif %}
-                          {% if m.give_back > 0 %}<p class="ar-note">Give back &#8369;{{ m.give_back|floatformat:'-2g' }}: the rental of a cancelled gown.</p>{% endif %}
-                          {% if m.paid_extra_back > 0 %}<p class="ar-note">&#8369;{{ m.paid_extra_back|floatformat:'-2g' }} paid over the deposit goes back with it.</p>{% endif %}
-                          {% for line in m.planned %}<p class="ar-note">Planned, not charged yet: {{ line.label }} &#8369;{{ line.amount|floatformat:'-2g' }}.</p>{% endfor %}
-                          {% else %}<p class="ar-note">This booking has no payment records.</p>{% endif %}
+                          {% if r.collect_when %}<p class="ar-note ar-collect{% if r.collect_when.late %} is-late{% endif %}">{{ r.collect_when.long }}</p>{% endif %}
+                          {% if m.growing_rate > 0 %}<p class="ar-note">Grows &#8369;{{ m.growing_rate|floatformat:'-2g' }} a day</p>{% endif %}
+                          {% if m.deposit_left > 0 and m.owes == 0 %}<p class="ar-note">Deposit left &#8369;{{ m.deposit_left|floatformat:'-2g' }}</p>{% endif %}
+                          {% if m.give_back > 0 %}<p class="ar-note">Give back &#8369;{{ m.give_back|floatformat:'-2g' }} (cancelled gown)</p>{% endif %}
+                          {% if m.paid_extra_back > 0 %}<p class="ar-note">&#8369;{{ m.paid_extra_back|floatformat:'-2g' }} over the deposit goes back</p>{% endif %}
+                          {% for line in m.planned %}<p class="ar-note">Planned: {{ line.label }} &#8369;{{ line.amount|floatformat:'-2g' }}</p>{% endfor %}
+                          {% else %}<p class="ar-note">No payment records</p>{% endif %}
                           <a class="ar-paylink" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}">Open in Payments &rsaquo;</a>
                         </div>
                         {% if item_count > 1 %}
-                        <!-- The whole booking's own actions; then (managers and the owner only) the cancel buttons, apart on the right. -->
-                        <div class="ar-acts">
-                          <div class="ar-bgroup">
-                            {% include "arabela_admin/partials/ar_booking_buttons.html" with part="receipt" %}
-                            {% include "arabela_admin/partials/ar_booking_buttons.html" with part="links" %}
-                          </div>
-                          <div class="ar-bcancel">{% include "arabela_admin/partials/ar_booking_buttons.html" with part="cancel" %}</div>
+                        <!-- Every gown closed: the booking's Receipt and More, so they can be reached without opening a gown. With a gown open, that gown's own
+                             buttons hold the same choices (never two More buttons at once). -->
+                        <div class="ar-acts" x-show="!openGowns[{{ r.id }}]" x-slide>
+                          {% include "arabela_admin/partials/ar_booking_buttons.html" with part="receipt" %}
+                            <button type="button" class="ar-ib ar-more ar-lb" aria-haspopup="true" aria-expanded="false" aria-controls="ar-more-b{{ r.id }}"
+                              title="More you can do" aria-label="More actions for booking {{ r.reference_code }}">More<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
                         </div>
+                        <template class="ar-menu" id="ar-more-b{{ r.id }}">
+                          <div class="ar-menu-main">{% include "arabela_admin/partials/ar_booking_buttons.html" with part="links" %}</div>
+                          <div class="ar-menu-danger">{% include "arabela_admin/partials/ar_booking_buttons.html" with part="cancel" %}</div>
+                        </template>
                         {% endif %}
                       </div>
 
@@ -1806,10 +1917,10 @@
                       <div class="ar-bd">
                         <p class="ar-bd-h"><span>Fee breakdown</span><span>{{ r.reference_code }}</span></p>
                         {% for line in m.breakdown %}<div class="ar-bd-l{% if line.fee %} is-fee{% endif %}{% if line.minus %} is-minus{% endif %}"><span>{{ line.label }}{% if line.sub %}<small>{{ line.sub }}</small>{% endif %}</span><b>{% if line.minus %}&minus;{% endif %}&#8369;{{ line.amount|floatformat:'-2g' }}</b></div>{% endfor %}
-                        <div class="ar-bd-l is-total{% if m.owes > 0 %} is-due{% endif %}"><span>To collect</span><b>&#8369;{{ m.owes|floatformat:'-2g' }}</b></div>
+                        <div class="ar-bd-l is-total{% if m.owes > 0 %} is-due{% endif %}"><span>To collect{% if r.collect_when %}<small>{{ r.collect_when.short }}</small>{% endif %}</span><b>&#8369;{{ m.owes|floatformat:'-2g' }}</b></div>
                         {% if m.give_back > 0 %}<div class="ar-bd-l"><span>To give back<small>rental of a cancelled gown</small></span><b>&#8369;{{ m.give_back|floatformat:'-2g' }}</b></div>{% endif %}
                         {% for line in m.planned %}<div class="ar-bd-l is-planned"><span>{{ line.label }}<small>planned, not charged yet</small></span><b>&#8369;{{ line.amount|floatformat:'-2g' }}</b></div>{% endfor %}
-                        {% if m.growing_rate > 0 %}<p class="ar-bd-note">Grows &#8369;{{ m.growing_rate|floatformat:'-2g' }} each day a late gown stays out.</p>{% endif %}
+                        {% if m.growing_rate > 0 %}<p class="ar-bd-note">Grows &#8369;{{ m.growing_rate|floatformat:'-2g' }} a day</p>{% endif %}
                         <a class="ar-bd-link" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}">Open in Payments &rsaquo;</a>
                       </div>
                     </template>
@@ -1822,8 +1933,8 @@
                 {% endfor %}
                 {% if reservations %}
                 <div class="ar-empty" x-show="matchCount() === 0" x-cloak>
-                  <p class="text-gray-500 text-theme-sm dark:text-gray-400" x-text="dateFocus !== '' ? 'No running rental has a gown on that date. Try another date, or press Any date.' : search !== '' ? 'No running rentals match your search.' : (stateFilter === 'overdue' ? 'No overdue reservations right now.' : (stateFilter === 'active' ? 'No gown is out with a customer right now.' : 'No booking is waiting for its first pick-up.'))"></p>
-                  <p class="mt-1 text-gray-500 dark:text-gray-400 text-theme-xs dark:text-gray-500" x-show="search !== ''">Finished rentals are not listed here. Look for them in <a href="{% url 'arabela_admin:rental_history' %}" class="font-medium text-brand-500 hover:text-brand-600">Rental History</a>.</p>
+                  <p class="text-gray-500 text-theme-sm dark:text-gray-400" x-text="focusDate !== '' ? (dateKind === 'booked' ? 'No booking made that day.' : dateKind === 'paid' ? 'No payment that day.' : 'No gown on that date.') : dateKind === 'paid' && words === '' ? 'No payments yet.' : words !== '' ? 'No match.' : (focusState === 'overdue' ? 'No overdue bookings.' : (focusState === 'active' ? 'No gown is out.' : 'No booking waiting for pick-up.'))"></p>
+                  <p class="mt-1 text-gray-500 dark:text-gray-400 text-theme-xs dark:text-gray-500" x-show="words !== ''">Finished rentals are not listed here. Look for them in <a href="{% url 'arabela_admin:rental_history' %}" class="font-medium text-brand-500 hover:text-brand-600">Rental History</a>.</p>
                 </div>
                 {% endif %}
               </div>
@@ -1923,11 +2034,11 @@
       function openTheOnlyMatch() {
         // The same words the page's filter (x-show) matches against, kept on each booking as data-search, so this never has to wait
         // for the filter to finish hiding rows: a search that matches exactly one booking opens it.
-        var q = String(state.search || '').toLowerCase();
+        var q = state.words;
         if (q === '') { state.autoOpen = []; return; }
         var hits = Array.prototype.filter.call(document.querySelectorAll('.ar-booking[data-booking-id]'), function (el) {
-          return (state.stateFilter === 'all' || el.getAttribute('data-state') === state.stateFilter) && (el.getAttribute('data-search') || '').indexOf(q) !== -1
-            && arabelaDF.has(el, state.dateFocus, state.dateKind);
+          return (state.focusState === 'all' || el.getAttribute('data-state') === state.focusState) && (el.getAttribute('data-search') || '').indexOf(q) !== -1
+            && arabelaDF.has(el, state.focusDate, state.dateKind);
         });
         state.autoOpen = hits.length === 1 ? [Number(hits[0].getAttribute('data-booking-id'))] : [];
       }
@@ -1966,7 +2077,39 @@
         var n = count[kind[0]];
         if (n) parts.push(n + ' ' + kind[1] + (n === 1 ? '' : 's'));
       });
+      if (count.booked) parts.push(count.booked + ' booked');
+      if (count.paid) parts.push(count.paid + ' with money');
       return parts.join(', ');
+    }
+    // "Booking" and "Paid" (and no search): the bookings are grouped by the day booked / the day money moved, newest first.
+    function arMode(page) { return arabelaDF.isDay(page.dateKind) && !page.words ? page.dateKind : ''; }
+    function arRowDay(row, mode, focus) {
+      if (focus) return focus;
+      if (mode === 'booked') return (row.getAttribute('data-d-booked') || '').trim();
+      if (mode === 'paid') return (row.getAttribute('data-d-paid') || '').trim().split(' ')[0];          // its latest day with money
+      return row.dataset.day;
+    }
+    // Puts the lines in that order; every other choice gets back the order the page was drawn in. Lines are only moved when the order is wrong.
+    function arSortRows() {
+      var list = document.querySelector('.ar-cq[data-arpg]');
+      if (!list || !window.Alpine) return;
+      var page = window.Alpine.$data(document.body), mode = arMode(page), focus = page.focusDate;
+      var rows = Array.prototype.filter.call(list.children, function (el) { return el.classList.contains('ar-booking'); });
+      if (!rows.length) return;
+      if (!rows.every(function (row) { return row.hasAttribute('data-order'); })) rows.forEach(function (row, i) { row.setAttribute('data-order', i); });
+      function stamp(row) {                       // when it was booked / when its money of that day moved
+        if (mode === 'booked') return row.getAttribute('data-booked-at') || '';
+        var times = (row.getAttribute('data-paid-at') || '').trim().split(' ');
+        return (focus ? times.filter(function (t) { return t.slice(0, 10) === focus; })[0] : times[0]) || '';
+      }
+      var sorted = rows.slice().sort(function (a, b) {
+        var first = mode ? stamp(a) : '', second = mode ? stamp(b) : '';
+        if (first !== second) return first < second ? 1 : -1;
+        return Number(a.getAttribute('data-order')) - Number(b.getAttribute('data-order'));
+      });
+      if (sorted.every(function (row, i) { return row === rows[i]; })) return;
+      var after = rows[rows.length - 1].nextSibling;
+      sorted.forEach(function (row) { list.insertBefore(row, after); });
     }
     // One heading per date, on the first booking of that date among those shown on this page (the search, the filters and the pager decide which
     // are shown). The heading lives inside the booking's own line, so painting it never counts as a change of the list.
@@ -1974,21 +2117,22 @@
       var list = document.querySelector('.ar-cq[data-arpg]');
       if (!list || !window.Alpine) return;
       var page = window.Alpine.$data(document.body);
-      var focus = page.dateFocus, kind = page.dateKind;
+      arSortRows();
+      var focus = page.focusDate, kind = page.dateKind, mode = arMode(page);
       var rows = Array.prototype.filter.call(list.children, function (el) { return el.classList.contains('ar-booking'); });
       var counts = {};
       rows.forEach(function (row) {
         if (row.style.display === 'none') return;
-        var day = focus || row.dataset.day, what = focus ? kind : row.dataset.dayKind;
+        var day = arRowDay(row, mode, focus), what = mode || (focus ? kind : row.dataset.dayKind);
         if (!day) return;
-        counts[day] = counts[day] || { pickup: 0, 'return': 0, event: 0 };
+        counts[day] = counts[day] || { pickup: 0, 'return': 0, event: 0, booked: 0, paid: 0 };
         counts[day][what] += 1;
       });
       var last = null;
       rows.forEach(function (row) {
         var head = row.querySelector('.ar-day');
         if (!head) return;
-        var day = focus || row.dataset.day;
+        var day = arRowDay(row, mode, focus);
         var shown = !!day && row.style.display !== 'none' && !row.hasAttribute('data-arpg-off');
         var first = shown && day !== last;
         if (shown) last = day;
@@ -2003,6 +2147,60 @@
     }
     var arDayTimer = null;
     function arDaysSoon() { window.clearTimeout(arDayTimer); arDayTimer = window.setTimeout(arPaintDays, 0); }
+    // "Booking" and "Paid": under the date bar, the money of the chosen day (every booking's, also those not listed here) and a link to the
+    // bookings of that day that are not on this page any more (finished or cancelled).
+    var arInfoTimer = null, arInfoAsked = 0, arInfoShown = '';
+    function arInfoSoon() { window.clearTimeout(arInfoTimer); arInfoTimer = window.setTimeout(arDayInfo, 120); }
+    function arDayInfo() {
+      var box = document.getElementById('ar-dayinfo');
+      if (!box || !window.Alpine) return;
+      var page = window.Alpine.$data(document.body), kind = page.dateKind, day = page.focusDate, ticket = ++arInfoAsked;
+      if (!arabelaDF.isDay(kind) || !day || day > TODAY) { box.hidden = true; box.textContent = ''; arInfoShown = ''; return; }
+      if (arInfoShown !== kind + day) { box.hidden = true; box.textContent = ''; }          // never another day's numbers while loading
+      fetch(box.dataset.url + '?date=' + encodeURIComponent(day), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+        .then(function (data) { if (ticket === arInfoAsked) { arInfoShown = kind + day; arDayInfoShow(box, kind, data); } })
+        .catch(function () { if (ticket === arInfoAsked) { arInfoShown = ''; arDayInfoShow(box, kind, null); } });
+    }
+    function arMake(parent, tag, cls, words) {
+      var node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (words !== undefined) node.textContent = words;
+      parent.appendChild(node);
+      return node;
+    }
+    function arPeso(amount) { return '\u20b1' + String(amount).replace(/\.00$/, ''); }
+    function arDayInfoShow(box, kind, data) {
+      box.textContent = '';
+      if (!data) {
+        var failed = arMake(box, 'p', 'ar-di-err', "Couldn't load.");
+        var again = arMake(failed, 'button', 'ar-di-again', 'Try again');
+        again.type = 'button';
+        again.addEventListener('click', arDayInfo);
+        box.hidden = false;
+        return;
+      }
+      if (kind === 'paid') {
+        if (!data.money) {
+          arMake(box, 'p', 'ar-di-note', "No access to this day's total");
+        } else if (!data.money.count) {
+          arMake(box, 'p', 'ar-di-money', data.label + ': no money');
+        } else {
+          var line = arMake(box, 'p', 'ar-di-money', data.label + ': ');
+          arMake(line, 'b', 'is-in', arPeso(data.money.received) + ' received');
+          line.appendChild(document.createTextNode(' \u00b7 '));
+          arMake(line, 'b', 'is-out', arPeso(data.money.returned) + ' handed back');
+        }
+      }
+      var away = data[kind], n = away.finished + away.cancelled;
+      if (n) {
+        var why = away.finished && away.cancelled ? 'finished or cancelled' : (away.finished ? 'finished' : 'cancelled');
+        var note = arMake(box, 'p', 'ar-di-note', '+' + n + ' ' + why + ' \u00b7 ');
+        arMake(note, 'a', '', kind === 'paid' ? 'Payments' : 'All Bookings').href = away.url;
+      }
+      box.hidden = !box.childNodes.length;
+    }
+
     function arSetupDays(watch) {
       ['search', 'stateFilter', 'dateFocus', 'dateKind'].forEach(function (name) {
         watch(name, function () { AR_FOLDED = {}; closeRowPopover(); arCloseMenu(); arDaysSoon(); });
@@ -2019,8 +2217,12 @@
         list.addEventListener('scroll', function () { if (rowPopoverAnchor && rowPopoverAnchor.classList.contains('ar-fees')) closeRowPopover(); });
       }
       window.addEventListener('arabela-pager', arDaysSoon);
+      window.addEventListener('arabela-region-updated', arSortRows);          // new lines arrive in the drawn order: put in order at once (the page number is kept)
       window.addEventListener('arabela-region-updated', arDaysSoon);          // a quiet background update brought new lines
+      ['search', 'dateFocus', 'dateKind'].forEach(function (name) { watch(name, arInfoSoon); });
+      window.addEventListener('arabela-region-updated', arInfoSoon);          // new money or a new booking: the day's summary is asked again
       arDaysSoon();
+      arInfoSoon();
     }
     // "2 fees": what a booking's amount is made of, in the shared floating window (the lines are already on the page, written by the server).
     function arShowFees(button) {
@@ -2104,10 +2306,7 @@
     function paintFreeDays(st, pickup, returning, eventDay) {
       var box = document.getElementById('rw-free');
       box.textContent = '';
-      if (!st.freePickup || !st.freeReturn) {
-        box.appendChild(rwEl('p', 'ar-note', 'No free days on this older booking: a fee is counted from the first booked return (' + arShort(st.origReturn) + ').'));
-        return;
-      }
+      if (!st.freePickup || !st.freeReturn) return;
       box.appendChild(rwEl('p', 'ar-free-h', 'Free days: ' + arShort(st.freePickup) + ' to ' + arShort(st.freeReturn)));
       var first = pickup < st.freePickup ? pickup : st.freePickup;
       var last = returning > st.freeReturn ? returning : st.freeReturn;
@@ -2192,7 +2391,7 @@
 
       adminPrompt({
         title: 'Send reminder',
-        message: 'This goes straight to ' + customer + "'s Messages inbox about " + gown + '. Edit it if you need to.',
+        message: "To " + customer + "'s Messages.",
         value: btn.dataset.suggested || '',
         multiline: true,
         confirmText: 'Send reminder',
@@ -2226,7 +2425,7 @@
             // Back to normal shortly: the button stays usable because staff legitimately
             // send more than one reminder to the same customer over a rental.
             window.setTimeout(function () { btn.innerHTML = original; btn.title = originalTitle; }, 2500);
-            adminAlert({ title: 'Reminder sent', message: customer + ' will see it in their Messages, and it is now on the booking timeline.' });
+            adminAlert({ title: 'Reminder sent', message: 'Sent to ' + customer + '.' });
           })
           .catch(function (err) {
             btn.disabled = false;
@@ -2317,17 +2516,6 @@
       document.getElementById('row-popover').style.display = 'none';
       document.getElementById('row-popover-content').innerHTML = '';
       rowPopoverAnchor = null;
-    }
-
-    // Two ways to check a gown back in (see reservation_item_mark_returned_view): "Returned"
-    // puts it straight back on the website; "needs repair" keeps it off until it's set back to
-    // Available in Gown Catalog.
-    function conditionPopoverHtml(itemId) {
-      return '<div class="flex flex-wrap items-center gap-1.5" data-item-id="' + itemId + '">'
-        + '<button type="button" class="resv-condition-btn rounded-md bg-success-500 px-2 py-1 text-theme-xs font-medium text-white" data-condition="Good">Returned</button>'
-        + '<button type="button" class="resv-condition-btn rounded-md bg-error-500 px-2 py-1 text-theme-xs font-medium text-white" data-condition="Needs Repair">Returned — needs repair</button>'
-        + '<button type="button" class="resv-popover-cancel-btn text-theme-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">Cancel</button>'
-        + '</div>';
     }
 
     // ---- The change calendar ------------------------------------------------------------------
@@ -2446,13 +2634,6 @@
       return { days: days, amount: amount, over: Math.max(0, state.feeOthers + amount - state.deposit) };
     }
 
-    function addLine(box, text, strong) {
-      var p = document.createElement('p');
-      p.className = (strong ? 'text-theme-xs font-semibold' : 'mt-0.5 text-theme-xs');
-      p.textContent = text;
-      box.appendChild(p);
-    }
-
     function renderCalendar() {
       var root = document.getElementById('resv-cal');
       if (!root || !calState) return;
@@ -2462,33 +2643,10 @@
       root.textContent = '';
 
       var title = document.createElement('p');
-      title.className = 'mb-1 text-theme-sm font-semibold text-gray-800 dark:text-white/90';
+      title.className = 'mb-2 text-theme-sm font-semibold text-gray-800 dark:text-white/90';
       title.textContent = st.kind === 'event' ? (st.eventFrom ? 'Choose the new event date' : 'Set new event date')
         : st.kind === 'pickup' ? 'Change pick-up date' : (st.newPickup ? 'Choose the return date' : 'Change return date');
       root.appendChild(title);
-      var sub = document.createElement('p');
-      sub.className = 'mb-2 text-theme-xs text-gray-500 dark:text-gray-400';
-      if (st.kind === 'event') {
-        sub.textContent = 'Pick-up ' + fmtShort(eventFrom(st)) + ' · Return ' + fmtShort(eventTo(st)) + '. The event is on ' + fmtShort(st.curEvent)
-          + ', outside those days: pick a day from the pick-up to the return.';
-      } else if (st.kind === 'pickup') {
-        sub.textContent = 'Currently ' + fmtLong(st.curPickup) + (st.origPickup !== st.curPickup ? ' (originally ' + fmtShort(st.origPickup) + ')' : '')
-          + (st.curEvent ? ', event ' + fmtShort(st.curEvent) : '')
-          + '. Pick any free day, earlier or later (up to ' + PICKUP_MAX_DAYS + ' days from today).';
-      } else if (st.newPickup) {
-        sub.textContent = 'New pick-up: ' + fmtLong(st.newPickup) + '. Choose the return date for it (on or after ' + fmtShort(st.newPickup) + ').';
-      } else {
-        sub.textContent = 'Currently ' + fmtLong(st.curReturn) + (st.origReturn !== st.curReturn ? ' (originally ' + fmtShort(st.origReturn) + ')' : '')
-          + '. Pick a later day, or an earlier one to undo a change' + (st.returnFloor ? ' (not before ' + fmtShort(st.returnFloor) + ')' : '') + '.';
-      }
-      if (st.freeReturn && st.freePickup && st.rate > 0) {
-        var freeLine = document.createElement('p');
-        freeLine.className = 'mb-2 text-theme-xs text-gray-500 dark:text-gray-400';
-        freeLine.textContent = 'Free days: ' + fmtShort(st.freePickup) + ' to ' + fmtShort(st.freeReturn) + '. Each day outside them costs ' + pesos(st.rate) + ', taken from the security deposit.';
-        root.appendChild(sub);
-        sub = freeLine;
-      }
-      root.appendChild(sub);
 
       var nav = document.createElement('div');
       nav.className = 'mb-1 flex items-center justify-between';
@@ -2548,10 +2706,15 @@
       }
       root.appendChild(grid);
 
-      var legend = document.createElement('p');
-      legend.className = 'mt-2 text-theme-xs text-gray-400';
-      legend.textContent = st.kind === 'event' ? 'Orange ring: pick-up. Blue ring: return.' : 'Faded, crossed-out days can’t be chosen — hover one to see why.';
-      root.appendChild(legend);
+      // The event step marks the two ends of the rental with rings: this says which is which. (A day that can't be chosen says why on hover.)
+      if (st.kind === 'event') {
+        var key = rwEl('p', 'rw-key');
+        key.appendChild(rwEl('i', 'rw-k rw-k--pickup'));
+        key.appendChild(document.createTextNode('Pick-up'));
+        key.appendChild(rwEl('i', 'rw-k rw-k--return'));
+        key.appendChild(document.createTextNode('Return'));
+        root.appendChild(key);
+      }
 
       var actions = document.createElement('div');
       actions.className = 'mt-2 flex flex-wrap items-center gap-2 bg-white dark:bg-gray-dark';
@@ -2565,80 +2728,65 @@
         return el;
       }
 
-      // The fee the dates come to after this change (see feeFor): a free-days booking's extra days, an older booking's date change fee.
-      function feeSummary(returnDay, pickupDay) {
+      // The summary: a few short lines, each a name and its amount. The sums are feeFor's -- what the server will charge.
+      var sum = rwEl('div', 'rw-sum');
+      function line(label, value, tone) {
+        var row = rwEl('p', 'rw-sum-l' + (tone ? ' is-' + tone : ''));
+        row.appendChild(rwEl('span', '', label));
+        row.appendChild(rwEl('b', '', value));
+        sum.appendChild(row);
+      }
+      function note(words) { sum.appendChild(rwEl('p', 'rw-sum-n', words)); }
+      function shifted(label, days, earlier) {                    // days > 0: that many days in the `earlier` direction
+        line(label, days === 0 ? 'As first booked' : plural(Math.abs(days)) + (days > 0 ? (earlier ? ' earlier' : ' later') : (earlier ? ' later' : ' earlier')));
+      }
+      // The fee the dates come to after this change: a free-days booking's extra days, an older booking's days after the first return.
+      function feeLines(returnDay, pickupDay) {
         if (st.rate <= 0) return;
         var fee = feeFor(st, returnDay, pickupDay);
         var free = !!(st.freeReturn && st.freePickup);
-        var feeBox = document.createElement('div');
-        feeBox.className = 'mt-1.5 rounded-md px-2 py-1.5';
-        feeBox.style.cssText = CAL_COLORS.pickup.soft;
+        line('Fee per day', pesos(st.rate));
+        line(free ? 'Extra days' : 'Days charged', String(fee.days));
+        line('Total fee', pesos(fee.amount), 'total');
         if (fee.days > 0) {
-          addLine(feeBox, (free ? 'Extra days after this change: ' : 'Date change fee: ') + plural(fee.days) + ' × ' + pesos(st.rate) + ' = ' + pesos(fee.amount), true);
-          if (free) addLine(feeBox, 'Days outside the free days (' + fmtShort(st.freePickup) + ' to ' + fmtShort(st.freeReturn) + ') are charged even if they are not used.', false);
-          if (st.out && st.curReturn < TODAY) addLine(feeBox, 'This gown is overdue now. Moving the return turns those days into the date change fee.', false);
           // A booking that pays amounts above the deposit first: when this change adds to what is not covered, saving asks for it (the server decides).
           var payFirst = st.paysOver && fee.amount > feeFor(st, st.curReturn, st.curPickup).amount ? Math.max(0, fee.over - st.extraPaid) : 0;
-          addLine(feeBox, (st.depositPaid > 0
-            ? 'It comes out of the security deposit (' + pesos(st.depositPaid) + ' paid).'
-            : 'It comes out of the security deposit (' + pesos(st.deposit) + ') once it is paid.')
-            + (payFirst > 0 ? '' : (fee.over > 0 ? (st.paysOver && st.extraPaid >= fee.over ? ' The part above the deposit is already paid.'
-              : ' That is ' + pesos(fee.over) + ' more than the deposit, so the customer pays the extra.') : '')), false);
-          if (payFirst > 0) addLine(feeBox, 'About ' + pesos(payFirst) + ' is more than the deposit covers: Save asks you to send a payment request, and the dates change once it is paid.', true);
-        } else {
-          addLine(feeBox, free ? 'No extra days: the dates are inside the free days (' + fmtShort(st.freePickup) + ' to ' + fmtShort(st.freeReturn) + ').'
-                               : 'No date change fee: the return is not past the original return date.', true);
+          line(st.depositPaid > 0 ? 'From deposit' : 'From deposit, once paid', pesos(Math.max(0, fee.amount - Math.min(fee.amount, fee.over))));
+          if (payFirst > 0) line('Pay first', pesos(payFirst), 'warn');
+          else if (fee.over > 0 && st.paysOver && st.extraPaid >= fee.over) line('Over deposit, paid', pesos(fee.over));
+          else if (fee.over > 0) line(st.feeOthers > 0 ? 'Customer pays (all fees)' : 'Customer pays', pesos(fee.over), 'warn');
         }
-        addLine(feeBox, 'Left of the ' + pesos(st.deposit) + ' deposit after all fees: ' + pesos(Math.max(0, st.deposit - st.feeOthers - fee.amount)) + '.', false);
-        root.appendChild(feeBox);
+        line('Deposit left', pesos(Math.max(0, st.deposit - st.feeOthers - fee.amount)));
+        if (fee.days > 0 && st.out && st.curReturn < TODAY) note('Overdue days become the date change fee.');
       }
+      function noFeeChange() { if (st.rate > 0) line('Total fee', 'No change', 'total'); }
       var NEXT = 'rounded-md bg-brand-500 px-3 py-1 text-theme-xs font-medium text-white';
       var SAVE = 'resv-cal-save rounded-md bg-success-500 px-3 py-1 text-theme-xs font-medium text-white';
 
       if (st.chosen) {
-        var box = document.createElement('div');
-        box.className = 'mt-2 rounded-md px-2 py-1.5';
-        box.style.cssText = colors.soft;
         if (st.kind === 'event') {
-          if (st.newPickup) addLine(box, 'Pick-up moves to ' + fmtLong(st.newPickup), true);
-          if (st.newReturn) addLine(box, 'Return moves to ' + fmtLong(st.newReturn), true);
-          addLine(box, 'Event moves to ' + fmtLong(st.chosen), true);
-          addLine(box, 'The event date never changes any fee' + (st.freeReturn ? ' (the free days stay the ones first booked).' : '.'), false);
-          root.appendChild(box);
-          if (st.newReturn || (st.newPickup && st.freeReturn)) feeSummary(st.newReturn || st.curReturn, st.newPickup || st.curPickup);
+          if (st.newReturn || (st.newPickup && st.freeReturn)) feeLines(st.newReturn || st.curReturn, st.newPickup || st.curPickup);
+          else noFeeChange();
           button('Save', SAVE);
         } else if (st.kind === 'pickup') {
-          var n = diffDays(st.origPickup, st.chosen);
-          addLine(box, 'Pick-up moves to ' + fmtLong(st.chosen) + ' · ' + (n === 0 ? 'the day it was originally booked' : plural(Math.abs(n)) + (n > 0 ? ' earlier' : ' later') + ' than booked'), true);
-          if (st.chosen < st.curPickup) addLine(box, "This only changes the customer's booked dates. The gown is still in the shop.", false);
-          else if (st.chosen <= st.curReturn) addLine(box, 'The days from ' + fmtShort(st.curPickup) + ' to ' + fmtShort(shiftIso(st.chosen, -1)) + ' are free again for other customers.', false);
-          else addLine(box, 'This is after the current return date (' + fmtShort(st.curReturn) + '), so the return date has to move too. Choose it next.', false);
-          if (needsEvent(st, st.chosen)) addLine(box, 'This is after the event date (' + fmtShort(st.curEvent) + '), so choose the new event date too.', false);
-          if (st.rate > 0 && !st.freeReturn) addLine(box, 'Moving the pick-up adds no fee: the date change fee counts only the days after the original return date (' + fmtShort(st.origReturn) + ').', false);
-          root.appendChild(box);
-          // A free-days booking: a pick-up before the free days is charged (the return stays as it is unless it is changed next).
-          if (st.freeReturn && st.chosen <= st.curReturn) feeSummary(st.curReturn, st.chosen);
-          if (st.chosen > st.curReturn) {
+          shifted('Pick-up moved', diffDays(st.origPickup, st.chosen), true);
+          if (st.chosen > st.curReturn) {                        // the return has to be chosen before there is a fee to name
+            if (st.rate > 0) { line('Fee per day', pesos(st.rate)); line('Total fee', '\u2014', 'total'); }
             button('Choose the return date ›', 'resv-cal-next ' + NEXT);
           } else {
+            if (st.freeReturn) feeLines(st.curReturn, st.chosen); else noFeeChange();          // an older booking: moving the pick-up costs nothing
             if (needsEvent(st, st.chosen)) button('Choose the new event date ›', 'resv-cal-event-next ' + NEXT);
             else button('Save', SAVE);
             button('Also change the return date', 'resv-cal-next rounded-md px-3 py-1 text-theme-xs font-medium text-gray-600 dark:text-gray-300', 'border:1px solid #D0D5DD;');
           }
         } else {
-          var late = diffDays(st.chosen, st.origReturn);
-          if (st.newPickup) addLine(box, 'Pick-up moves to ' + fmtLong(st.newPickup), true);
-          addLine(box, 'Return moves to ' + fmtLong(st.chosen) + ' · ' + (late > 0 ? plural(late) + ' after the original return date (' + fmtShort(st.origReturn) + ')'
-            : (late === 0 ? 'the return date originally booked' : plural(-late) + ' before the original return date (' + fmtShort(st.origReturn) + ')')), !st.newPickup);
-          if (!st.newPickup && st.chosen < st.curReturn) addLine(box, 'The days from ' + fmtShort(shiftIso(st.chosen, 1)) + ' to ' + fmtShort(st.curReturn) + ' are given back.', false);
-          if (st.hasRest) addLine(box, 'The gown rests ' + fmtShort(shiftIso(st.chosen, 1)) + ' – ' + fmtShort(shiftIso(st.chosen, REST_DAYS)) + ' after the return. Customers cannot pick those days unless an admin releases them.', false);
-          if (needsEvent(st, st.newPickup)) addLine(box, 'The new pick-up is after the event date (' + fmtShort(st.curEvent) + '), so choose the new event date next.', false);
-          if ((st.changes || 0) >= 2) addLine(box, 'This return date was already changed ' + st.changes + ' times. From the third change the owner is told who changed it.', false);
-          root.appendChild(box);
-          feeSummary(st.chosen, st.newPickup || st.curPickup);
+          shifted('Return moved', diffDays(st.chosen, st.origReturn), false);
+          feeLines(st.chosen, st.newPickup || st.curPickup);
+          if ((st.changes || 0) >= 2) note('Changed ' + st.changes + ' times: the owner is told.');
           if (needsEvent(st, st.newPickup)) button('Choose the new event date ›', 'resv-cal-event-next ' + NEXT);
           else button('Save', SAVE);
         }
+        if (sum.childNodes.length) root.appendChild(sum);
         if (st.kind === 'return' && st.newPickup || st.kind === 'event' && st.eventFrom) button('‹ Back', 'resv-cal-back text-theme-xs text-gray-500 dark:text-gray-400');
         button('Cancel', 'resv-popover-cancel-btn text-theme-xs text-gray-400 dark:text-gray-400');
         root.appendChild(actions);
@@ -2724,23 +2872,22 @@
       if (st.kind === 'pickup') { body.pickup = st.chosen; }
       else if (st.kind === 'return') { if (st.newPickup) body.pickup = st.newPickup; body['return'] = st.chosen; }
       else { if (st.newPickup) body.pickup = st.newPickup; if (st.newReturn) body['return'] = st.newReturn; body.event = st.chosen; }
-      var free = !!(st.freeReturn && st.freePickup);
+      var free = !!(st.freeReturn && st.freePickup);          // (older bookings: only a moved return has a fee)
       var fee = st.rate > 0 && (body['return'] || (free && body.pickup)) ? feeFor(st, body['return'] || st.curReturn, body.pickup || st.curPickup) : null;
       postJson('/admin-panel/api/reservation-items/' + st.itemId + '/change-dates/', body)
         .then(function () {
           closeDateWindow();
           var said = [];
-          if (body.pickup && body['return']) said.push('The pick-up is now ' + fmtLong(body.pickup) + ' and the return is now ' + fmtLong(body['return']) + '.');
-          else if (body.pickup) said.push('The pick-up is now ' + fmtLong(body.pickup) + '.');
-          else if (body['return']) said.push('The return is now ' + fmtLong(body['return']) + '.');
-          if (body.event) said.push('The event date is now ' + fmtLong(body.event) + '.');
-          var text = said.join(' ');
-          if (fee && fee.days > 0) text += (free ? ' Extra days now: ' : ' Date change fee: ') + plural(fee.days) + ' × ' + pesos(st.rate) + ' = ' + pesos(fee.amount) + ', taken from the security deposit.';
-          else if (fee && free) text += ' No extra days: nothing is taken from the security deposit for the dates.';
+          if (body.pickup) said.push('Pick-up: ' + fmtShort(body.pickup));
+          if (body['return']) said.push('Return: ' + fmtShort(body['return']));
+          if (body.event) said.push('Event: ' + fmtShort(body.event));
+          var text = said.join(' \u00b7 ');
+          if (fee && fee.days > 0) text += ' \u00b7 Fee ' + pesos(fee.amount);
+          else if (fee) text += ' \u00b7 No fee';
           var changed = ['pickup', 'return', 'event'].filter(function (k) { return !!body[k]; });
           return adminAlert({
             title: changed.length > 1 ? 'Dates changed' : (body.event ? 'Event date changed' : (body.pickup ? 'Pick-up date changed' : 'Return date changed')),
-            message: text + ' The Rental Schedule shows the new dates too.'
+            message: text
           });
         })
         .then(function () { window.location.reload(); })
@@ -2756,15 +2903,13 @@
       closeDateWindow();
       adminConfirm({
         title: 'Payment needed first',
-        message: 'These dates cost \u20b1' + data.amount + ' more than the security deposit covers, so they are saved once it is paid.\n\n'
-          + (data.hasAccount ? 'The customer gets a message and an email with a Pay button.' : 'This booking has no website account: show the QR code or take cash on the booking.')
-          + ' The new days are held until ' + data.until + '.',
+        message: '\u20b1' + data.amount + ' more than the deposit. ' + (data.hasAccount ? 'The customer gets a Pay button.' : 'No account: QR or cash.') + ' Held until ' + data.until + '.',
         confirmText: 'Send payment request', cancelText: 'Not now'
       }).then(function (send) {
         if (!send) return;
         postJson('/admin-panel/api/reservation-items/' + itemId + '/request-payment/', body)
           .then(function (sent) {
-            return adminAlert({ title: 'Payment request sent', message: '\u20b1' + sent.amount + ' to pay by ' + sent.request.until + '. It is on the booking, with Show QR and Cash.' })
+            return adminAlert({ title: 'Payment request sent', message: '\u20b1' + sent.amount + ' due by ' + sent.request.until + '.' })
               .then(function () { window.location.reload(); });
           })
           .catch(function (err) { adminAlert({ title: "Can't send the request", message: err.message, danger: true }); });
@@ -2791,12 +2936,12 @@
         btn.disabled = true;
         postJson(base + 'resend/', {}).then(function () {
           btn.disabled = false;
-          adminAlert({ title: 'Sent again', message: 'The customer got the message and the email with the Pay button again.' });
+          adminAlert({ title: 'Sent again', message: 'Sent to the customer.' });
         }).catch(failed("Can't send it again"));
         return;
       }
       if (action === 'cancel') {
-        adminConfirm({ title: 'Cancel this payment request?', message: 'The dates stay as they are, the held days open again and the customer is told.', confirmText: 'Cancel request', cancelText: 'Keep it', danger: true })
+        adminConfirm({ title: 'Cancel this payment request?', message: 'The dates stay as they are.', confirmText: 'Cancel request', cancelText: 'Keep it', danger: true })
           .then(function (ok) {
             if (!ok) return;
             postJson(base + 'cancel/', {}).then(function () { window.location.reload(); }).catch(failed("Can't cancel it"));
@@ -2804,7 +2949,7 @@
         return;
       }
       var key = btn.dataset.key || (btn.dataset.key = newKey());          // a double press can never record the cash twice
-      adminConfirm({ title: 'Cash received?', message: 'Did the customer hand over \u20b1' + amount + ' in cash? The new dates are saved and a receipt is made.', confirmText: 'Yes, received', cancelText: 'Not yet' })
+      adminConfirm({ title: 'Cash received?', message: 'Received \u20b1' + amount + ' cash?', confirmText: 'Yes, received', cancelText: 'Not yet' })
         .then(function (ok) {
           if (!ok) return;
           btn.disabled = true;
@@ -2929,7 +3074,8 @@
 
       var markReturnedBtn = e.target.closest('.resv-mark-returned-btn');
       if (markReturnedBtn) {
-        openRowPopover(markReturnedBtn, conditionPopoverHtml(markReturnedBtn.dataset.itemId));
+        closeRowPopover();
+        window.arabelaReturn.open(markReturnedBtn, afterReturned);
         return;
       }
 
@@ -2943,17 +3089,10 @@
       var dayFold = e.target.closest('.ar-dayfold');
       if (dayFold) {
         var page = window.Alpine.$data(document.body);
-        var foldDay = page.dateFocus || dayFold.closest('.ar-booking').dataset.day;
+        var foldDay = page.focusDate || dayFold.closest('.ar-booking').dataset.day;
         AR_FOLDED[foldDay] = !AR_FOLDED[foldDay];
         closeRowPopover();
         arPaintDays();
-        return;
-      }
-
-      var conditionBtn = e.target.closest('.resv-condition-btn');
-      if (conditionBtn) {
-        var cwrap = conditionBtn.closest('[data-item-id]');
-        markReturned(cwrap.dataset.itemId, conditionBtn.dataset.condition, conditionBtn.closest('div').querySelectorAll('button'));
         return;
       }
 
@@ -2965,7 +3104,7 @@
         var undoItemId = undoPickupBtn.dataset.itemId;
         adminConfirm({
           title: 'Undo Mark Picked Up?',
-          message: 'This clears the picked-up date and puts this item back at Pick-up, as if Mark Picked Up was never clicked.',
+          message: 'Put this gown back to Pick-up?',
           confirmText: 'Undo it',
           danger: true
         }).then(function (ok) {
@@ -2993,27 +3132,25 @@
     // A resize (or the sidebar collapsing) can leave the popover pointing at a stale position.
     window.addEventListener('resize', closeRowPopover);
 
-    // A gown can be marked picked up while the booking still owes money (a trusted customer may pay later), but the page asks first: the balance is
-    // shown, and the staff member either records the payment now (Payments opens on this booking) or picks the gown up anyway.
+    // No payment, no gown: while the booking has money unpaid, the gown can't be marked picked up. The only way on is to record the payment (Payments
+    // opens on this booking with the amount filled in). The server refuses it too, so a page left open from before can't release a gown either.
+    function askForPayment(balance, payUrl) {
+      adminConfirm({
+        title: 'Payment needed first',
+        message: '\u20b1' + balance + ' unpaid.',
+        confirmText: 'Record payment',
+        cancelText: 'Close',
+        icon: 'warn'
+      }).then(function (record) { if (record) { window.location.href = payUrl; } });
+    }
     function markPickedUp(btn) {
-      var balance = btn.dataset.balance;
-      if (balance && !btn.dataset.paidAsked) {
-        adminConfirm({
-          title: 'This booking still has a balance',
-          message: 'This booking still has \u20b1' + balance + ' to pay. Continue?',
-          confirmText: 'Pick up anyway',
-          cancelText: 'Record payment now'
-        }).then(function (pickUpAnyway) {
-          if (pickUpAnyway) { btn.dataset.paidAsked = '1'; markPickedUp(btn); }
-          else { window.location.href = btn.dataset.payUrl; }
-        });
-        return;
-      }
+      if (btn.dataset.balance) { askForPayment(btn.dataset.balance, btn.dataset.payUrl); return; }
       btn.disabled = true;
       postJson('/admin-panel/api/reservation-items/' + btn.dataset.itemId + '/mark-picked-up/', {})
         .then(function () { window.location.reload(); })
         .catch(function (err) {
           btn.disabled = false;
+          if (err.data && err.data.balance) { askForPayment(err.data.balance, err.data.payUrl); return; }
           adminAlert({ title: "Can't mark this picked up", message: err.message, danger: true });
         });
     }
@@ -3022,48 +3159,39 @@
     // back or still to collect. Nothing is sent back by itself: staff check the gown first (and may take an amount off the deposit).
     function afterReturnStep(money) {
       if (!money) { return { text: '', payments: '' }; }
-      var owes = money.stillOwed ? ' The customer still owes ₱' + money.stillOwed + '.' : '';
+      var owes = money.stillOwed ? ' Customer owes ₱' + money.stillOwed + '.' : '';
       var owing = money.stillOwed ? money.paymentsUrl : '';
-      if (!money.allReturned) { return { text: 'The security deposit stays held until every gown is back.', payments: '' }; }
-      if (money.toHandBack) { return { text: 'Next: hand back the ₱' + money.toHandBack + ' security deposit in Payments.' + owes, payments: money.paymentsUrl }; }
-      if (money.depositPaid) { return { text: 'Nothing to hand back: the fees and deductions used up the deposit.' + owes, payments: owing }; }
-      if (money.stillOwed) { return { text: 'No deposit was paid, so there is nothing to hand back.' + owes, payments: owing }; }
+      if (!money.allReturned) { return { text: 'Deposit held until all gowns are back.', payments: '' }; }
+      if (money.toHandBack) { return { text: 'Hand back ₱' + money.toHandBack + ' deposit.' + owes, payments: money.paymentsUrl }; }
+      if (money.depositPaid) { return { text: 'Deposit used up by fees.' + owes, payments: owing }; }
+      if (money.stillOwed) { return { text: 'No deposit paid.' + owes, payments: owing }; }
       return { text: '', payments: '' };
     }
 
-    function markReturned(itemId, condition, popoverButtons) {
-      popoverButtons.forEach(function (b) { b.disabled = true; });
-      postJson('/admin-panel/api/reservation-items/' + itemId + '/mark-returned/', { condition: condition })
-        .then(function (data) {
-          closeRowPopover();
-          var said = condition === 'Needs Repair'
-            ? "It's off the website until it's set back to Available in Gown Catalog."
-            : "It's back on the website and can be booked again.";
-          var money = data && data.money;
-          var step = afterReturnStep(money);
-          var message = step.text ? said + '\n\n' + step.text : said;
-          if (money && money.stillOwed) {
-            // Money still to collect: take it now, in cash or with the QR code (the Payments window opens with it chosen).
-            return adminConfirm({ title: 'Customer needs to pay \u20b1' + money.stillOwed, message: 'Marked as returned. ' + message, confirmText: 'Cash', extraText: money.qrUrl ? 'Show QR' : '', cancelText: 'Later' })
-              .then(function (choice) {
-                if (!choice) { return; }
-                window.location.href = choice === 'extra' ? money.qrUrl : money.cashUrl;
-                return new Promise(function () {});          // the page is leaving: no reload underneath it
-              });
-          }
-          if (!step.payments) { return adminAlert({ title: 'Marked as returned', message: message }); }
-          return adminConfirm({ title: 'Marked as returned', message: message, confirmText: 'Open Payments', cancelText: 'Later' })
-            .then(function (open) {
-              if (!open) { return; }
-              window.location.href = step.payments;
-              return new Promise(function () {});          // the page is leaving: no reload underneath it
-            });
-        })
-        .then(function () { window.location.reload(); })
-        .catch(function (err) {
-          popoverButtons.forEach(function (b) { b.disabled = false; });
-          adminAlert({ title: 'Something went wrong', message: err.message, danger: true });
-        });
+    // After the server saved the check-in: what happened, and the next step with the money.
+    function afterReturned(data, condition) {
+      var said = condition === 'Needs Repair' ? 'Needs repair: off the website.' : 'Back on the website.';
+      if (data.charge) { said += ' Repair charge \u20b1' + data.charge + '.'; }
+      var money = data.money;
+      var step = afterReturnStep(money);
+      var message = step.text ? said + '\n\n' + step.text : said;
+      function leaveFor(url) { window.location.href = url; return new Promise(function () {}); }          // the page is leaving: no reload underneath it
+      var shown;
+      if (money && money.stillOwed) {
+        // Money still to collect: take it now, in cash or with the QR code (the Payments window opens with it chosen).
+        shown = adminConfirm({ title: 'Customer needs to pay \u20b1' + money.stillOwed, message: message, confirmText: 'Cash', extraText: money.qrUrl ? 'Show QR' : '', cancelText: 'Later' })
+          .then(function (choice) { if (choice) { return leaveFor(choice === 'extra' ? money.qrUrl : money.cashUrl); } });
+      } else if (money && money.statementUrl) {
+        // The fees and charges used the deposit exactly: no receipt is made, the deposit statement shows where it went.
+        shown = adminConfirm({ title: 'Marked as returned', message: message, confirmText: 'Deposit statement', cancelText: 'Done' })
+          .then(function (open) { if (open) { return leaveFor(money.statementUrl); } });
+      } else if (step.payments) {
+        shown = adminConfirm({ title: 'Marked as returned', message: message, confirmText: 'Open Payments', cancelText: 'Later' })
+          .then(function (open) { if (open) { return leaveFor(step.payments); } });
+      } else {
+        shown = adminAlert({ title: 'Marked as returned', message: message });
+      }
+      shown.then(function () { window.location.reload(); });
     }
   </script>
   <script defer src="{% static 'arabela_admin/smooth-motion.js' %}?v={{ admin_asset_version }}"></script>

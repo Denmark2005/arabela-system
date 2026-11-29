@@ -43,7 +43,7 @@
 <body>
   {% if not embed %}
   <div class="rp-bar">
-    <button type="button" class="rp-btn rp-btn--main" onclick="window.print()">Print receipt</button>
+    <button type="button" class="rp-btn rp-btn--main" onclick="window.print()">Print {% if r.statement %}statement{% else %}receipt{% endif %}</button>
     <a class="rp-btn" href="{{ back_url }}">Back to Payments</a>
     <label class="rp-paper">Paper
       <select id="rp-paper" aria-label="Paper to print on">

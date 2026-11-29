@@ -40,7 +40,7 @@ from accounts.roles import (
     parse_permissions, permission_message, staff_display_name,
 )
 from accounts.services import CANCELLATION_FLAG_THRESHOLD, clear_proof_block, record_rejected_proof
-from arabela_admin import active_booking_view, audit_describe, dashboard_money, gown_inventory, gown_photo, rental_history, rental_report
+from arabela_admin import active_booking_view, audit_describe, dashboard_money, gown_inventory, gown_photo, gown_return, rental_history, rental_report
 from arabela_admin.date_request_views import request_row as date_request_row
 from gowns import availability, deposit, design_details, gcash_numbers, view_fit
 from gowns import photos as gown_photos
@@ -515,12 +515,12 @@ def _item_remarks(item, today=None):
 
     moved = (scheduled_pickup - item.rental_date).days
     if moved > 0:
-        remarks.append({"text": f"Changed pick-up date by customer · {_plural_days(moved)} early", "tone": "warning"})
+        remarks.append({"text": f"Pick-up {_plural_days(moved)} early", "tone": "warning"})
     elif moved < 0:
         remarks.append({"text": f"Pick-up moved {_plural_days(-moved)} later", "tone": "muted"})
     extended = (item.return_date - scheduled_return).days
     if extended > 0:
-        remarks.append({"text": f"Changed return date by customer · {_plural_days(extended)} later", "tone": "primary"})
+        remarks.append({"text": f"Return {_plural_days(extended)} later", "tone": "primary"})
     elif extended < 0:
         remarks.append({"text": f"Return moved {_plural_days(-extended)} earlier", "tone": "muted"})
     return remarks
@@ -528,7 +528,7 @@ def _item_remarks(item, today=None):
 
 def _is_change_note(remark):
     """A remark about a date that was moved (not about where the gown stands): Active Reservations keeps these inside a gown's dots and puts the others on its line."""
-    return remark["text"].startswith(("Changed ", "Pick-up moved", "Return moved"))
+    return re.match(r"(Pick-up|Return) (moved |\d+ days? (early|later)$)", remark["text"]) is not None
 
 
 _OUT_STAGES = (ReservationItem.Stage.RESERVED, ReservationItem.Stage.RETURN, ReservationItem.Stage.OVERDUE)
@@ -1734,6 +1734,66 @@ def receipt_reservation_search_view(request):
     return JsonResponse({"results": results})
 
 
+def _all_back(live_items):
+    """Every gown still part of the booking is back: the booking is over, and Active Reservations no longer lists it."""
+    return bool(live_items) and all(i.stage == ReservationItem.Stage.RETURNED for i in live_items)
+
+
+def _why_not_listed(reservation):
+    """Why a booking is not on Active Reservations: "cancelled", "finished", or "" (it is listed there, or still waits for an answer)."""
+    if reservation.status in (Reservation.Status.CANCELLED, Reservation.Status.REJECTED):
+        return "cancelled"
+    if reservation.status == Reservation.Status.RETURNED:
+        return "finished"
+    if reservation.status in _SCHEDULED_STATUSES and _all_back([i for i in reservation.items.all() if i.stage != ReservationItem.Stage.CANCELLED]):
+        return "finished"
+    return ""
+
+
+def _elsewhere(bookings, link):
+    """How many of these bookings are finished or cancelled (so not on Active Reservations), and where to see them (`link` gets those bookings)."""
+    away = [(r, why) for r in bookings.prefetch_related("items") if (why := _why_not_listed(r))]
+    return {
+        "finished": sum(1 for _, why in away if why == "finished"),
+        "cancelled": sum(1 for _, why in away if why == "cancelled"),
+        "url": link([r for r, _ in away]),
+    }
+
+
+@require_http_methods(["GET"])
+def day_activity_view(request):
+    """For Active Reservations' "Booking" and "Paid" buttons: one day's money (every booking's, finished ones too) and how many bookings of that
+    day are not on the page because they are finished or cancelled. Everyone in the admin may see TODAY's money (the Dashboard already shows it to
+    them); the total of another day needs "See rental income", because those totals add up to what the shop earns."""
+    if not _is_admin_staff(request):
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+    today = timezone.localdate()
+    asked = (request.GET.get("date") or "").strip()
+    day = _parse_iso_date(asked) if asked else today
+    if day is None or day > today or day.year < 2000:
+        return JsonResponse({"error": "Choose a day up to today."}, status=400)
+    money = None
+    if day == today or _can(request, "see_income"):
+        totals = dashboard_money.day_transactions(day)
+        money = {key: totals[key] for key in ("count", "received", "returned")}
+    found = dashboard_money.day_bookings(day)
+
+    def in_records(away):
+        return reverse("arabela_admin:reservation_records") + ("?" + urlencode({"search": away[0].reference_code}) if len(away) == 1 else "")
+
+    def in_payments(away):
+        asked_for = {"open": away[0].pk} if len(away) == 1 else {"from": day.isoformat(), "to": day.isoformat(), "kind": "paid"}
+        return reverse("arabela_admin:payments") + "?" + urlencode(asked_for)
+
+    response = JsonResponse({
+        "date": day.isoformat(), "isToday": day == today,
+        "label": "Today" if day == today else ("Yesterday" if (today - day).days == 1 else date_format(day, "M j, Y")),
+        "money": money, "booked": _elsewhere(found["booked"], in_records), "paid": _elsewhere(found["paid"], in_payments),
+    })
+    response["Cache-Control"] = "no-store"
+    return response
+
+
 @_require_admin_staff
 def active_reservations_view(request):
     date_requests.expire_due()                  # a payment request whose time ran out closes (one paid in time is saved) before the list is read
@@ -1847,7 +1907,7 @@ def active_reservations_view(request):
         reservation.return_was = last_back.scheduled_return if last_back is not None and last_back.scheduled_return != last_back.return_date else None
         # Every gown still part of the booking is back: shown as Completed (a booking's own status stays "Confirmed"),
         # and not counted in the dashboard's Active Rentals tile.
-        reservation.is_completed = bool(live_items) and all(i.stage == ReservationItem.Stage.RETURNED for i in live_items)
+        reservation.is_completed = _all_back(live_items)
         # Where this booking stands, for the badge and the filter buttons: Overdue (a gown is late) beats Active (a gown has gone out and
         # the rental has started) beats Confirmed (waiting for the first pick-up). Completed bookings are left off the page below.
         reservation.overdue_days = max(
@@ -1893,6 +1953,11 @@ def active_reservations_view(request):
              reservation_ledger.CHANGE_FEE: reservation.change_fee_planned, reservation_ledger.OVERDUE_FEE: reservation.overdue_fee_planned},
             reservation.multi_gown)
         reservation.next_date = active_booking_view.next_date(live_items, reservation.state, today)
+        reservation.collect_when = active_booking_view.collect_when(money, live_items, today)
+        # When it was booked, on the shop's own clock (a walk-in: when staff saved it; online: when the customer paid), and the days it had money
+        # ("Booking" and "Paid" in the date bar).
+        reservation.booked_at = timezone.localtime(reservation.created_at)
+        reservation.money_days = dashboard_money.booking_money_days(reservation.payments.all())
         # The date columns: the column of the date it is waiting for shows THAT date (a booking with several gowns says its first / last one under it).
         waits_for = reservation.next_date or {}
         reservation.column_pickup = waits_for.get("day") if waits_for.get("kind") == "pickup" else reservation.span_start
@@ -1984,6 +2049,7 @@ def active_reservations_view(request):
             # The limits the date-change calendar greys out by (the server enforces the same ones).
             "cooldown_days": COOLDOWN_DAYS, "pickup_max_days": PICKUP_MAX_DAYS_AHEAD, "return_max_days": RETURN_MAX_DAYS_AHEAD,
             "online_pay": gateway.enabled(),
+            "repairs": gown_return.REPAIRS, "repair_note_max": gown_return.NOTE_MAX,          # the "Mark as returned" window
         },
     )
 
@@ -3849,28 +3915,48 @@ def reservation_item_mark_returned_view(request, item_id):
 
     # Claim the check-in only while the gown is not back yet: one conditional UPDATE, so a second click (another staff
     # member, an old page, a double tap) can never log it twice or move the real return date to a later day.
+    # The repair charge typed in the window (any staff member who may check a gown in checks its damage). It is saved WITH the check-in: if one of
+    # them can't be saved, neither is.
+    live_gowns = item.reservation.items.exclude(stage=ReservationItem.Stage.CANCELLED).count()
+    try:
+        charge, reason, words = gown_return.repair_details(data, gown_name=item.gown_name, several_gowns=live_gowns > 1, needs_repair=needs_repair)
+    except gown_return.ReturnError as exc:
+        return JsonResponse({"error": exc.message}, status=400)
+    if charge > 0 and item.stage == ReservationItem.Stage.PICKUP:
+        return JsonResponse({"error": "This gown was never picked up, so there is no repair to charge."}, status=400)
+
     today, now = timezone.localdate(), timezone.now()
-    claimed = ReservationItem.objects.filter(id=item.id).exclude(stage__in=ReservationItem.FINISHED_STAGES).update(
-        stage=ReservationItem.Stage.RETURNED, returned_on=today, return_condition=condition, updated_at=now,
-    )
-    if not claimed:
-        return JsonResponse({"error": "This gown is already checked in. Please refresh the page."}, status=409)
-    item.stage = ReservationItem.Stage.RETURNED
-    item.returned_on = today
-    item.return_condition = condition
-    item.updated_at = now
-    ReservationStatusEvent.record(
-        item.reservation, f"{item.gown_name} returned", item=item,
-        detail="Checked in by staff.",
-        actor=ReservationStatusEvent.Actor.STAFF,
-    )
-    if needs_repair:
-        ReservationStatusEvent.record(
-            item.reservation, f"{item.gown_name} needs repair", item=item,
-            detail="Checked in needing repair — kept off the website until it's set back to Available in Gown Catalog.",
-            actor=ReservationStatusEvent.Actor.STAFF,
-            staff_only=True,
-        )
+    try:
+        with transaction.atomic():
+            # The booking's row first (the order payments and pick-ups lock in), so two staff actions can never wait on each other.
+            list(Reservation.objects.select_for_update(of=("self",)).filter(pk=item.reservation_id))
+            claimed = ReservationItem.objects.filter(id=item.id).exclude(stage__in=ReservationItem.FINISHED_STAGES).update(
+                stage=ReservationItem.Stage.RETURNED, returned_on=today, return_condition=condition, updated_at=now,
+            )
+            if not claimed:
+                return JsonResponse({"error": "This gown is already checked in. Please refresh the page."}, status=409)
+            item.stage = ReservationItem.Stage.RETURNED
+            item.returned_on = today
+            item.return_condition = condition
+            item.updated_at = now
+            ReservationStatusEvent.record(
+                item.reservation, f"{item.gown_name} returned", item=item,
+                detail="Checked in by staff.",
+                actor=ReservationStatusEvent.Actor.STAFF,
+            )
+            if needs_repair:
+                ReservationStatusEvent.record(
+                    item.reservation, f"{item.gown_name} needs repair", item=item,
+                    detail=(f"Repair: {words}. " if words else "") + "Checked in needing repair — kept off the website until it's set back to Available in Gown Catalog.",
+                    actor=ReservationStatusEvent.Actor.STAFF,
+                    staff_only=True,
+                )
+            if charge > 0:
+                # Taken from the security deposit like any other charge: Payments, the receipts and the customer's page all read this one record.
+                reservation_payments.add_deduction(reservation_id=item.reservation_id, amount=charge, reason=reason, user=request.user,
+                                                   request_id=f"return-{item.id}-{int(now.timestamp())}")
+    except reservation_payments.PaymentError as exc:
+        return JsonResponse({"error": exc.message}, status=exc.status)
 
     date_requests.close(item.reservation_id, note="The gown is back.", item_ids=[item.id])      # new dates asked for it are no longer needed
 
@@ -3901,8 +3987,26 @@ def reservation_item_mark_returned_view(request, item_id):
         "success": True, "stage": item.stage,
         "returned_on": item.returned_on.isoformat(),
         "return_condition": item.return_condition,
+        "charge": f"{charge:,.2f}" if charge > 0 else "", "reason": reason if charge > 0 else "",
         "money": _after_return_money(item.reservation_id),
     })
+
+
+@require_http_methods(["GET"])
+def reservation_item_return_preview_view(request, item_id):
+    """The totals of the "Mark as returned" window: the booking's money as if this gown came back today with the charge typed so far."""
+    item, error = _load_open_item(request, item_id)
+    if error:
+        return error
+    needs_repair = request.GET.get("repair") == "1"
+    try:
+        charge = gown_return.parse_charge(request.GET.get("charge") if needs_repair else "")
+    except gown_return.ReturnError as exc:
+        return JsonResponse({"error": exc.message}, status=400)
+    data = gown_return.preview(item.id, item.reservation_id, charge=charge, needs_repair=needs_repair, listed_statuses=_SCHEDULED_STATUSES)
+    response = JsonResponse({**data, "gown": item.gown_name, "customer": item.reservation.display_customer_name, "ref": item.reservation.reference_code})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 def _after_return_money(reservation_id):
@@ -3921,6 +4025,9 @@ def _after_return_money(reservation_id):
         "toHandBack": f"{statement.refund_available:,.2f}" if statement.refund_available > 0 else "",
         "stillOwed": f"{statement.balance_due:,.2f}" if statement.balance_due > 0 else "",
         "depositPaid": statement.deposit_paid > 0,
+        # the fees and charges used the deposit exactly: no money moves, so no receipt -- the deposit statement shows where it went
+        "statementUrl": (reverse("arabela_admin:payment_statement", args=[reservation_id])
+                         if reservation_payments.statement_ready(booking, statement) else ""),
         "paymentsUrl": reverse("arabela_admin:payments") + "?" + urlencode({"open": reservation_id}),
         # "Customer needs to pay": straight to the Record payment window, with cash or the QR code chosen.
         "cashUrl": reverse("arabela_admin:payments") + "?" + urlencode({"open": reservation_id, "pay": "cash"}),
@@ -4019,7 +4126,8 @@ def reservation_item_mark_picked_up_view(request, item_id):
     """The gown leaves the shop. Only on or after the booking's CURRENT pick-up date (the
     one the customer moved it to, if they did) -- before that the booking isn't due yet.
     The recorded pick-up is always today. Late is allowed: a customer who turns up after
-    their day must still be recordable."""
+    their day must still be recordable. Never while the booking has money unpaid (the
+    rental, the deposit, or fees over it): the payment is recorded in Payments first."""
     item, error = _load_open_item(request, item_id)
     if error:
         return error
@@ -4036,6 +4144,15 @@ def reservation_item_mark_picked_up_view(request, item_id):
 
     # The booking's row first (the order a date change payment locks things in), so the two can never wait on each other.
     list(Reservation.objects.select_for_update(of=("self",)).filter(pk=item.reservation_id))
+    # No payment, no gown: what the booking still owes, worked out the same way as Payments, with its row locked.
+    booking = Reservation.objects.prefetch_related("items", "payments", "deductions", "receipt_records").get(pk=item.reservation_id)
+    owed = reservation_ledger.statement(booking, today).balance_due
+    if owed > 0:
+        return JsonResponse({
+            "error": f"\u20b1{owed:,.2f} is still unpaid. The gown can be released after it is paid.",
+            "balance": f"{owed:,.2f}",
+            "payUrl": reverse("arabela_admin:payments") + "?" + urlencode({"open": item.reservation_id, "pay": "cash"}),
+        }, status=409)
     # Claim the pick-up only while the gown is still waiting for it: one conditional UPDATE, so a pick-up marked at the
     # same moment another staff member cancels this gown (or marks it too) can never overwrite what they did.
     claimed = ReservationItem.objects.filter(id=item.id, stage=ReservationItem.Stage.PICKUP).update(

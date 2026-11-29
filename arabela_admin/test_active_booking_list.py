@@ -92,7 +92,7 @@ class MoneyAddsUpTests(ListBase):
         _, html = self.page()
         self.assertIn("Collect &#8369;3,200</a>", html)
         self.assertNotIn("6,400", html)
-        self.assertIn('The fees are <span class="ar-feeover">&#8369;3,200 over the deposit</span>. Collect &#8369;3,200 from the customer.', html)
+        self.assertIn('<span class="ar-feeover">Collect &#8369;3,200 over the deposit</span>', html)
 
     def test_money_paid_over_the_deposit_comes_off(self):
         reservation, _ = self.booking(items=[(-30, -26, R, {"picked_up_on": self.today - timedelta(days=30)})],
@@ -216,7 +216,7 @@ class GownDatesTests(ListBase):
     def test_an_older_booking_says_how_its_fee_is_counted(self):
         _, [item] = self.booking()
         self.assertIsNone(active_booking_view.day_strip(item))
-        self.assertIn("No free days on this older booking", self.page()[1])
+        self.assertNotIn("No free days on this older booking", self.page()[1])
 
     def test_the_last_reminder_of_the_gown_is_shown(self):
         reservation, [first, second] = self.booking(items=[(3, 7, P, {}), (3, 7, P, {})])
@@ -250,7 +250,7 @@ class GownDatesTests(ListBase):
         self.assertEqual(listed[-1], "No Gowns")                              # nothing to wait for: at the end
         self.assertIn('data-booking-id="%d"' % empty.id, html)
         line = html[html.index('data-booking-id="%d"' % empty.id):html.index('id="ar-panel-%d"' % empty.id)]
-        self.assertNotIn('<span class="ar-d" x-text="arCell(\'pickup\', dateFocus, dateKind, \', \')">', line)
+        self.assertNotIn('<span class="ar-d" x-text="arCell(\'pickup\', cellDate, dateKind, \', \')">', line)
         self.assertNotRegex(line, r'<span class="ar-d"[^>]*>,')
 
     def test_the_window_and_the_fee_popup_are_on_the_page_once(self):

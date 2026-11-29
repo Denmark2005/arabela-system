@@ -45,7 +45,7 @@
   {% if payment.is_void %}<div class="rc-tag">*** VOIDED ***</div>{% endif %}
   {% if reprint %}<div class="rc-tag">*** REPRINT {{ reprint }} ***</div>{% endif %}
   {% if copy_label %}<div class="rc-tag">{{ copy_label }}</div>{% endif %}
-  <div class="rc-kv"><span>Receipt no.</span><span class="rc-bold">{{ r.number }}</span></div>
+  {% if r.number %}<div class="rc-kv"><span>Receipt no.</span><span class="rc-bold">{{ r.number }}</span></div>{% endif %}
   <div class="rc-kv"><span>Date</span><span>{{ r.when }}</span></div>
   <div class="rc-kv"><span>Booking</span><span>{{ r.booking }}</span></div>
   <div class="rc-kv"><span>Customer</span><span>{{ r.customer }}</span></div>
@@ -162,8 +162,8 @@
       <div class="rc-sub">{{ r.return.gowns_cancelled }}</div>
     {% endif %}
     <hr class="rc-rule">
-    <div class="rc-row rc-bold rc-big"><span>{% if r.return.rental_part %}RETURNED NOW{% else %}DEPOSIT RETURNED{% endif %}</span><span>&#8369;{{ r.return.returned_now|floatformat:"2g" }}</span></div>
-    <div class="rc-kv"><span>Returned by</span><span>{{ r.method }}</span></div>
+    <div class="rc-row rc-bold rc-big"><span>{% if r.statement %}NOTHING TO RETURN{% elif r.return.rental_part %}RETURNED NOW{% else %}DEPOSIT RETURNED{% endif %}</span><span>&#8369;{{ r.return.returned_now|floatformat:"2g" }}</span></div>
+    {% if r.method %}<div class="rc-kv"><span>Returned by</span><span>{{ r.method }}</span></div>{% endif %}
     {% if payment.provider and r.return.why and not payment.is_void %}<div class="rc-sub">Sent back to the account the customer paid with. It can take up to a day to show.</div>{% endif %}
     {% if r.reference %}<div class="rc-kv"><span>GCash ref no.</span><span>{{ r.reference }}</span></div>{% endif %}
     {% if r.return.returned_before and r.return.returned_before != "0.00" %}

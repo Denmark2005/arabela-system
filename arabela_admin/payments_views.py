@@ -26,6 +26,7 @@ Kept out of views.py on purpose: it is a self-contained feature, and views.py is
 import json
 import logging
 from datetime import datetime, time, timedelta
+from types import SimpleNamespace
 
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
@@ -252,6 +253,7 @@ def _detail(reservation, request):
                        for d in reservation.deductions.all()],
         "canReturn": bool(s.refund_available > 0),
         "canDeduct": bool(s.tracked and not s.cancelled),
+        "statementUrl": reverse("arabela_admin:payment_statement", args=[reservation.pk]) if payments.statement_ready(reservation, s) else "",
     }
 
 
@@ -534,6 +536,24 @@ def payment_receipt_print_view(request, payment_id):
         # `embed` = inside the Receipt preview window: just the paper, no toolbar.
         "payment": payment, "r": payment.snapshot, "reprint": reprint, "copy_label": "", "embed": bool(request.GET.get("embed")),
         "back_url": reverse("arabela_admin:payments") + "?open=" + str(payment.reservation_id),
+    })
+
+
+# The deposit statement: the fees and charges used the deposit exactly, so no money moved and no receipt was made.
+@xframe_options_sameorigin
+@_require_admin_staff
+def payment_statement_view(request, pk):
+    booking = (Reservation.objects.select_related("customer__profile").prefetch_related("items", "payments", "deductions", "receipt_records")
+               .filter(pk=pk).first())
+    if booking is None:
+        raise Http404("No such booking")
+    money = ledger.statement(booking)
+    if not payments.statement_ready(booking, money):
+        raise Http404("This booking has no deposit statement: its money has receipts, or is still to move.")
+    return render(request, "arabela_admin/receipt_print.html", {
+        "payment": SimpleNamespace(is_void=False, provider="", voided_at=None, voided_by_name="", void_reason=""),
+        "r": payments.deposit_statement(booking, money), "reprint": 0, "copy_label": "", "embed": False,
+        "back_url": reverse("arabela_admin:payments") + "?open=" + str(booking.pk),
     })
 
 
