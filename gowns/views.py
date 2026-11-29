@@ -16,7 +16,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_http_methods
@@ -50,7 +50,7 @@ from gowns import availability, deposit, design_details, late_fee, proof_image, 
 from gowns.photos import GRID_WIDTH, PAGE_WIDTH, THUMB_WIDTH, sized
 from gowns.size_guides import size_guide_for
 from reservations import date_changes, date_requests, gateway, identity, ledger, reminders, timeline
-from reservations import cancellation
+from reservations import cancellation, receipt_pdf
 from reservations.models import Payment, ProofRejection, Reservation, ReservationItem, ReservationStatusEvent
 
 
@@ -1845,18 +1845,35 @@ def _customer_receipts(reservation):
     return rows
 
 
-@login_required(login_url='accounts:login')
-@never_cache
-def receipt_view(request, payment_id):
-    """One Payment Receipt, in the same paper look the shop prints. Only the customer the booking belongs to can open it (anyone else gets
-    a plain 404, whatever number they type); it is drawn from the snapshot saved when the receipt was issued."""
-    payment = get_object_or_404(
+def _own_receipt(request, payment_id):
+    """The receipt of the signed-in customer's own booking; anyone else gets a plain 404, whatever number they type."""
+    return get_object_or_404(
         Payment.objects.select_related("reservation"),
         pk=payment_id, reservation__customer=request.user, is_legacy=False, receipt_number__isnull=False,
     )
+
+
+@login_required(login_url='accounts:login')
+@never_cache
+def receipt_view(request, payment_id):
+    """One Payment Receipt, in the same paper look the shop prints. Only the customer the booking belongs to can open it; it is drawn
+    from the snapshot saved when the receipt was issued."""
+    payment = _own_receipt(request, payment_id)
     first_item = payment.reservation.items.order_by("id").first()
     back = reverse("gowns:reservation_item_detail", args=[first_item.pk]) + "#payments" if first_item else reverse("gowns:orders")
     return render(request, "receipt_view.html", {"payment": payment, "r": payment.snapshot, "reprint": 0, "copy_label": "CUSTOMER COPY", "back_url": back})
+
+
+@login_required(login_url='accounts:login')
+@never_cache
+@require_http_methods(["GET"])
+def receipt_download(request, payment_id):
+    """The same receipt as a PDF file saved straight to the customer's phone or computer (reservations/receipt_pdf.py)."""
+    payment = _own_receipt(request, payment_id)
+    response = HttpResponse(receipt_pdf.build(payment), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{receipt_pdf.file_name(payment)}"'
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @login_required(login_url='accounts:login')

@@ -1,64 +1,71 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-paper="normal">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>{{ r.title }} {{ r.number }} | Arabela</title>
-  <script>
-    // The paper this device prints on: a normal page unless the customer chose a receipt roll before.
-    (function () {
-      var v = 'normal';
-      try { v = localStorage.getItem('arabela_receipt_paper_customer') || 'normal'; } catch (e) { v = 'normal'; }
-      document.documentElement.setAttribute('data-paper', ['58', '80', 'normal'].indexOf(v) === -1 ? 'normal' : v);
-    })();
-  </script>
   <style>
     html, body { margin: 0; padding: 0; }
     body { min-height: 100vh; background: #efeeeb; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    .rv-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; padding: .8rem 1rem; background: #1b1c1c; }
-    .rv-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0 1.2rem; border: 0; border-radius: 6px; background: #fff;
-      color: #1b1c1c; font: 600 .875rem system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+    .rv-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; padding: .8rem 1rem; background: #1b1c1c; }
+    .rv-btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.9rem; padding: 0 1.3rem; border: 0; border-radius: 6px; background: #fff;
+      color: #1b1c1c; font: 600 .9375rem system-ui, sans-serif; text-decoration: none; cursor: pointer; transition: transform .15s ease, background-color .2s ease; }
+    .rv-btn:hover { background: #f1efec; }
+    .rv-btn:active { transform: scale(.97); }
+    .rv-btn svg { width: 1.15rem; height: 1.15rem; flex: none; }
     .rv-btn--main { background: #dc2626; color: #fff; }
+    .rv-btn--main:hover { background: #c01f1f; }
+    .rv-btn--main.is-busy { background: #9f1c1c; cursor: default; }
+    .rv-btn--main.is-busy svg { animation: rv-drop .7s ease-in-out infinite alternate; }
     .rv-btn:focus-visible { outline: 3px solid #f2a1a1; outline-offset: 2px; }
-    .rv-hint { color: #d6d3cd; font-size: .8rem; }
-    .rv-paper { display: inline-flex; align-items: center; gap: .4rem; color: #d6d3cd; font-size: .85rem; }
-    .rv-paper select { height: 2.75rem; padding: 0 .6rem; border: 0; border-radius: 6px; background: #fff; color: #1b1c1c; font: 600 .875rem system-ui, sans-serif; }
     .rv-wrap { padding: 1.25rem .75rem 2rem; }
-    .rv-wrap .rc-paper { box-shadow: 0 2px 14px rgba(27, 28, 28, .2); }
+    .rv-wrap .rc-paper { box-shadow: 0 2px 14px rgba(27, 28, 28, .2); animation: rv-in .45s cubic-bezier(.16, 1, .3, 1) both; }
+    @keyframes rv-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    @keyframes rv-drop { from { transform: translateY(-2px); } to { transform: translateY(3px); } }
+    @media (max-width: 520px) {
+      .rv-bar { flex-direction: column-reverse; align-items: stretch; }
+      html[data-paper="normal"] .rv-wrap .rc-paper { --rc-s: 1.1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .rv-wrap .rc-paper, .rv-btn--main.is-busy svg { animation: none; }
+      .rv-btn { transition: none; }
+    }
     @page { margin: 4mm; }
     @media print {
       body { background: #fff; min-height: 0; }
       .rv-bar { display: none; }
       .rv-wrap { padding: 0; }
-      .rv-wrap .rc-paper { box-shadow: none; margin: 0 auto; }
+      .rv-wrap .rc-paper { box-shadow: none; margin: 0 auto; animation: none; }
     }
   </style>
 </head>
 <body>
   <div class="rv-bar">
-    <button type="button" class="rv-btn rv-btn--main" onclick="window.print()">Print or save as PDF</button>
-    <a class="rv-btn" href="{{ back_url }}">Back to my reservation</a>
-    <label class="rv-paper">Paper
-      <select id="rv-paper" aria-label="Paper to print on">
-        <option value="normal">Normal page</option>
-        <option value="80">80 mm roll</option>
-        <option value="58">58 mm roll</option>
-      </select>
-    </label>
-    <span class="rv-hint">On a phone, choose "Save as PDF" in the print window to keep a copy.</span>
+    <a class="rv-btn" href="{{ back_url }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      Back to my reservation
+    </a>
+    <a class="rv-btn rv-btn--main" id="rv-download" href="{% url 'gowns:receipt_download' payment.pk %}" download>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg>
+      <span aria-live="polite">Download receipt (PDF)</span>
+    </a>
   </div>
   <div class="rv-wrap">
     {% include "partials/receipt_paper.html" %}
   </div>
   <script>
     (function () {
-      var select = document.getElementById('rv-paper');
-      if (!select) { return; }
-      select.value = document.documentElement.getAttribute('data-paper') || 'normal';
-      select.addEventListener('change', function () {
-        try { localStorage.setItem('arabela_receipt_paper_customer', select.value); } catch (e) { /* not remembered; it still applies now */ }
-        document.documentElement.setAttribute('data-paper', select.value);
+      // The download itself is the browser's own: this only shows that the tap was taken and ignores a second tap for a moment.
+      var button = document.getElementById('rv-download');
+      if (!button) { return; }
+      var label = button.querySelector('span');
+      var words = label.textContent;
+      button.addEventListener('click', function (event) {
+        if (button.classList.contains('is-busy')) { event.preventDefault(); return; }
+        button.classList.add('is-busy');
+        label.textContent = 'Downloading your receipt...';
+        window.setTimeout(function () { button.classList.remove('is-busy'); label.textContent = words; }, 2500);
       });
     })();
   </script>

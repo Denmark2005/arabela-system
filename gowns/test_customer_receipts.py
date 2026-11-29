@@ -44,7 +44,7 @@ class ReceiptPageTests(Base):
         response = self.client.get(reverse("gowns:receipt_view", args=[payment.pk]))
         html = response.content.decode()
         self.assertEqual(response.status_code, 200)
-        for piece in ("PAYMENT RECEIPT", payment.receipt_number, booking.reference_code, "CUSTOMER COPY", "BALANCE TO PAY AT SHOP", "3,500.00", "Print or save as PDF",
+        for piece in ("PAYMENT RECEIPT", payment.receipt_number, booking.reference_code, "CUSTOMER COPY", "BALANCE TO PAY AT SHOP", "3,500.00", "Download receipt (PDF)",
                       "Back to my reservation", "Arabela Gown Rental"):
             with self.subTest(piece=piece):
                 self.assertIn(piece, html)
@@ -103,7 +103,7 @@ class BookingPageTests(Base):
         section = html[html.index('id="payments"'):]
         section = section[:section.index("</section>")]
         for piece in ("Payments &amp; Receipts", "Total to pay", "PHP 5,500.00", "Paid so far", "PHP 2,000.00", "Balance to pay at the shop", "PHP 3,500.00",
-                      payment.receipt_number, "Deposit", "Cash", "View &amp; print", reverse("gowns:receipt_view", args=[payment.pk])):
+                      payment.receipt_number, "Deposit", "Cash", ">View</a>", ">Download</a>", reverse("gowns:receipt_view", args=[payment.pk])):
             with self.subTest(piece=piece):
                 self.assertIn(piece, section)
         self.assertNotIn("Overdue fee", section)

@@ -167,12 +167,12 @@ class PrintedPaperTests(Base):
         self.assertIn('html[data-paper="normal"] .rc-paper { --rc-w: 132mm;', css)
         self.assertIn("width: var(--rc-w)", css)
 
-    def test_the_customers_own_receipt_page_has_its_choice_too_and_starts_on_a_normal_page(self):
+    def test_the_customers_own_receipt_page_downloads_a_file_and_asks_nothing_about_paper(self):
         text = (ROOT / "templates" / "receipt_view.html").read_text(encoding="utf8")
-        self.assertIn("arabela_receipt_paper_customer", text)
-        self.assertIn("'normal'", text)
-        for option in ('value="80"', 'value="58"', 'value="normal"'):
-            self.assertIn(option, text)
+        self.assertIn('data-paper="normal"', text)
+        self.assertIn("gowns:receipt_download", text)
+        for gone in ("arabela_receipt_paper_customer", "window.print()", 'value="58"', "<select"):
+            self.assertNotIn(gone, text)
 
 
 class ReceiptWindowTests(Base):

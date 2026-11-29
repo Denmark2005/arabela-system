@@ -477,7 +477,7 @@
         {% if money.tracked %}
         {% comment %}
           Payments & Receipts: what the booking owes and has paid, its date change and overdue fees so far, and the Payment Receipts the shop issued (opened in the same
-          paper look and printed or saved as a PDF from there). Everything shown is worked out by the system (reservations/ledger.py).
+          paper look and downloaded as a PDF). Everything shown is worked out by the system (reservations/ledger.py).
         {% endcomment %}
         <section class="mt-20 border-t border-black/5 pt-16" id="payments" data-live-region="item-payments">
           <h2 class="mb-3 font-headline text-2xl font-extrabold tracking-tight text-[#1b1c1c] md:text-3xl">Payments &amp; Receipts</h2>
@@ -583,7 +583,8 @@
                 </div>
                 <div class="flex items-center gap-4">
                   <span class="font-semibold {% if p.is_void %}line-through{% endif %}">{% if p.direction == "Out" %}- {% endif %}PHP {{ p.amount|floatformat:"2g" }}</span>
-                  <a href="{% url 'gowns:receipt_view' p.id %}" target="_blank" rel="noopener" class="text-xs font-semibold uppercase tracking-[0.1rem] text-[#dc2626] underline underline-offset-4">View &amp; print</a>
+                  <a href="{% url 'gowns:receipt_view' p.id %}" target="_blank" rel="noopener" class="text-xs font-semibold uppercase tracking-[0.1rem] text-secondary/70 underline underline-offset-4 hover:text-secondary">View</a>
+                  <a href="{% url 'gowns:receipt_download' p.id %}" download aria-label="Download receipt {{ p.receipt_number }} as a PDF" class="text-xs font-semibold uppercase tracking-[0.1rem] text-[#dc2626] underline underline-offset-4">Download</a>
                 </div>
               </li>
             {% endfor %}
