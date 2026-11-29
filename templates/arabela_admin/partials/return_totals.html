@@ -1,0 +1,52 @@
+{% comment %}
+  The totals of the "Mark as returned" window, worked out in the browser so they change the moment staff tap. It is the SAME small sum
+  reservations/ledger.statement does for a running booking, in whole centavos (arabela_admin/gown_return.figures gives the numbers).
+  arabela_admin/test_return_totals runs this script and ledger.statement over many bookings and fails if they ever differ: change them together.
+  Display only -- the check-in view works the money out again and saves it.
+{% endcomment %}
+<script>
+  (function () {
+    // 150000 -> "1,500", 150050 -> "1,500.50"
+    function text(centavos) {
+      var rest = centavos % 100, whole = String((centavos - rest) / 100).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      return rest ? whole + '.' + (rest < 10 ? '0' : '') + rest : whole;
+    }
+    // The typed repair charge in whole centavos: nothing typed is 0; null when it is not an amount.
+    function charge(typed) {
+      var value = String(typed || '').trim(), parts = /^(\d*)(?:\.(\d{0,2}))?$/.exec(value);
+      if (!parts || (value && !parts[1] && !parts[2])) { return null; }
+      return Number(parts[1] || 0) * 100 + Number(((parts[2] || '') + '00').slice(0, 2));
+    }
+    // f: the figures; repair: the charge in centavos (0 for a gown in good condition).
+    function work(f, repair, needsRepair) {
+      var against = f.late + f.earlier + repair;                                    // everything that comes out of the deposit
+      var over = Math.max(against - f.deposit - f.covered, 0);                       // what the deposit does not cover
+      var due = f.tracked ? f.unpaid + Math.max(over - f.extra, 0) : 0;             // still to pay, after any extra already paid
+      var left = Math.max(f.deposit - against, 0) + Math.max(f.extra - over, 0);    // the deposit left, with extra paid that is no longer needed
+      var refund = (f.tracked && f.allBack ? Math.max(left - f.given, 0) : 0) + f.rentalBack;
+
+      var rows = [{ label: 'Security deposit', amount: text(f.deposit), sign: '' }];
+      function row(label, amount, sign) { rows.push({ label: label, amount: text(amount), sign: sign }); }
+      if (f.extra > 0) { row('Paid over the deposit', f.extra, 'plus'); }
+      row('Early pick-up and late return fees', f.late, 'minus');
+      if (f.earlier > 0) { row('Earlier charges', f.earlier, 'minus'); }
+      if (needsRepair) { row('Repair charge', repair, 'minus'); }
+      if (f.given > 0) { row('Handed back before', f.given, 'minus'); }
+      if (f.unpaid > 0) { row('Rental and deposit not yet paid', f.unpaid, ''); }
+
+      var total, more = [], note = '';
+      if (due > 0) {
+        total = { label: 'Customer pays', amount: text(due), tone: 'pay' };
+        if (refund > 0) { more.push({ label: 'Also give back', amount: text(refund) }); }
+      } else if (f.allBack) {
+        total = { label: 'Refund to customer', amount: text(refund), tone: 'back' };
+      } else {
+        total = { label: 'Deposit left', amount: text(left), tone: 'hold' };
+        note = 'Held until all gowns are back';
+        if (f.rentalBack > 0) { more.push({ label: 'Give back now', amount: text(f.rentalBack) }); }
+      }
+      return { rows: rows, total: total, more: more, note: note };
+    }
+    window.arabelaReturnTotals = { text: text, charge: charge, work: work };
+  })();
+</script>

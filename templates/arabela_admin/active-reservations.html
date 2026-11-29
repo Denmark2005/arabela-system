@@ -1803,7 +1803,7 @@
                             {% elif item.stage == "Reserved" or item.stage == "Return" or item.stage == "Overdue" %}
                             <!-- Opens the "Mark as returned" window (partials/return_window.html): condition, repair and totals. -->
                             <button type="button" class="resv-mark-returned-btn ar-ib ar-lb ar-go" title="Mark as returned" aria-label="Mark {{ item.gown_name }} as returned"
-                              data-item-id="{{ item.id }}" data-gown="{{ item.gown_name }}" data-customer="{{ r.display_customer_name }}" data-ref="{{ r.reference_code }}"
+                              data-item-id="{{ item.id }}" data-gown="{{ item.gown_name }}" data-customer="{{ r.display_customer_name }}" data-ref="{{ r.reference_code }}" data-totals="{{ item.return_totals }}"
                               data-preview-url="{% url 'arabela_admin:reservation_item_return_preview' item.id %}" data-save-url="{% url 'arabela_admin:reservation_item_mark_returned' item.id %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Mark as returned</button>
                             {% endif %}
                             {% if item.may_change_pickup or item.may_change_return %}

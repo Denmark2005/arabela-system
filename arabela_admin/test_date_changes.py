@@ -458,7 +458,7 @@ class ActivePageTests(DateBase):
         self.assertIn('<div class="ar-bd-l is-planned"><span>Date change fee<small>planned, not charged yet</small></span><b>&#8369;800</b></div>', html)
         self.assertNotIn("Overdue fee", html.split('<main>')[1].split('id="ar-more-')[0])
         self.assertIn("Date change fee &#8369;800 &middot; 4 &times; &#8369;200 &rsaquo;", html)             # inside the gown: amount, days, rate, and what it is
-        self.assertNotIn("over the deposit", html)
+        self.assertNotIn("over the deposit", re.sub(r"<script\b.*?</script>", "", html, flags=re.S))      # nowhere on the page (scripts only hold labels)
 
     def test_a_fee_bigger_than_the_deposit_says_how_much_is_over(self):
         it = self.item(-14, 2, stage=STAGE.RESERVED, picked_up_on=self.day(-14), original_return_date=self.day(-10))   # 12 days x 200 = 2,400

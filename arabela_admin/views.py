@@ -2031,6 +2031,12 @@ def active_reservations_view(request):
     # missed days (the oldest first: the most days overdue on top) come before today and the days to come. A tie keeps overdue ones first.
     running = [r for r in reservations if not r.is_completed]
     running.sort(key=lambda r: (r.next_date["day"] if r.next_date else date.max, 0 if r.state == "overdue" else 1, -r.overdue_days))
+    # Every gown that is out carries the numbers its "Mark as returned" window works from, so the totals show the moment it opens. No query is added.
+    next_pickups = gown_return.waiting_pickups(reservations, today)
+    for reservation in running:
+        for item in reservation.items.all():
+            if item.stage in reservation_ledger.OUT_STAGES:
+                item.return_totals = json.dumps(gown_return.figures(reservation, item, today, gown_return.next_pickup(next_pickups, item)))
     state_counts = {"all": len(running)}
     for key in ("confirmed", "active", "overdue"):
         state_counts[key] = sum(1 for r in running if r.state == key)

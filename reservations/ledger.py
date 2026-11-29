@@ -478,6 +478,7 @@ def statement(reservation, today=None, pending_charge=ZERO):
         overdue_days_total=sum(line["days"] for line in fee_lines if line["kind"] == OVERDUE_FEE),
         total_deduction=late_fee + deductions_total,                 # everything that comes out of the deposit: the date fees and the deductions
         deductions_total=deductions_total, deposit_used=min(deposit_paid, against), overflow=overflow, extra_received=extra_in, extra_credit=extra_credit,
+        covered_when_paid=covered_when_paid,          # booked days that come out of a deposit not paid yet, so they are not "extra"
         extra_owed=extra_owed, over_with_deposit=over_with_deposit, refundable_total=refundable_total, refund_available=refund_available,
         pays_over_deposit=reservation.pays_over_deposit,
         all_returned=all_returned, balance_core=balance_core, balance_due=balance_due,

@@ -1,13 +1,15 @@
 {% comment %}
   "Mark as returned" on Active Reservations: the gown's condition, the repair (common repairs, a description, the charge) and the totals, in one window.
-  Opened by arabelaReturn.open(button, saved); the button carries data-customer, data-ref, data-gown, data-preview-url (the totals) and
-  data-save-url (the check-in). `saved(data, condition)` runs after the server saved it. The totals are ALWAYS the server's (arabela_admin/gown_return),
-  never worked out here. Needs `repairs` and `repair_note_max`. Self-contained: its own CSS (class prefix rt-), light and dark; text is written as text.
+  Opened by arabelaReturn.open(button, saved); the button carries data-customer, data-ref, data-gown, data-totals (the booking's numbers,
+  arabela_admin/gown_return.figures), data-preview-url (the same numbers, fresh) and data-save-url (the check-in). `saved(data, condition)` runs
+  after the server saved it. The totals show at once (partials/return_totals.html) while a quiet check asks the server whether the money changed;
+  the server works it out again and saves it on Confirm. Needs `repairs` and `repair_note_max`. Self-contained: its own CSS (class prefix rt-),
+  light and dark; text is written as text.
 {% endcomment %}
 <style>
-  .rt { position: fixed; inset: 0; z-index: 100000; display: none; align-items: center; justify-content: center; padding: .625rem; background: rgba(15,20,30,.58); }
+  .rt { --rt-top: max(.625rem, calc((100vh - 44rem) / 2)); position: fixed; inset: 0; z-index: 100000; display: none; align-items: flex-start; justify-content: center; padding: var(--rt-top) .625rem .625rem; background: rgba(15,20,30,.58); }
   .rt.is-open { display: flex; animation: rt-fade .18s ease; }
-  .rt-card { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: 36rem; max-height: calc(100vh - 1.25rem); overflow: hidden; border-radius: 1.1rem; background: #fff; color: #1d2939;
+  .rt-card { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: 36rem; max-height: calc(100vh - var(--rt-top) - .625rem); overflow: hidden; border-radius: 1.1rem; background: #fff; color: #1d2939;
     box-shadow: 0 24px 60px -12px rgba(16,24,40,.4); font-family: 'Outfit', ui-sans-serif, system-ui, sans-serif; }
   .rt.is-open .rt-card { animation: rt-rise .3s cubic-bezier(.16,1,.3,1); }
   .dark .rt-card { background: #101828; color: #f2f4f7; border: 1px solid #1d2939; }
@@ -48,8 +50,7 @@
   .rt-in input { width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; font-size: 1rem; font-variant-numeric: tabular-nums; }
   .rt-card .rt-in input:focus-visible { outline: 0; }
   .dark .rt-text, .dark .rt-in { border-color: #344054; background: #0c111d; } .dark .rt-in i { color: #98a2b3; }
-  .rt-sum { margin: .5rem 0 .15rem; padding: .35rem .9rem; border: 1px solid #e4e7ec; border-radius: .75rem; transition: opacity .15s ease; } .dark .rt-sum { border-color: #344054; }
-  .rt-sum.is-loading { opacity: .5; }
+  .rt-sum { margin: .5rem 0 .15rem; padding: .35rem .9rem; border: 1px solid #e4e7ec; border-radius: .75rem; } .dark .rt-sum { border-color: #344054; }
   .rt-line { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin: 0; padding: .14rem 0; font-size: .875rem; color: #667085; }
   .rt-line b { font-weight: 600; color: #101828; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .rt-line.is-total { margin-top: .25rem; padding-top: .4rem; border-top: 1px solid #e4e7ec; font-size: 1rem; font-weight: 700; color: #101828; } .rt-line.is-total b { font-size: 1.3125rem; font-weight: 700; }
@@ -74,7 +75,7 @@
     .rt-foot .rt-btn { flex: 1 1 0; }
     .rt-in { width: 9rem; }
   }
-  @media (prefers-reduced-motion: reduce) { .rt.is-open, .rt.is-open .rt-card, .rt-repair { animation: none; } .rt-opt, .rt-chip, .rt-btn, .rt-sum { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .rt.is-open, .rt.is-open .rt-card, .rt-repair { animation: none; } .rt-opt, .rt-chip, .rt-btn { transition: none; } }
 </style>
 
 <div class="rt" id="rt-win" role="dialog" aria-modal="true" aria-labelledby="rt-title" aria-hidden="true">
@@ -120,11 +121,12 @@
   </div>
 </div>
 
+{% include "arabela_admin/partials/return_totals.html" %}
 <script>
   (function () {
     if (window.arabelaReturn) { return; }
     function el(id) { return document.getElementById(id); }
-    var state = null, asked = 0, timer = null;
+    var state = null, asked = 0;
 
     function make(tag, cls, text) {
       var node = document.createElement(tag);
@@ -160,9 +162,10 @@
       line(data.total.label, '₱' + data.total.amount, 'is-total is-' + data.total.tone);
       data.more.forEach(function (row) { line(row.label, '₱' + row.amount); });
       if (data.note) { box.appendChild(make('p', 'rt-note', data.note)); }
+      if (state.changed) { box.appendChild(make('p', 'rt-note', "Updated just now: this booking's money changed.")); }
       var again = el('rt-again');
-      again.textContent = data.bookedAgain ? 'Booked again ' + data.bookedAgain : '';
-      again.hidden = !data.bookedAgain;
+      again.textContent = state.money.bookedAgain ? 'Booked again ' + state.money.bookedAgain : '';
+      again.hidden = !state.money.bookedAgain;
     }
     function message(words, retry) {
       var box = el('rt-sum');
@@ -171,37 +174,62 @@
       if (retry) {
         var again = make('button', '', 'Try again');
         again.type = 'button';
-        again.addEventListener('click', load);
+        again.addEventListener('click', function () { message('Loading...'); check(); });
         p.appendChild(again);
       }
       box.appendChild(p);
     }
 
-    // The totals of what is chosen now. Confirm waits for them; a late answer for an older amount is ignored.
-    function load() {
-      window.clearTimeout(timer);
-      if (!state) { return; }
-      var ticket = ++asked;
-      ready(false);
-      el('rt-sum').classList.add('is-loading');
-      if (!el('rt-sum').childNodes.length) { message('Loading...'); }
-      var url = state.previewUrl + '?repair=' + (needsRepair() ? '1' : '0') + '&charge=' + encodeURIComponent(needsRepair() ? typed() : '');
-      fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
-        .then(function (result) {
-          if (ticket !== asked) { return; }
-          el('rt-sum').classList.remove('is-loading');
-          if (!result.ok) { message(result.data.error || 'Could not load the totals.', true); return; }
-          show(result.data);
-          ready(true);
-        })
-        .catch(function () {
-          if (ticket !== asked) { return; }
-          el('rt-sum').classList.remove('is-loading');
-          message("Couldn't load the totals.", true);
-        });
+    // The totals of what is chosen now, worked out here at once. Confirm is off only while there are no numbers or the amount is not usable.
+    function refresh() {
+      if (!state || state.locked) { return; }
+      if (!state.money) { ready(false); return; }
+      var sums = window.arabelaReturnTotals, charge = needsRepair() ? sums.charge(typed()) : 0;
+      if (charge === null || charge > state.money.max) {
+        message(charge === null ? 'Type the repair charge as a number.' : 'That repair charge is too large (at most ₱' + sums.text(state.money.max) + ').');
+        ready(false);
+        return;
+      }
+      show(sums.work(state.money, charge, needsRepair()));
+      ready(true);
     }
-    function loadSoon() { asked += 1; ready(false); el('rt-sum').classList.add('is-loading'); window.clearTimeout(timer); timer = window.setTimeout(load, 250); }
+    // The gown can't be checked in from this window any more: say why. Closing it reloads the page.
+    function lock(words) {
+      state.locked = state.stale = true;
+      ready(false);
+      problem('');
+      message(words);
+    }
+    // A quiet look at the server while the window is open: the page's numbers may be older than the booking (a payment, another staff member).
+    function check() {
+      var current = state, ticket = ++asked;
+      function late() { return ticket !== asked || state !== current || current.saving; }
+      fetch(current.previewUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (res) { return res.json().then(function (data) { return { status: res.status, ok: res.ok, data: data }; }); })
+        .then(function (result) {
+          if (late()) { return; }
+          if (result.ok && result.data.figures) {
+            if (JSON.stringify(result.data.figures) === JSON.stringify(current.money)) { return; }
+            current.changed = !!current.money;
+            current.money = result.data.figures;
+            refresh();
+          } else if (result.status === 401) {
+            lock('You are signed out. Close this window and sign in again.');
+          } else if (result.status === 400 || result.status === 404 || result.status === 409) {
+            lock(result.data.error || 'This booking changed. Close this window to see it.');
+          } else if (!current.money) {
+            message("Couldn't load the totals.", true);
+          }
+        })
+        .catch(function () { if (!late() && !current.money) { message("Couldn't load the totals.", true); } });
+    }
+    // The numbers the page was drawn with (null when there are none: the quiet check then brings them).
+    function carried(opener) {
+      try {
+        var money = JSON.parse(opener.dataset.totals || 'null');
+        return money && typeof money.deposit === 'number' ? money : null;
+      } catch (e) { return null; }
+    }
 
     function choose(condition) {
       if (!state || state.saving) { return; }
@@ -209,7 +237,7 @@
       Array.prototype.forEach.call(document.querySelectorAll('#rt-win .rt-opt'), function (option) { option.setAttribute('aria-checked', option.dataset.condition === condition ? 'true' : 'false'); });
       el('rt-repair').hidden = condition !== 'Needs Repair';
       problem('');
-      load();
+      refresh();
     }
     // A repair button adds its amount to the charge (pressed again it takes it off); another amount can still be typed after.
     function pick(chip) {
@@ -218,14 +246,13 @@
       var sum = Array.prototype.reduce.call(document.querySelectorAll('#rt-win .rt-chip[aria-pressed="true"]'), function (total, c) { return total + Number(c.dataset.cost); }, 0);
       el('rt-amount').value = sum ? String(sum) : '';
       problem('');
-      load();
+      refresh();
     }
 
     function close() {
       var win = el('rt-win');
       if (!win.classList.contains('is-open') || (state && state.saving)) { return; }
       asked += 1;
-      window.clearTimeout(timer);
       win.classList.remove('is-open');
       win.setAttribute('aria-hidden', 'true');
       document.body.style.overflow = '';
@@ -290,7 +317,7 @@
       open: function (opener, saved) {
         var win = el('rt-win');
         if (!win || !opener) { return; }
-        state = { opener: opener, saved: saved, previewUrl: opener.dataset.previewUrl, saveUrl: opener.dataset.saveUrl, condition: 'Good', loaded: false, saving: false, stale: false };
+        state = { opener: opener, saved: saved, previewUrl: opener.dataset.previewUrl, saveUrl: opener.dataset.saveUrl, condition: 'Good', money: carried(opener), changed: false, loaded: false, saving: false, stale: false, locked: false };
         el('rt-sub').textContent = [opener.dataset.customer, opener.dataset.ref, opener.dataset.gown].filter(Boolean).join(' · ');
         Array.prototype.forEach.call(win.querySelectorAll('.rt-chip'), function (chip) { chip.setAttribute('aria-pressed', 'false'); });
         el('rt-note').value = '';
@@ -304,6 +331,8 @@
         document.body.style.overflow = 'hidden';
         win.querySelector('.rt-body').scrollTop = 0;
         choose('Good');
+        if (!state.money) { message('Loading...'); }
+        check();
         window.setTimeout(function () { var first = win.querySelector('.rt-opt[aria-checked="true"]'); if (first && state) { first.focus(); } }, 40);
       },
       close: close
@@ -320,7 +349,7 @@
     });
     document.addEventListener('input', function (e) {
       if (!state) { return; }
-      if (e.target.id === 'rt-amount') { var value = clean(e.target.value); if (value !== e.target.value) { e.target.value = value; } problem(''); loadSoon(); }
+      if (e.target.id === 'rt-amount') { var value = clean(e.target.value); if (value !== e.target.value) { e.target.value = value; } problem(''); refresh(); }
       if (e.target.id === 'rt-note') { problem(''); }
     });
     document.addEventListener('keydown', function (e) {

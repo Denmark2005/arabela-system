@@ -2,8 +2,11 @@
 
   REPAIRS                    the repair buttons and what the shop asks for each (the buttons fill the amount; staff may type another one)
   repair_details(...)        the charge and the words to keep, checked; raises ReturnError with a sentence for staff
+  figures(...)               the booking's money if this gown came back today, before any repair charge: the page and the window carry these, and the
+                             browser works the totals out from them (partials/return_totals.html), so they change the moment staff tap
   preview(...)               the booking's money AS IF this gown came back today with that charge -- the same calculation Payments uses
-                             (reservations/ledger.statement), so the window and every page after it show the same numbers. Nothing is saved.
+                             (reservations/ledger.statement). The browser's totals must equal these (arabela_admin/test_return_totals).
+Nothing here saves anything: the check-in view works the money out again and saves it.
 """
 from decimal import Decimal, InvalidOperation
 
@@ -79,14 +82,60 @@ def _text(amount):
     return f"{amount:,.0f}" if amount == amount.to_integral_value() else f"{amount:,.2f}"
 
 
+def _statement_if_back(booking, item, today, charge=ledger.ZERO):
+    """ledger.statement of the booking as if `item` (one of booking.items.all()) came back today. The change is in memory only and is undone."""
+    stage, returned_on = item.stage, item.returned_on
+    item.stage, item.returned_on = ReservationItem.Stage.RETURNED, today
+    try:
+        return ledger.statement(booking, today, pending_charge=charge)
+    finally:
+        item.stage, item.returned_on = stage, returned_on
+
+
+def _centavos(amount):
+    return int(ledger.money(amount) * 100)
+
+
+def _day(value):
+    return f"{value:%b} {value.day}" if value else ""
+
+
+def figures(booking, item, today, booked_again=None):
+    """What the browser works the window's totals out from: the money if this gown came back today with no repair charge yet, in whole centavos.
+    `booking` has its items, payments, deductions and receipt records loaded (no query is made here)."""
+    s = _statement_if_back(booking, item, today)
+    return {
+        "deposit": _centavos(s.deposit_paid), "extra": _centavos(s.extra_received), "late": _centavos(s.late_fee),
+        "earlier": _centavos(s.deductions_total), "covered": _centavos(s.covered_when_paid), "given": _centavos(s.deposit_given),
+        "rentalBack": _centavos(s.rental_to_return), "unpaid": _centavos(s.balance_core),
+        "tracked": s.tracked, "allBack": s.all_returned, "max": _centavos(CHARGE_MAX), "bookedAgain": _day(booked_again),
+    }
+
+
+def waiting_pickups(reservations, today):
+    """{gown id: [(pick-up day, item id), ...] soonest first}: who has each gown next, among bookings already loaded."""
+    days = {}
+    for reservation in reservations:
+        for item in reservation.items.all():
+            if item.gown_id and item.stage == ReservationItem.Stage.PICKUP and item.rental_date and item.rental_date >= today:
+                days.setdefault(item.gown_id, []).append((item.rental_date, item.pk))
+    for entries in days.values():
+        entries.sort()
+    return days
+
+
+def next_pickup(waiting, item):
+    """The day another booking collects this gown next (from waiting_pickups), or None."""
+    return next((day for day, pk in waiting.get(item.gown_id, ()) if pk != item.pk), None)
+
+
 def preview(item_id, reservation_id, *, charge=ledger.ZERO, needs_repair=False, today=None, listed_statuses=()):
-    """What the window shows: {"rows": [{"label", "amount", "sign": "" / "plus" / "minus"}], "total": {"label", "amount", "tone": "back" / "pay" /
-    "hold"}, "more": [{"label", "amount"}], "note", "bookedAgain"}. The gown is treated as back today only in memory."""
+    """The totals for one charge: {"rows": [{"label", "amount", "sign": "" / "plus" / "minus"}], "total": {"label", "amount", "tone": "back" /
+    "pay" / "hold"}, "more": [{"label", "amount"}], "note", "bookedAgain", "figures"}. The gown is treated as back today only in memory."""
     today = today or timezone.localdate()
     booking = Reservation.objects.prefetch_related("items", "payments", "deductions", "receipt_records").get(pk=reservation_id)
     item = next(i for i in booking.items.all() if i.pk == item_id)
-    item.stage, item.returned_on = ReservationItem.Stage.RETURNED, today          # in memory only: never saved here
-    s = ledger.statement(booking, today, pending_charge=charge)
+    s = _statement_if_back(booking, item, today, charge)
 
     rows = [{"label": "Security deposit", "amount": _text(s.deposit_paid), "sign": ""}]
 
@@ -123,5 +172,6 @@ def preview(item_id, reservation_id, *, charge=ledger.ZERO, needs_repair=False, 
         again = (ReservationItem.objects
                  .filter(gown_id=item.gown_id, stage=ReservationItem.Stage.PICKUP, rental_date__gte=today, reservation__status__in=listed_statuses)
                  .exclude(pk=item.pk).order_by("rental_date").first())
-    booked_again = f"{again.rental_date:%b} {again.rental_date.day}" if again else ""
-    return {"rows": rows, "total": total, "more": more, "note": note, "bookedAgain": booked_again}
+    again_day = again.rental_date if again else None
+    return {"rows": rows, "total": total, "more": more, "note": note, "bookedAgain": _day(again_day),
+            "figures": figures(booking, item, today, again_day)}
