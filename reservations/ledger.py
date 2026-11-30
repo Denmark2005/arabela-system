@@ -22,9 +22,13 @@ The one rule set the Payments page, the printed receipts, the customer's booking
     more than the deposit are paid together with it (Payment.extra_part, "over with deposit"), a date change that goes over it is
     paid before it happens (reservations/date_requests.py), and a CANCELLED booking gets what it paid over the deposit back (the
     deposit itself is kept).
-  * The refund rule (bookings cancelled since it: Reservation.refunds_rental): the shop keeps the security deposit and gives back
-    everything else that was paid, rental included. The owner may also give the deposit back (Reservation.deposit_refund_reason), all of it
-    or only part (Reservation.deposit_return_amount).
+  * The refund rule (bookings cancelled since it: Reservation.refunds_rental): everything paid besides the security deposit goes back, rental
+    included. How much of the DEPOSIT goes back is the cancellation rule's (reservations/pickup_rules.py, saved as
+    Reservation.deposit_rule_back); staff may give back more (Reservation.deposit_refund_reason), all of it or part
+    (Reservation.deposit_return_amount).
+  * A gown picked up late, or marked a no-show, takes its charge as a Deduction. A gown reported as NOT RETURNED
+    (reservations/not_returned.py) is closed with a replacement Deduction instead of the overdue fee; if it comes back later that deduction is
+    removed and the overdue fee counts again, never more than the replacement was (ReservationItem.overdue_cap_days).
     A single gown cancelled while the booking carries on (ReservationItem.rental_dropped): its rental is no longer counted, and any
     of it already paid is to be given back at once. Rental given back is marked on the payment (Payment.rental_part).
   * A GOWN CHANGED before pick-up (reservations/gown_changes.py, Reservation.gown_changed): the booking's rental becomes the new gown's. A
@@ -40,6 +44,7 @@ either way -- the derived rows and the backfilled rows are the same rows (legacy
 Pure arithmetic over what the caller already loaded (use prefetch_related("items", "payments", "deductions", "receipt_records")):
 asking for a statement costs no query per booking.
 """
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.utils import timezone
@@ -66,6 +71,7 @@ CANCELLED = "cancelled"    # cancelled after approval: the deposit is kept
 STATE_LABELS = {
     BALANCE: "Balance due", REFUND: "Refund due", PAID: "Paid in full", SETTLED: "Settled", CANCELLED: "Cancelled - deposit kept",
 }
+
 
 # The names of the date fees (the same money per day): see fee_days(), agreed_return() and overdue_days(). EARLY and LATER exist only on
 # free-days bookings; CHANGE and OVERDUE on every booking.
@@ -129,12 +135,23 @@ def _uses_free_days(item):
     return getattr(item, "free_pickup_date", None) is not None and getattr(item, "free_return_date", None) is not None
 
 
+def counted_back(item):
+    """The day the overdue count of a closed gown runs up to: the day it came back -- but a gown that never came back counts no overdue days (a
+    replacement charge stands instead), and one that came back after being reported counts no further than that charge (overdue_cap_days)."""
+    if getattr(item, "not_returned", False):
+        return agreed_return(item)
+    cap = getattr(item, "overdue_cap_days", None)
+    if item.returned_on and cap is not None:
+        return min(item.returned_on, agreed_return(item) + timedelta(days=cap))
+    return item.returned_on
+
+
 def _days_past_return(item, today):
     """Days a gown came back (or is still out) after its return date: what a free-days booking's Overdue fee counts."""
     if item.return_date is None:
         return 0
     if item.stage == ReservationItem.Stage.RETURNED:
-        return max(0, (item.returned_on - item.return_date).days) if item.returned_on else 0
+        return max(0, (counted_back(item) - item.return_date).days) if item.returned_on else 0
     if item.stage in OUT_STAGES:
         return max(0, (today - item.return_date).days)
     return 0
@@ -189,7 +206,7 @@ def late_days(item, today=None):
     if scheduled is None:
         return 0
     if item.stage == ReservationItem.Stage.RETURNED:
-        return max(0, (item.returned_on - scheduled).days) if item.returned_on else 0
+        return max(0, (counted_back(item) - scheduled).days) if item.returned_on else 0
     if item.stage in OUT_STAGES:
         return max(0, (today - scheduled).days)
     return 0
@@ -211,7 +228,7 @@ def planned_late_days(item, today=None):
     if item.stage == ReservationItem.Stage.CANCELLED:
         return 0
     if item.stage == ReservationItem.Stage.RETURNED:
-        return max(0, (item.returned_on - scheduled).days) if item.returned_on else 0
+        return max(0, (counted_back(item) - scheduled).days) if item.returned_on else 0
     end = item.return_date
     if item.stage in OUT_STAGES and today > end:
         end = today
@@ -240,7 +257,7 @@ def overdue_days(item, today=None):
     total = late_days(item, today)
     if total <= 0:
         return 0
-    ends = item.returned_on if item.stage == ReservationItem.Stage.RETURNED else (today or timezone.localdate())
+    ends = counted_back(item) if item.stage == ReservationItem.Stage.RETURNED else (today or timezone.localdate())
     return min(total, max(0, (ends - agreed_return(item)).days))
 
 
@@ -419,12 +436,16 @@ def statement(reservation, today=None, pending_charge=ZERO):
     extra_owed = max(overflow - extra_in, ZERO)
     all_returned = bool(live) and all(i.stage == ReservationItem.Stage.RETURNED for i in live)
     refund_rule = cancelled and reservation.refunds_rental
-    # the part of the deposit the owner gives back on such a booking: nothing, all of what was paid, or the amount they chose
-    deposit_return = ZERO
+    # The part of the deposit given back on such a booking: what the cancellation rule gives (saved when it was cancelled), or what staff decided
+    # to give -- nothing, all of what was paid, or the amount they chose -- whichever is more.
+    rule_back = decided = ZERO
+    if refund_rule and reservation.deposit_rule_back is not None:
+        rule_back = min(money(reservation.deposit_rule_back), deposit_paid)
     if refund_rule and reservation.deposit_refund_reason:
         chosen = reservation.deposit_return_amount
-        deposit_return = deposit_paid if chosen is None else min(money(chosen), deposit_paid)
-    deposit_back_too = refund_rule and bool(reservation.deposit_refund_reason)
+        decided = deposit_paid if chosen is None else min(money(chosen), deposit_paid)
+    deposit_return = max(rule_back, decided)
+    deposit_back_too = refund_rule and (bool(reservation.deposit_refund_reason) or rule_back > 0)
     deposit_refundable = deposit_given = deposit_available = rental_to_return = ZERO
     if refund_rule:
         # Cancelled under the refund rule: the shop keeps the deposit (unless the owner gave some or all of it back); everything else paid is returned.
@@ -505,7 +526,7 @@ def statement(reservation, today=None, pending_charge=ZERO):
         all_returned=all_returned, balance_core=balance_core, balance_due=balance_due,
         # the refund rule: cancelled gowns' rental no longer counted, rental still to give back, what the shop keeps of a cancelled booking
         rental_dropped=dropped, rental_returned=rental_returned, rental_to_return=rental_to_return, refunds_rental=refund_rule,
-        deposit_back_too=deposit_back_too, deposit_return=deposit_return, deposit_refundable=deposit_refundable, deposit_given=deposit_given, deposit_available=deposit_available, kept=kept,
+        deposit_back_too=deposit_back_too, deposit_return=deposit_return, deposit_rule_back=rule_back, deposit_refundable=deposit_refundable, deposit_given=deposit_given, deposit_available=deposit_available, kept=kept,
         state=state, state_label="Cancelled" if (state == CANCELLED and deposit_back_too) else STATE_LABELS[state],
     )
 

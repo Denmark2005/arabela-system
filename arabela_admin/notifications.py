@@ -33,6 +33,7 @@ from reservations import cancel_requests as reservation_cancel_requests
 from reservations import gateway
 from reservations import identity as reservation_identity
 from reservations import ledger as reservation_ledger
+from reservations import not_returned, pickup_rules
 from reservations import owner_check as reservation_owner_check
 from reservations.models import (
     CancellationRecord, CancelRequest, DateChangeRequest, GownChange, IdentityCheck, Payment, PaymentAttempt, Reservation, ReservationItem,
@@ -296,15 +297,19 @@ def build_items(user):
     )
     for it in overdue_items:
         days_late = (today - it.return_date).days
+        # From the 7th day overdue the gown can be reported as not returned (reservations/not_returned.py): said as a new entry, on the booking.
+        report = not_returned.can_report(it, today)
         items.append(_item(
-            key=f"overdue:{it.id}",
+            key=f"overdue:{it.id}:report" if report else f"overdue:{it.id}",
             kind="overdue",
             level="critical",
             actor=it.gown_name,
-            text=f"is {days_late} day{'s' if days_late != 1 else ''} overdue for return from",
+            text=(f"is {days_late} days overdue and can be reported as not returned:" if report
+                  else f"is {days_late} day{'s' if days_late != 1 else ''} overdue for return from"),
             subject=it.reservation.display_customer_name,
             module="Schedule",
-            url=reverse("arabela_admin:rental_schedule"),
+            url=(_searchable("arabela_admin:active_reservations", it.reservation.reference_code) if report
+                 else reverse("arabela_admin:rental_schedule")),
             when=it.return_date,
             # A plain date has no time; midnight is close enough for ordering, and the
             # sort only ever calls .timestamp() on each key in isolation.
@@ -319,18 +324,20 @@ def build_items(user):
     #
     # ONE entry per booking (a three-gown booking used to make three). Two stages:
     #   * pick-up date passed, event not yet over  -> a warning: call the customer;
-    #   * the event date has passed and nothing in the booking was picked up -> critical, "cancel the booking": the gown can no
-    #     longer be used, and Active Reservations has the Cancel booking button for exactly this.
+    #   * the event date has passed and nothing in the booking was picked up -> critical, "mark as no-show": the gown can no
+    #     longer be used, and Active Reservations has the Mark as no-show button for exactly this.
     # A booking that also has a gown already out can't be cancelled whole, so it stays a plain warning.
-    late_pickup_items = list(
-        ReservationItem.objects.filter(
+    # Today's pick-ups count too once their pick-up time has ended (5 PM): the same count of missed days Active Reservations shows.
+    late_pickup_items = [
+        it for it in ReservationItem.objects.filter(
             stage=ReservationItem.Stage.PICKUP,
-            rental_date__lt=today,
+            rental_date__lte=today,
             reservation__status__in=_SCHEDULED_STATUSES,
         )
         .select_related("reservation__customer__profile")
         .order_by("rental_date", "id")
-    )
+        if pickup_rules.missed_days(it)
+    ]
     late_by_booking = {}
     for it in late_pickup_items:
         late_by_booking.setdefault(it.reservation_id, []).append(it)
@@ -344,7 +351,7 @@ def build_items(user):
         reservation = group[0].reservation
         count = len(group)
         first_day = group[0].rental_date
-        days_late = (today - first_day).days
+        days_late = pickup_rules.missed_days(group[0])
         event_over_by = (today - min(g.effective_event_date for g in group)).days
         if event_over_by > 0 and reservation_id not in partly_out:
             plural = "s" if event_over_by != 1 else ""
@@ -354,7 +361,7 @@ def build_items(user):
                 level="critical",
                 actor=reservation.display_customer_name,
                 text=(f"never picked up {'the gown' if count == 1 else 'the gowns'} and the event date passed "
-                      f"{event_over_by} day{plural} ago. Cancel booking"),
+                      f"{event_over_by} day{plural} ago. Mark as no-show"),
                 subject=reservation.reference_code,
                 module="Reservations",
                 url=_searchable("arabela_admin:active_reservations", reservation.reference_code),

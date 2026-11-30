@@ -32,6 +32,8 @@ from arabela_admin.views import (
 from gowns import availability, deposit, late_fee, online_checkout, typed_payment, walkin_payment
 from gowns.models import TAG_COLOR_HEX, Gown, SiteSettings
 from gowns.photos import sized
+from reservations import marks as reservation_marks
+from reservations import not_returned as reservation_not_returned
 from reservations import didit, gateway, identity, ledger, staff_booking
 from reservations.models import IdentityCheck, PaymentAttempt, Reservation
 
@@ -313,8 +315,13 @@ def booking_customer_hint_view(request):
     """GET ?name=&phone= -> earlier bookings that look like the same customer (same phone, or exactly the same name)."""
     if not _is_admin_staff(request):
         return JsonResponse({"error": "Unauthorized"}, status=401)
-    matches = staff_booking.same_customer_hint(request.GET.get("name") or "", request.GET.get("phone") or "")
-    return JsonResponse({"results": [
+    phone = request.GET.get("phone") or ""
+    matches = staff_booking.same_customer_hint(request.GET.get("name") or "", phone)
+    account = request.GET.get("account") or ""
+    account_id = int(account) if account.isdigit() else None
+    blocked = reservation_not_returned.blocking_report(account_id, phone) is not None
+    return JsonResponse({"marks": reservation_marks.marks_of(account_id, phone), "blocked": reservation_not_returned.BLOCKED_STAFF if blocked else "",
+                         "results": [
         {
             "reference": r.reference_code,
             "customer": r.display_customer_name,

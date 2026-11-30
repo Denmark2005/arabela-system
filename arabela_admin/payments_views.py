@@ -236,14 +236,16 @@ def _detail(reservation, request):
                                                        "refundable_total", "refund_available", "balance_due", "extra_owed", "extra_received",
                                                        "rental_dropped", "rental_returned", "rental_to_return", "kept",
                                                        "deposit_given", "deposit_available", "deposit_refundable", "paid_net", "deposit_return",
-                                                       "change_held", "held_used")}
+                                                       "change_held", "held_used", "deposit_rule_back")}
         | {"deposit_stays": f"{max(s.deposit_paid - s.deposit_return, ledger.ZERO):,.2f}"},     # a cancelled booking: the part the shop keeps
         # what happened to the money of a cancelled booking (or cancelled gown), in words the window shows
         "money": cancellation.money_story(reservation, s),
         "depositReason": reservation.deposit_refund_reason,
         # a cancelled booking: who cancelled it and why, the customer's request for the deposit, and what the owner can decide
         "cancelInfo": _cancel_info(reservation) if s.cancelled else None,
-        "canDecide": bool(s.cancelled and s.refunds_rental and s.deposit_paid > 0),
+        # nothing is left to decide when the cancellation rule already returns the whole deposit (reservations/pickup_rules.py)
+        "canDecide": bool(s.cancelled and s.refunds_rental and s.deposit_paid > 0
+                          and (s.deposit_rule_back < s.deposit_paid or getattr(cancellation.record_of(reservation), "waiting", False))),
         "feeLines": [{**{k: l[k] for k in ("kind", "label", "gown", "days", "back", "growing", "booked", "agreed", "due", "returned", "pickup", "free_from", "free_until", "until")},
                       "rate": f"{l['rate']:,.0f}", "amount": f"{l['amount']:,.2f}"} for l in s.fee_lines],
         "choices": payments.choices(s),

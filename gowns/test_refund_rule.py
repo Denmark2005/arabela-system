@@ -2,6 +2,7 @@
 give the deposit back too); a single cancelled gown's rental is no longer counted and goes back if paid; only the owner or staff with
 "Return money to customers" can hand money back."""
 import json
+from datetime import timedelta
 from decimal import Decimal as D
 
 from django.contrib.auth.models import User
@@ -25,6 +26,14 @@ class RefundBase(OverBase):
         cls.cashier = User.objects.create_user("rr_cashier", password="x", is_staff=True, first_name="Cathy")
         UserProfile.objects.update_or_create(user=cls.cashier, defaults={"role": UserProfile.Role.STAFF, "permissions": "return_money"})
 
+    def booked(self, *args, **kw):
+        return self.long_before(super().booked(*args, **kw))
+
+    def long_before(self, reservation):
+        """Booked months ahead, so cancelling keeps the deposit (reservations/pickup_rules.py)."""
+        Reservation.objects.filter(pk=reservation.pk).update(created_at=timezone.now() - timedelta(days=90))
+        return Reservation.objects.get(pk=reservation.pk)
+
     def client_of(self, user):
         client = Client()
         client.force_login(user)
@@ -36,7 +45,7 @@ class RefundBase(OverBase):
         attempt, _ = self.started(items=lines, option="full")
         self.assertEqual(self.pay_and_confirm(attempt, channel=channel)["state"], "booked")
         attempt.refresh_from_db()
-        return Reservation.objects.get(pk=attempt.reservation_id)
+        return self.long_before(Reservation.objects.get(pk=attempt.reservation_id))
 
     def customer_cancels(self, reservation):
         response = self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.order_by("id").first().pk]), data={"reason": "event_cancelled"}, content_type="application/json")
@@ -146,6 +155,7 @@ class CancelledBookingRefundTests(RefundBase):
             rental_subtotal=D("3000"), security_deposit=D("2000"), total_amount=D("5000"))
         item = ReservationItem.objects.create(reservation=reservation, gown=self.gown, gown_name=self.gown.name, rental_price=D("3000"),
                                               rental_date=self.day(-2), return_date=self.day(2))
+        self.long_before(reservation)
         payments.record_payment(reservation_id=reservation.pk, purpose=Payment.Purpose.FULL, amount=D("5000"), method=Payment.Method.CASH,
                                 user=self.staff)
         cancellation.cancel_by_staff(reservation.pk, staff_name="Olive", reason_key="customer_asked", note="",
@@ -281,7 +291,7 @@ class WordingTests(RefundBase):
             for old in ("via GCash only", "GCash via website only", "GCash or cash. This", "before the admin confirms it", "Admin Verification"):
                 self.assertNotIn(old, page, f"{name}: {old}")
         terms_page = self.client.get(reverse("gowns:terms_and_conditions")).content.decode()
-        for words in ("GCash, Maya or QR Ph", "at any time before pick-up", "everything else you paid", "If only one gown"):
+        for words in ("GCash, Maya or QR Ph", "at any time before you pick up your gown", "everything else you paid", "If only one gown"):
             self.assertIn(words, terms_page)
         with override_settings(XENDIT_SECRET_KEY="", PAYMONGO_SECRET_KEY="", PAYMENT_PROVIDER=""):
             old = self.client.get(reverse("gowns:terms_and_conditions")).content.decode()

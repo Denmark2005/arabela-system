@@ -120,7 +120,7 @@
     <p class="rc-note">Thank you.</p>
   {% elif r.return %}
     {% if r.return.gowns %}
-      <div class="rc-bold">GOWN RETURNED</div>
+      <div class="rc-bold">{% if r.return.has_lost %}GOWNS{% else %}GOWN RETURNED{% endif %}</div>
       {% for g in r.return.gowns %}
         <div>{{ g.name }}{% if g.size %} ({{ g.size }}){% endif %}</div>
         {% if r.fee_names and g.agreed != g.due %}
@@ -129,8 +129,12 @@
         {% else %}
           <div class="rc-sub">Due back {{ g.due }}</div>
         {% endif %}
+        {% if g.not_returned %}
+        <div class="rc-sub">Not returned</div>
+        {% else %}
         {% if g.back %}<div class="rc-sub">Returned {{ g.back }}</div>{% endif %}
         <div class="rc-sub">{% if r.fee_names %}{% if g.overdue_days %}{{ g.overdue_days }} day{{ g.overdue_days|pluralize }} overdue{% else %}On time{% endif %}{% elif g.late_days %}{{ g.late_days }} day{{ g.late_days|pluralize }} late{% else %}On time{% endif %}</div>
+        {% endif %}
       {% endfor %}
       <hr class="rc-rule">
       <div class="rc-bold">SECURITY DEPOSIT</div>

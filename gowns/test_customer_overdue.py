@@ -111,7 +111,7 @@ class CustomerOverdueTests(TestCase):
         self.assertNotIn("Pick-up Date:", self.list_page())
 
     def test_a_gown_never_picked_up_is_not_overdue(self):
-        self.assert_state(self.booking((-5, Stage.PICKUP)), "Awaiting Pick-up")
+        self.assert_state(self.booking((-5, Stage.PICKUP)), "Pick-up Missed")
 
     def test_a_gown_that_came_back_late_is_completed_not_overdue(self):
         reservation = self.booking((-8, Stage.RETURNED, {"returned_on": self.today - timedelta(days=2)}))

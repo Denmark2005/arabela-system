@@ -164,11 +164,12 @@ def approve(request_id, owner):
             if request.is_whole_booking:
                 cancellation.cancel_by_staff(
                     reservation.id, staff_name=shown_as, reason_key=request.reason_key, note=request.note,
-                    typed_code=reservation.reference_code)
+                    typed_code=reservation.reference_code, as_of=request.created_at)
                 result = None                       # a whole booking: nothing more to report than "cancelled"
             else:
                 result = cancellation.cancel_gowns_by_staff(
-                    reservation.id, request.item_id_list, staff_name=shown_as, reason_key=request.reason_key, note=request.note)
+                    reservation.id, request.item_id_list, staff_name=shown_as, reason_key=request.reason_key, note=request.note,
+                    as_of=request.created_at)
         except CannotCancel as exc:
             _finish(request, CancelRequest.Status.CLOSED, owner, exc.message)
             ReservationStatusEvent.record(

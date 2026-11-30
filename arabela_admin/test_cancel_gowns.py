@@ -309,7 +309,7 @@ class LastGownTests(GownBase):
     def test_returning_the_last_gown_settles_the_deposit_even_when_a_sibling_was_cancelled(self):
         reservation, items = self.booking(gowns=2)
         self.mark(items[0], OUT)
-        self.cancel_gowns(reservation, [items[1]])
+        self.cancel_gowns(reservation, [items[1]], reason="customer_asked")      # (a no-show would take that gown's share of the deposit)
         response = self.client.post(reverse("arabela_admin:reservation_item_mark_returned", args=[items[0].pk]),
                                     data=json.dumps({"condition": "Good"}), content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
@@ -465,7 +465,7 @@ class CancelledGownIsGoneEverywhereTests(GownBase):
         html = self.client.get(reverse("arabela_admin:reservation_records")).content.decode()
         match = re.search(r'<script id="reservation-records-data" type="application/json">(.*?)</script>', html, re.S)
         record = {r["reference"]: r for r in json.loads(match.group(1))}[reservation.reference_code]
-        self.assertEqual([i["stage"] for i in record["items"]], ["Cancelled", "Returned", "Returned"])
+        self.assertEqual([i["stage"] for i in record["items"]], ["No-show", "Returned", "Returned"])
         self.assertEqual(record["progress"], "Completed")                            # every gown that was rented is back
         self.assertEqual(record["start"], (self.today - timedelta(days=10)).isoformat())   # not stretched back by the cancelled gown
         self.assertEqual(record["depositStatus"], "Return due")                      # not handed back yet
@@ -527,7 +527,7 @@ class ActiveReservationsButtonTests(GownBase):
         reservation, items = self.booking(gowns=3)
         self.cancel_gowns(reservation, [items[1]])
         html = self.page()
-        self.assertIn("Cancelled · never picked up", html)
+        self.assertIn("No-show · never picked up", html)
         for nothing in (f'data-item-id="{items[1].pk}"', f'data-ids="{items[1].pk}"', f'/reservation-items/{items[1].pk}/'):
             self.assertNotIn(nothing, html)                                           # no Remind / Mark Picked Up / Cancel on it (only the booking's own choices)
         self.assertIn(f'data-item-id="{items[0].pk}"', html)

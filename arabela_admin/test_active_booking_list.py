@@ -23,6 +23,8 @@ def signed(lines):
     return sum((-line["amount"] if line["minus"] else line["amount"] for line in lines), D("0"))
 
 
+from arabela_admin.morning import in_the_morning
+
 class ListBase(ActiveDropdownBase):
     def booking(self, name="List Customer", items=((3, 7, P, {}),), paid=(), deductions=(), free=False, **extra):
         """A walk-in (so nothing counts as paid unless `paid` says so): rental 3,000, deposit 2,000. free=True gives each gown its free days
@@ -155,6 +157,7 @@ class DateOrderTests(ListBase):
         return self.today + timedelta(days=offset)
 
     def test_the_list_runs_in_date_order_with_how_far_off_each_date_is(self):
+        in_the_morning(self)
         self.booking("Later", items=[(9, 13, P, {})])
         self.booking("Tomorrow", items=[(1, 5, P, {})])
         self.booking("Today Back", items=[(-4, 0, R, {"picked_up_on": self.day_of(-4)})])

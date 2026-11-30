@@ -35,6 +35,7 @@
       .ar-ref b { font-weight: 500; padding: .1rem .5rem; border-radius: 999px; background: #f2f4f7; color: #475467; }
       .dark .ar-ref b { background: #1d2939; color: #98a2b3; }
       .ar-booking.is-overdue > .ar-line { box-shadow: inset 3px 0 0 #d92d20; }
+      .ar-booking.is-missed > .ar-line { box-shadow: inset 3px 0 0 #dc6803; }
 
       /* The colour key is also the filter: one click shows only that kind of booking. */
       .ar-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
@@ -55,12 +56,14 @@
       .ar-dot--confirmed { background: #039855; }
       .ar-dot--active { background: #1570ef; }
       .ar-dot--overdue { background: #d92d20; }
+      .ar-dot--missed { background: #dc6803; }
       .ar-dot--done { background: #667085; }
       .ar-num { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; box-sizing: border-box; padding: 0 .4rem; border-radius: 999px; color: #fff; font-size: 0.8125rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
       .ar-num svg { width: .8rem; height: .8rem; display: block; }
       .ar-num--confirmed { background: #039855; }
       .ar-num--active { background: #1570ef; }
       .ar-num--overdue { background: #d92d20; }
+      .ar-num--missed { background: #dc6803; }
       .ar-num--returned, .ar-num--cancelled { background: #667085; }
       .ar-bal-chip { display: inline-flex; align-items: center; padding: .1rem .55rem; border-radius: 999px; background: #fee4e2; color: #b42318; font-size: 0.8125rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
       .ar-bal-chip:hover { background: #fecdca; }

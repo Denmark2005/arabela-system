@@ -42,6 +42,7 @@ class Changes(Returns):
         prices = prices or [price] * gowns
         rental, deposit = sum(D(x) for x in prices), D(2000) * len(prices)
         booking = make_booking(gowns=len(prices), rental=str(rental), deposit=str(deposit), pickup=pickup, ret=ret, customer=customer)
+        Reservation.objects.filter(pk=booking.pk).update(created_at=timezone.now() - timedelta(days=90))      # booked long before: a cancel keeps the deposit
         for item, one in zip(booking.items.order_by("pk"), prices):
             unit = self.gown(one, status=Gown.Status.RESERVED)
             ReservationItem.objects.filter(pk=item.pk).update(gown=unit, gown_name=unit.name, size=unit.size, rental_price=D(one))

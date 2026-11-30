@@ -363,6 +363,16 @@
           </div>
         </div>
 
+        <!-- The cancellation rule for THESE dates, before anything is paid (static/js/reservation-flow.js showCancelRule; the same rule the server
+             uses: reservations/pickup_rules.py). -->
+        <div id="reservation-cancel-rule" class="rounded-[8px] bg-gray-50 px-4 py-3" role="note" hidden>
+          <p class="flex items-center gap-2 text-[0.8125rem] font-semibold text-on-surface">
+            <span class="material-symbols-outlined shrink-0 text-secondary" style="font-size: 1rem;">info</span>
+            If you cancel
+          </p>
+          <p id="reservation-cancel-rule-text" class="mt-1 text-[0.75rem] leading-relaxed text-secondary"></p>
+        </div>
+
         <div class="pt-5 border-t border-black/5">
           <div class="flex justify-between items-baseline mb-6">
             <span class="text-sm font-medium text-on-surface">Total Amount&nbsp;</span>

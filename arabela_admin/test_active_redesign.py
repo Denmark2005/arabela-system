@@ -24,8 +24,14 @@ ADMIN = Path(settings.BASE_DIR) / "templates" / "arabela_admin"
 PERSON = "M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"
 
 
+from arabela_admin.morning import in_the_morning
+
 class GownCircleTests(ActiveDropdownBase):
     """_gown_circle: the colour and the number a gown's circle carries (the same three colours as the booking's own status)."""
+
+    def setUp(self):
+        super().setUp()
+        in_the_morning(self)
 
     def circle(self, pickup, ret, stage, **extra):
         _, [item] = self.book("Circle Check", "09170001111", [(pickup, ret, stage, extra)])
@@ -37,9 +43,9 @@ class GownCircleTests(ActiveDropdownBase):
         self.assertEqual(self.circle(0, 4, P)["number"], 0)                       # today
         self.assertIn("Pick-up in 3 days", self.circle(3, 7, P)["title"])
 
-    def test_a_pickup_nobody_collected_is_red_with_the_days_late(self):
+    def test_a_pickup_nobody_collected_is_orange_with_the_days_missed(self):
         circle = self.circle(-2, 2, P)
-        self.assertEqual((circle["kind"], circle["number"]), ("overdue", 2))
+        self.assertEqual((circle["kind"], circle["number"]), ("missed", 2))
         self.assertIn("2 days late for pick-up", circle["title"])
 
     def test_out_with_the_customer_is_blue_with_the_days_until_it_is_due_back(self):
@@ -84,7 +90,7 @@ class RedesignedPageTests(ActiveDropdownBase):
         self.assertIn('class="ar-search-input"', toolbar)
         self.assertIn('x-model="search"', toolbar)
         self.assertIn("Search by customer, reference, cellphone or gown ID...", toolbar)
-        self.assertEqual(toolbar.count('<button type="button" class="ar-filter'), 4)                    # All / Confirmed / Active / Overdue
+        self.assertEqual(toolbar.count('<button type="button" class="ar-filter'), 5)                    # All / Confirmed / Missed pick-up / Active / Overdue
         self.assertNotIn("Confirmed &amp; Active Rentals", self.html)
 
     def test_paging_still_works_and_the_count_moves_into_the_box(self):
@@ -97,10 +103,10 @@ class RedesignedPageTests(ActiveDropdownBase):
             self.assertIn(f'<span class="ar-dot {dot}"></span>', self.card)
         key = self.card[self.card.index('aria-label="What the circles mean"'):]
         key = key[:key.index("</details>")]
-        for word in ("Green: days to pick-up", "Blue: days to return", "Red: days late", "Grey: returned or cancelled", "Gowns in the booking",
+        for word in ("Green: days to pick-up", "Orange: pick-up days missed", "Blue: days to return", "Red: days overdue", "Grey: returned or cancelled", "Gowns in the booking",
                      "Still to pay, and when", "Fees from the deposit", "Nothing to collect"):
             self.assertIn(word, key)
-        self.assertEqual(key.count("<li>"), 8)
+        self.assertEqual(key.count("<li>"), 9)
 
     def test_every_booking_line_starts_with_its_status_circle_and_no_customer_icon(self):
         line = self.card[self.card.index('<div class="ar-who">'):self.card.index('<div class="ar-ref">')]

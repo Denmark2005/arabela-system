@@ -24,7 +24,7 @@ PERMISSIONS = {
     },
     "cancel_bookings": {
         "label": "Cancel bookings",
-        "help": "Cancel a booking, or single gowns of it, that nobody picked up. This decides whether the customer keeps the security deposit.",
+        "help": "Cancel a booking, or single gowns of it, that nobody picked up, and mark a missed pick-up as a no-show. The shop's rules decide how much of the security deposit goes back.",
         "verb": "cancel bookings",
     },
     "flag_customers": {
@@ -47,6 +47,11 @@ PERMISSIONS = {
         "help": "Hand money back to a customer in cash, online or by the shop's GCash: the security deposit after a return, and the rental of a cancelled gown. Without it, staff can see what is due but can't return it. (The money of a cancelled booking can be returned by any staff.)",
         "verb": "return money to customers",
     },
+    "report_not_returned": {
+        "label": "Report gowns not returned",
+        "help": "Report a gown that is 7 or more days overdue as not returned (it charges the customer its replacement value), and mark it as come back later.",
+        "verb": "report gowns as not returned",
+    },
     "see_income": {
         "label": "See rental income",
         "help": "See the shop's earnings: Rental Income, the money it keeps from fees and cancellations, and the earnings totals in Rental History. Without it, staff still see the deposits held, the money to give back, what is still to collect and today's money by how it was paid. The owner always sees everything.",
@@ -55,8 +60,8 @@ PERMISSIONS = {
 }
 PERMISSION_KEYS = tuple(PERMISSIONS)
 
-# Earnings are private: the "Senior staff" quick setting does not tick it, the owner ticks it on purpose.
-PRIVATE_PERMISSIONS = ("see_income",)
+# Earnings are private, and reporting a gown charges a customer a lot: the "Senior staff" quick setting ticks neither, the owner does it on purpose.
+PRIVATE_PERMISSIONS = ("see_income", "report_not_returned")
 
 # The two quick settings in Staff Management: (id, label, permissions)
 PRESETS = (

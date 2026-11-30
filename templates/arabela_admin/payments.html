@@ -2071,7 +2071,7 @@
                           <div class="pm-radios" role="radiogroup" aria-label="What happens to the security deposit">
                             <label :class="dec.choice === 'all' ? 'is-on' : ''"><input type="radio" name="pm-dec" value="all" x-model="dec.choice" @change="formError = ''" style="accent-color: #465fff;"> <span x-text="'Return all (' + peso(d.peso.deposit_paid) + ')'">Return all</span></label>
                             <label :class="dec.choice === 'part' ? 'is-on' : ''"><input type="radio" name="pm-dec" value="part" x-model="dec.choice" @change="formError = ''" style="accent-color: #465fff;"> Return part</label>
-                            <label x-show="d.s.deposit_back_too || (d.cancelInfo && d.cancelInfo.waiting)" :class="dec.choice === 'keep' ? 'is-on' : ''"><input type="radio" name="pm-dec" value="keep" x-model="dec.choice" @change="formError = ''" style="accent-color: #465fff;"> Keep it</label>
+                            <label x-show="d.depositReason || (d.cancelInfo && d.cancelInfo.waiting)" :class="dec.choice === 'keep' ? 'is-on' : ''"><input type="radio" name="pm-dec" value="keep" x-model="dec.choice" @change="formError = ''" style="accent-color: #465fff;"> Keep it</label>
                           </div>
                           <div x-show="dec.choice === 'part'"><label for="pm-dec-amount">Amount to give back (pesos)</label><input id="pm-dec-amount" type="text" inputmode="decimal" class="pm-in" x-model="dec.amount" @input="formError = ''" autocomplete="off" placeholder="0.00"></div>
                           <p class="pm-hint" x-show="decPreview()" x-text="decPreview()" aria-live="polite"></p>
@@ -2567,7 +2567,8 @@
           var d = this.d;
           if (!d) { return ''; }
           if (d.cancelInfo && d.cancelInfo.waiting) { return 'Answer the deposit request'; }
-          return d.s.deposit_back_too ? 'Change the decision about the security deposit' : 'Give the security deposit back (all or part)';
+          if (d.depositReason) { return 'Change the decision about the security deposit'; }
+          return d.s.deposit_rule_back !== '0.00' ? 'Give back more of the security deposit' : 'Give the security deposit back (all or part)';
         },
         decNeedsMessage: function () {
           return this.dec.choice !== 'keep' || !!(this.d && this.d.cancelInfo && this.d.cancelInfo.waiting);
@@ -2577,8 +2578,12 @@
           var d = this.d;
           if (!d || !this.dec.choice) { return ''; }
           var paid = Number(String(d.peso.deposit_paid).replace(/,/g, ''));
-          var back = this.dec.choice === 'all' ? paid : this.dec.choice === 'part' ? this.decAmount() : 0;
-          if (this.dec.choice === 'part' && (back <= 0 || back >= paid)) { return 'Type an amount below ' + this.peso(d.peso.deposit_paid) + '.'; }
+          var rule = Number(d.s.deposit_rule_back);                  // this much goes back by the cancellation rule, whatever is decided
+          var back = this.dec.choice === 'all' ? paid : this.dec.choice === 'part' ? this.decAmount() : rule;
+          if (this.dec.choice === 'part' && (back <= rule || back >= paid)) {
+            return rule > 0 ? 'Type an amount above ' + this.peso(d.peso.deposit_rule_back) + ' and below ' + this.peso(d.peso.deposit_paid) + '.'
+              : 'Type an amount below ' + this.peso(d.peso.deposit_paid) + '.';
+          }
           return 'The customer gets back ' + this.peso(this.fmt(back)) + ' of the deposit; the shop keeps ' + this.peso(this.fmt(paid - back)) + '.';
         },
         decide: function () {
@@ -2587,12 +2592,15 @@
           var send = function () {
             self.run('dec', self.url(DEPOSIT_BACK, id), { choice: choice, amount: choice === 'part' ? self.dec.amount : '', message: self.dec.message },
               function (data) {
-                if (choice === 'keep') { return 'Saved. The security deposit stays with the shop. The customer has been told.'; }
+                if (choice === 'keep' && !(data.detail && data.detail.s.deposit_back_too)) { return 'Saved. The security deposit stays with the shop. The customer has been told.'; }
                 return 'Saved. The customer has been told.' + (data.detail && data.detail.canReturn ? ' ' + self.peso(data.detail.peso.refund_available) + ' is to be given back: open the next step to hand it back.' : '');
               });
           };
-          if (!(choice === 'keep' && this.d.s.deposit_back_too)) { send(); return; }
-          adminConfirm({ title: 'Keep the deposit again?', message: 'The customer is told the security deposit is not refunded.', confirmText: 'Keep it', danger: true })
+          if (!(choice === 'keep' && this.d.depositReason)) { send(); return; }
+          var told = this.d.s.deposit_rule_back !== '0.00'
+            ? 'Only ' + this.peso(this.d.peso.deposit_rule_back) + ' still goes back, as the cancellation rule says. The customer is told.'
+            : 'The customer is told the security deposit is not refunded.';
+          adminConfirm({ title: 'Keep the deposit again?', message: told, confirmText: 'Keep it', danger: true })
             .then(function (ok) { if (ok) { send(); } });
         },
         // Cash or online chosen. When online can only take a part right now, the amount follows the choice: the part online, all of it in cash.

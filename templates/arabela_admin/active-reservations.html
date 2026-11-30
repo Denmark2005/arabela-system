@@ -44,7 +44,7 @@
          const presetSearch = presetSearchParams.get('search');
          if (presetSearch) { search = presetSearch; }
          const presetState = presetSearchParams.get('state');
-         if (['confirmed', 'active', 'overdue'].includes(presetState)) { stateFilter = presetState; }
+         if (['confirmed', 'missed', 'active', 'overdue'].includes(presetState)) { stateFilter = presetState; }
          const presetDate = arabelaDF.clean(presetSearchParams.get('date'));
          if (presetDate) { dateFocus = presetDate; dateKind = arabelaDF.kind(presetSearchParams.get('kind'), true); }
          else if (arabelaDF.isDay(presetSearchParams.get('kind'))) { dateKind = presetSearchParams.get('kind'); }
@@ -297,6 +297,24 @@
       .ar-acts { grid-area: acts; justify-content: space-between; gap: .75rem 1.5rem; padding: .85rem 1.25rem 1rem; border-top: 1px solid #f2f4f7; } .dark .ar-acts { border-color: #1d2939; }
       .ar-acts .ar-more { margin-left: auto; }
       /* The event day outside the rental days: the amber "Set new event date" button. */
+      .ar-ib.ar-red { border-color: #fda29b; color: #b42318; }
+      .ar-ib.ar-red:hover:not(:disabled) { background: #fef3f2; color: #912018; }
+      .dark .ar-ib.ar-red { border-color: rgba(240,68,56,.5); color: #fda29b; }
+      .dark .ar-ib.ar-red:hover:not(:disabled) { background: rgba(240,68,56,.16); color: #fecdca; }
+      .ar-filter--missed:not(.is-on) { border-color: #fec84b; color: #b54708; }
+      .ar-filter--missed:not(.is-on) .ar-n { background: #fef0c7; color: #b54708; }
+      .dark .ar-filter--missed:not(.is-on) { border-color: rgba(247,144,9,.5); color: #fdb022; }
+      .dark .ar-filter--missed:not(.is-on) .ar-n { background: rgba(247,144,9,.18); color: #fdb022; }
+      .ar-mark { display: inline-flex; align-items: center; padding: .1rem .55rem; border-radius: 999px; background: #fef3f2; color: #b42318; font-size: .8125rem; font-weight: 600; }
+      .dark .ar-mark { background: rgba(240,68,56,.18); color: #fda29b; }
+      .ar-alerts { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 1.25rem 0; }
+      .ar-alert { margin: 0; padding: .45rem .75rem; border: 1px solid #e4e7ec; border-radius: .6rem; font-size: .8125rem; color: #344054; }
+      .ar-alert--missed { border-color: #fedf89; background: #fffaeb; color: #93370d; }
+      .ar-alert--late, .ar-alert--mark { border-color: #fecdca; background: #fef3f2; color: #912018; }
+      .dark .ar-alert { border-color: #344054; color: #d0d5dd; }
+      .dark .ar-alert--missed { border-color: rgba(247,144,9,.45); background: rgba(247,144,9,.12); color: #fedf89; }
+      .dark .ar-alert--late, .dark .ar-alert--mark { border-color: rgba(240,68,56,.45); background: rgba(240,68,56,.12); color: #fecdca; }
+      @media (max-width: 760px) { .ar-alerts { margin: .8rem 1rem 0; } }
       .ar-ib.ar-warn { background: #fffaeb; border-color: #fedf89; color: #b54708; }
       .ar-ib.ar-warn:hover:not(:disabled) { background: #fef0c7; color: #93370d; }
       .dark .ar-ib.ar-warn { background: rgba(247,144,9,.14); border-color: rgba(247,144,9,.5); color: #fdb022; }
@@ -462,6 +480,7 @@
     <!-- The Change dates window: the dates now and new, the free days, and the date calendar (the script draws it into #resv-cal). -->
     {% include "arabela_admin/partials/return_window.html" %}
     {% include "arabela_admin/partials/gown_change_window.html" %}
+    {% include "arabela_admin/partials/pickup_windows.html" %}
     <div id="resv-win" class="rw" role="dialog" aria-modal="true" aria-labelledby="rw-title" aria-hidden="true">
       <div class="rw-card">
         <div class="rw-head">
@@ -1581,6 +1600,7 @@
                 <div class="ar-filters" role="group" aria-label="Show bookings by status" data-live-region="active-filters" data-live-hold="details[open]" :class="words !== '' && 'ar-paused'" @click.capture="keepOn($event)" @click="resume($event)">
                   <button type="button" class="ar-filter" :class="stateFilter === 'all' ? 'is-on' : ''" :aria-pressed="stateFilter === 'all' ? 'true' : 'false'" @click="stateFilter = 'all'">All <span class="ar-n">{{ state_counts.all }}</span></button>
                   <button type="button" class="ar-filter" :class="stateFilter === 'confirmed' ? 'is-on' : ''" :aria-pressed="stateFilter === 'confirmed' ? 'true' : 'false'" @click="stateFilter = 'confirmed'" title="Waiting for the first pick-up"><span class="ar-dot ar-dot--confirmed"></span>Confirmed <span class="ar-n">{{ state_counts.confirmed }}</span></button>
+                  <button type="button" class="ar-filter{% if state_counts.missed %} ar-filter--missed{% endif %}" :class="stateFilter === 'missed' ? 'is-on' : ''" :aria-pressed="stateFilter === 'missed' ? 'true' : 'false'" @click="stateFilter = 'missed'" title="Pick-up time ended and the gown is still here"><span class="ar-dot ar-dot--missed"></span>Missed pick-up <span class="ar-n">{{ state_counts.missed }}</span></button>
                   <button type="button" class="ar-filter" :class="stateFilter === 'active' ? 'is-on' : ''" :aria-pressed="stateFilter === 'active' ? 'true' : 'false'" @click="stateFilter = 'active'" title="A gown is out with the customer"><span class="ar-dot ar-dot--active"></span>Active <span class="ar-n">{{ state_counts.active }}</span></button>
                   <button type="button" class="ar-filter{% if state_counts.overdue %} ar-filter--hot{% endif %}" :class="stateFilter === 'overdue' ? 'is-on' : ''" :aria-pressed="stateFilter === 'overdue' ? 'true' : 'false'" @click="stateFilter = 'overdue'" title="A gown is past its return date"><span class="ar-dot ar-dot--overdue"></span>Overdue <span class="ar-n">{{ state_counts.overdue }}</span></button>
                   <details class="ar-tip" @click.outside="$el.removeAttribute('open')" @keydown.escape.stop="$el.removeAttribute('open')">
@@ -1590,7 +1610,8 @@
                       <ul class="ar-leg">
                         <li><span class="ar-num ar-num--confirmed">3</span><span>Green: days to pick-up</span></li>
                         <li><span class="ar-num ar-num--active">2</span><span>Blue: days to return</span></li>
-                        <li><span class="ar-num ar-num--overdue">14</span><span>Red: days late</span></li>
+                        <li><span class="ar-num ar-num--overdue">14</span><span>Red: days overdue</span></li>
+                        <li><span class="ar-num ar-num--missed">2</span><span>Orange: pick-up days missed</span></li>
                         <li><span class="ar-num ar-num--returned"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></span><span>Grey: returned or cancelled</span></li>
                         <li><span class="ar-count-pill">4 gowns</span><span>Gowns in the booking</span></li>
                         <li><span class="ar-pill ar-pill--collect">Collect</span><span>Still to pay, and when</span></li>
@@ -1625,7 +1646,7 @@
                 {% with item_count=r.items.all|length m=r.money_view next=r.next_date %}
                 <!-- One booking: a closed line (status, name, booking number, the three dates with the one it is waiting for in bold, and one amount) and,
                      hidden until it is opened, three columns for each gown: the gown, its dates, and the booking's money. -->
-                  <div class="ar-booking{% if r.state == 'overdue' %} is-overdue{% endif %}" data-booking-id="{{ r.id }}" data-search="{{ r.display_customer_name|lower }} {{ r.reference_code|lower }}{% for gi in r.items.all %} {{ gi.gown_code|lower }}{% endfor %} {{ r.phone|cut:' ' }} {{ r.proof_search_text }}" x-show="(focusState === 'all' || focusState === '{{ r.state }}') && (words === '' || '{{ r.display_customer_name|lower|escapejs }} {{ r.reference_code|lower|escapejs }}{% for gi in r.items.all %} {{ gi.gown_code|lower|escapejs }}{% endfor %} {{ r.phone|cut:" "|escapejs }}'.includes(words)) && arabelaDF.has($el, focusDate, dateKind) && hasMoney($el)" data-state="{{ r.state }}" data-d-pickup="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.rental_date|date:'Y-m-d' }} {{ gi.picked_up_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-return="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.return_date|date:'Y-m-d' }} {{ gi.returned_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-event="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.effective_event_date|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-booked="{{ r.booked_at|date:'Y-m-d' }}" data-d-paid="{% for md in r.money_days %}{{ md.day|date:'Y-m-d' }} {% endfor %}" data-booked-at="{{ r.booked_at|date:'c' }}" data-paid-at="{% for md in r.money_days %}{{ md.at }} {% endfor %}" data-day="{{ next.day|date:'Y-m-d' }}" data-day-kind="{{ next.kind }}">
+                  <div class="ar-booking{% if r.state == 'overdue' %} is-overdue{% elif r.state == 'missed' %} is-missed{% endif %}" data-booking-id="{{ r.id }}" data-search="{{ r.display_customer_name|lower }} {{ r.reference_code|lower }}{% for gi in r.items.all %} {{ gi.gown_code|lower }}{% endfor %} {{ r.phone|cut:' ' }} {{ r.proof_search_text }}" x-show="(focusState === 'all' || focusState === '{{ r.state }}') && (words === '' || '{{ r.display_customer_name|lower|escapejs }} {{ r.reference_code|lower|escapejs }}{% for gi in r.items.all %} {{ gi.gown_code|lower|escapejs }}{% endfor %} {{ r.phone|cut:" "|escapejs }}'.includes(words)) && arabelaDF.has($el, focusDate, dateKind) && hasMoney($el)" data-state="{{ r.state }}" data-d-pickup="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.rental_date|date:'Y-m-d' }} {{ gi.picked_up_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-return="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.return_date|date:'Y-m-d' }} {{ gi.returned_on|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-event="{% for gi in r.items.all %}{% if gi.stage != 'Cancelled' %}{{ gi.effective_event_date|date:'Y-m-d' }} {% endif %}{% endfor %}" data-d-booked="{{ r.booked_at|date:'Y-m-d' }}" data-d-paid="{% for md in r.money_days %}{{ md.day|date:'Y-m-d' }} {% endfor %}" data-booked-at="{{ r.booked_at|date:'c' }}" data-paid-at="{% for md in r.money_days %}{{ md.at }} {% endfor %}" data-day="{{ next.day|date:'Y-m-d' }}" data-day-kind="{{ next.kind }}">
                     <!-- The heading of this booking's date. The script shows it on the first booking of each date (arPaintDays). -->
                     <div class="ar-day" hidden>
                       <button type="button" class="ar-dayfold" aria-expanded="true" title="Show or hide the bookings of this date">
@@ -1637,12 +1658,13 @@
                     <div class="ar-line ar-act" :class="isBookingOpen({{ r.id }}) ? 'is-open' : ''" @click="toggleBooking({{ r.id }})">
                       <div class="ar-who">
                         <span class="ar-dot ar-dot--{{ r.state }}" role="img" aria-label="{{ r.state|title }}"
-                          title="{% if r.state == 'overdue' %}Overdue: at least one gown in this booking is past its return date{% elif r.state == 'active' %}Active: a gown from this booking is out with the customer{% else %}Confirmed: waiting for the first pick-up{% endif %}"></span>
+                          title="{% if r.state == 'overdue' %}Overdue: at least one gown in this booking is past its return date{% elif r.state == 'missed' %}Missed pick-up: pick-up time ended and the gown is still here{% elif r.state == 'active' %}Active: a gown from this booking is out with the customer{% else %}Confirmed: waiting for the first pick-up{% endif %}"></span>
                         <div class="ar-whotext">
                           <span class="ar-name">{{ r.display_customer_name }}</span>
                           <!-- When it was booked; with "Booking" chosen in the date bar, the time and how it was booked too. With "Paid", its money (of the chosen day, or all of it). -->
                           <small class="ar-booked" :class="words === '' && dateKind === 'booked' && 'is-on'">Booked {{ r.booked_at|date:"M j" }}{% if r.booked_at.year != this_year %}, {{ r.booked_at.year }}{% endif %}<span class="ar-bookhow" x-show="words === '' && dateKind === 'booked'" x-cloak>{{ r.booked_at|date:"g:i A" }} &middot; {{ r.get_channel_display }}</span></small>
                           {% for money_day in r.money_days %}{% for line in money_day.lines %}<small class="ar-paidline{% if line.out %} is-out{% endif %}" x-show="words === '' && dateKind === 'paid' && (focusDate === '' || focusDate === '{{ money_day.day|date:'Y-m-d' }}')" x-cloak>{{ line.text }}<span class="ar-bookhow">{{ line.how }}</span></small>{% endfor %}{% endfor %}
+                          {% if r.customer_marks %}<span class="ar-flags"><span class="ar-mark" title="{{ r.customer_marks|join:' · ' }}">{{ r.mark_short }}</span></span>{% endif %}
                           {% if r.cancel_request or r.pay_request %}<span class="ar-flags">{% if r.cancel_request %}<span class="cr-chip{% if r.cancel_request.overdue %} is-late{% endif %}" title="{{ r.cancel_request.by }} asked to cancel {{ r.cancel_request.what }}. Open the booking to answer.">Cancel requested</span>{% endif %}{% if r.pay_request %}<span class="cr-chip dr-chip" title="&#8369;{{ r.pay_request.amount }} for new dates of {{ r.pay_request.gown }}: {{ r.pay_request.left }}. Open the booking.">Waiting for payment</span>{% endif %}</span>{% endif %}
                         </div>
                       </div>
@@ -1696,6 +1718,16 @@
                       <div class="ar-alert{% if r.fee_over_paid %} ar-alert--paid{% endif %}">
                         <span class="ar-alert-ic" aria-hidden="true">{% if r.fee_over_paid %}&#10003;{% else %}!{% endif %}</span>
                         <p>{% if r.fee_over_paid %}<span class="ar-feeover ar-feeover--paid">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit, paid</span>{% elif m.owes_over > 0 and m.owes == r.fee_over_deposit %}<span class="ar-feeover">Collect &#8369;{{ m.owes|floatformat:'-2g' }} over the deposit</span>{% elif m.owes_over > 0 %}Collect &#8369;{{ m.owes|floatformat:'-2g' }} &middot; <span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% else %}<span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% endif %}</p>
+                      </div>
+                      {% endif %}
+
+                      {% if r.missed_days or r.report_due or r.customer_marks or r.call_words %}
+                      <!-- What needs doing about this booking: a missed pick-up, a gown long overdue, this customer's history and the calls made. -->
+                      <div class="ar-alerts">
+                        {% if r.missed_days %}<p class="ar-alert ar-alert--missed"><b>Pick-up missed: {{ r.missed_days }} day{{ r.missed_days|pluralize }}</b>{% if r.missed_event_passed %} &middot; Event passed{% endif %}</p>{% endif %}
+                        {% if r.report_due %}<p class="ar-alert ar-alert--late"><b>7 or more days overdue.</b> Call the customer, or report the gown as not returned (More).</p>{% endif %}
+                        {% for mark in r.customer_marks %}<p class="ar-alert ar-alert--mark">{{ mark }}</p>{% endfor %}
+                        {% if r.call_words %}<p class="ar-alert ar-alert--call">{{ r.call_words }}</p>{% endif %}
                       </div>
                       {% endif %}
 
@@ -1802,7 +1834,7 @@
                             <!-- One click records today as the pick-up. The server only allows it on or after the booking's CURRENT pick-up date (the customer's
                                  changed one if they moved it) and says so if it's too early. -->
                             <button type="button" class="resv-mark-pickedup-btn ar-ib ar-lb ar-go" title="Mark as picked up" aria-label="Mark {{ item.gown_name }} as picked up"
-                              data-item-id="{{ item.id }}"{% if r.balance_due > 0 %} data-balance="{{ r.balance_text }}" data-pay-url="{% url 'arabela_admin:payments' %}?open={{ r.id }}&amp;pay=cash"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Mark as picked up</button>
+                              data-item-id="{{ item.id }}"{% if r.balance_due > 0 %} data-balance="{{ r.balance_text }}" data-pay-url="{% url 'arabela_admin:payments' %}?open={{ r.id }}&amp;pay=cash"{% endif %}{% if item.late_pickup %} data-late="{{ item.late_pickup.amount }}" data-late-days="{{ item.late_pickup.days }}"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Mark as picked up</button>
                             {% elif item.stage == "Reserved" or item.stage == "Return" or item.stage == "Overdue" %}
                             <!-- Opens the "Mark as returned" window (partials/return_window.html): condition, repair and totals. -->
                             <button type="button" class="resv-mark-returned-btn ar-ib ar-lb ar-go" title="Mark as returned" aria-label="Mark {{ item.gown_name }} as returned"
@@ -1839,10 +1871,18 @@
                               data-rate="{{ r.late_fee_per_day }}" data-free-pickup="{{ item.free_pickup_date|date:'Y-m-d' }}" data-free-return="{{ item.free_return_date|date:'Y-m-d' }}" data-return-floor="{{ item.return_floor|date:'Y-m-d' }}" data-rental="{{ item.rental_date|date:'Y-m-d' }}" data-return="{{ item.return_date|date:'Y-m-d' }}"
                               data-orig-pickup="{{ item.scheduled_pickup|date:'Y-m-d' }}" data-orig-return="{{ item.scheduled_return|date:'Y-m-d' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 13.5v3M12 19h.01"/></svg>Set new event date</button>
                             {% endif %}
+                            {% if item.missed or item.effective_stage == "Overdue" %}
+                            <button type="button" class="call-open ar-ib ar-lb" title="Log call" aria-label="Log a call to {{ r.display_customer_name }}" data-url="{% url 'arabela_admin:reservation_call' r.id %}"
+                              data-customer="{{ r.display_customer_name }}" data-phone="{{ r.phone }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Log call</button>
+                            {% endif %}
                             {% include "arabela_admin/partials/ar_booking_buttons.html" with part="receipt" %}
                             <span class="ar-sp"></span>
                             <button type="button" class="ar-ib ar-more ar-lb" aria-haspopup="true" aria-expanded="false" aria-controls="ar-more-{{ item.id }}"
                               title="More you can do" aria-label="More actions for {{ item.gown_name }}">More<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
+                            {% if item.missed %}{% if admin_perms.cancel_bookings or not r.cancel_request %}
+                            <!-- Nobody came: the money is shown before anything is saved (partials/pickup_windows.html). -->
+                            <button type="button" class="ns-open ar-ib ar-lb ar-red" data-url="{% url 'arabela_admin:reservation_no_show' r.id %}" data-booking="{{ r.id }}" data-ref="{{ r.reference_code }}" data-customer="{{ r.display_customer_name }}"{% if not admin_perms.cancel_bookings %} data-request="{% url 'arabela_admin:cancel_request_create' r.id %}"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M4.9 4.9l14.2 14.2"/></svg>{% if admin_perms.cancel_bookings %}Mark as no-show{% else %}Request no-show{% endif %}</button>
+                            {% endif %}{% endif %}
                           </div>
                           </div>
 
@@ -1863,6 +1903,12 @@
                               {% include "arabela_admin/partials/ar_booking_buttons.html" with part="links" %}
                             </div>
                             <div class="ar-menu-danger">
+                              {% if item.can_report and admin_perms.report_not_returned %}
+                              <button type="button" class="nr-open ar-ib ar-lb" title="Report as not returned" data-url="{% url 'arabela_admin:item_not_returned' item.id %}" data-gown="{{ item.gown_name }}" data-customer="{{ r.display_customer_name }}" data-ref="{{ r.reference_code }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01"/></svg>Report as not returned</button>
+                              {% endif %}
+                              {% if item.not_returned and admin_perms.report_not_returned %}
+                              <button type="button" class="back-open ar-ib ar-lb" title="Gown came back" data-url="{% url 'arabela_admin:item_came_back' item.id %}" data-gown="{{ item.gown_name }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Gown came back</button>
+                              {% endif %}
                               {% if item.picked_up_on and item.stage != "Returned" and item.stage != "Cancelled" %}
                               <button type="button" class="resv-undo-pickup-btn ar-ib ar-lb" title="Undo pick-up" aria-label="Undo the pick-up of {{ item.gown_name }}"
                                 data-item-id="{{ item.id }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 103-7.7L3 8"/></svg>Undo pick-up</button>
@@ -1877,8 +1923,7 @@
                                 data-ref="{{ r.reference_code }}"
                                 data-customer="{{ r.display_customer_name }}"
                                 data-gowns="{{ item.gown_name }}"
-                                data-event="{{ item.cancel_event_text }}"
-                                data-reason="{{ item.cancel_default_reason }}">{% if admin_perms.cancel_bookings %}Cancel gown{% else %}Request cancellation{% endif %}</button>
+                                data-event="{{ item.cancel_event_text }}">{% if admin_perms.cancel_bookings %}Cancel gown{% else %}Request cancellation{% endif %}</button>
                               {% endif %}
                               {% include "arabela_admin/partials/ar_booking_buttons.html" with part="cancel" %}
                             </div>
@@ -1943,7 +1988,7 @@
                 {% endfor %}
                 {% if reservations %}
                 <div class="ar-empty" x-show="matchCount() === 0" x-cloak>
-                  <p class="text-gray-500 text-theme-sm dark:text-gray-400" x-text="focusDate !== '' ? (dateKind === 'booked' ? 'No booking made that day.' : dateKind === 'paid' ? 'No payment that day.' : 'No gown on that date.') : dateKind === 'paid' && words === '' ? 'No payments yet.' : words !== '' ? 'No match.' : (focusState === 'overdue' ? 'No overdue bookings.' : (focusState === 'active' ? 'No gown is out.' : 'No booking waiting for pick-up.'))"></p>
+                  <p class="text-gray-500 text-theme-sm dark:text-gray-400" x-text="focusDate !== '' ? (dateKind === 'booked' ? 'No booking made that day.' : dateKind === 'paid' ? 'No payment that day.' : 'No gown on that date.') : dateKind === 'paid' && words === '' ? 'No payments yet.' : words !== '' ? 'No match.' : (focusState === 'overdue' ? 'No overdue bookings.' : (focusState === 'active' ? 'No gown is out.' : (focusState === 'missed' ? 'No missed pick-ups.' : 'No booking waiting for pick-up.')))"></p>
                   <p class="mt-1 text-gray-500 dark:text-gray-400 text-theme-xs dark:text-gray-500" x-show="words !== ''">Finished rentals are not listed here. Look for them in <a href="{% url 'arabela_admin:rental_history' %}" class="font-medium text-brand-500 hover:text-brand-600">Rental History</a>.</p>
                 </div>
                 {% endif %}
@@ -3280,10 +3325,23 @@
     }
     function markPickedUp(btn) {
       if (btn.dataset.balance) { askForPayment(btn.dataset.balance, btn.dataset.payUrl); return; }
+      if (btn.dataset.late) {
+        var days = Number(btn.dataset.lateDays);
+        adminConfirm({ title: 'Late pick-up', message: days + (days === 1 ? ' day' : ' days') + ' late: \u20b1' + btn.dataset.late + ' is taken from the deposit.', confirmText: 'Mark as picked up', cancelText: 'Cancel', icon: 'warn' })
+          .then(function (ok) { if (ok) { savePickUp(btn); } });
+        return;
+      }
+      savePickUp(btn);
+    }
+    function savePickUp(btn) {
       btn.disabled = true;
       window.arabelaBusy.start('Saving\u2026');
       postJson('/admin-panel/api/reservation-items/' + btn.dataset.itemId + '/mark-picked-up/', {})
-        .then(arAfterChange)
+        .then(function (data) {
+          if (!data.late_fee) { return arAfterChange(); }
+          window.arabelaBusy.stop();
+          return adminAlert({ title: 'Marked as picked up', message: '\u20b1' + data.late_fee + ' late pick-up fee taken from the deposit.' }).then(arAfterChange);
+        })
         .catch(function (err) {
           window.arabelaBusy.stop();
           btn.disabled = false;

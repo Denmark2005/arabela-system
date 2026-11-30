@@ -53,6 +53,8 @@ class Base(TestCase):
         reservation = Reservation.objects.create(
             customer=customer or self.customer, customer_name="Denmark Concepcion", status=status,
             security_deposit=Decimal(2000 * gowns), reviewed_at=timezone.now() if verified else None)
+        Reservation.objects.filter(pk=reservation.pk).update(created_at=timezone.now() - timedelta(days=90))      # booked long before: nothing of the deposit goes back
+        reservation.refresh_from_db()
         items = []
         for n in range(gowns):
             gown = make_gown(number_from + n)
@@ -220,14 +222,12 @@ class CancelButtonTests(Base):
         self.assertIn(reverse("arabela_admin:reservation_cancel", args=[reservation.pk]), html)
         self.assertIn(f'data-ref="{reservation.reference_code}"', html)
         self.assertIn('class="cb-open-btn cb-open-btn--urgent"', html)      # the event is long over
-        self.assertIn('data-reason="no_show"', html)
         self.assertIn("days ago)", html)
         self.assertIn("&#8369;2,000.00", html)
 
     def test_a_booking_that_is_not_late_defaults_to_the_customer_asked(self):
         self.booking(days_late=-5)                                       # pick-up in 5 days
         html = self.page()
-        self.assertIn('data-reason="customer_asked"', html)
         self.assertIn('class="cb-open-btn"', html)
         self.assertNotIn('class="cb-open-btn cb-open-btn--urgent"', html)
         self.assertIn("(in 7 days)", html)
@@ -240,7 +240,7 @@ class CancelButtonTests(Base):
     def test_the_confirm_window_is_on_the_page(self):
         self.booking()
         html = self.page()
-        for text in ('id="cb-overlay"', "To confirm, type", "not refunded", "Keep booking"):
+        for text in ('id="cb-overlay"', "To confirm, type", "of the deposit is kept", "Keep booking"):
             self.assertIn(text, html)
 
 
@@ -254,13 +254,14 @@ class CancelBellTests(Base):
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["level"], "warning")
         self.assertIn("Cancel Gown 1 and 2 more", entries[0]["title"])
-        self.assertIn("are 1 day late for pick-up", entries[0]["title"])
+        days = 1 + (timezone.localtime().hour >= 17)                    # after 5 PM today's pick-up time is missed too
+        self.assertIn(f"are {days} day{'' if days == 1 else 's'} late for pick-up", entries[0]["title"])
 
     def test_after_the_event_date_it_turns_critical_and_asks_for_a_decision(self):
         reservation, _ = self.booking(days_late=21, gowns=2)
         [entry] = self.late()
         self.assertEqual(entry["level"], "critical")
-        self.assertIn("never picked up the gowns and the event date passed 19 days ago. Cancel booking", entry["title"])
+        self.assertIn("never picked up the gowns and the event date passed 19 days ago. Mark as no-show", entry["title"])
         self.assertIn(reservation.reference_code, entry["title"])
         self.assertIn(reservation.reference_code, entry["url"])
         self.assertTrue(entry["key"].endswith(":decide"))                 # a new key, so the escalation is announced again
@@ -304,7 +305,7 @@ class CancelledRecordsTests(Base):
         self.cancel(reservation, note="Called twice")
         _, records = self.records()
         record = records[reservation.reference_code]
-        self.assertEqual(record["progress"], "Cancelled")
+        self.assertEqual(record["progress"], "No-show")
         self.assertEqual(record["depositStatus"], "Paid, not refunded")
         cancel = record["cancel"]
         self.assertEqual(cancel["by"], "Staff (Maria Cruz)")

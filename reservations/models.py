@@ -98,6 +98,9 @@ class Reservation(models.Model):
     # A gown of this booking was changed before pick-up (reservations/gown_changes.py): money paid over the new rental is held for the
     # customer and goes back with the deposit (reservations/ledger.py). db_default: see channel.
     gown_changed = models.BooleanField(default=False, db_default=False)
+    # What the cancellation rule gives back of the security deposit, saved when the booking is cancelled (reservations/pickup_rules.py). Empty: not
+    # cancelled, or cancelled before the rule (the shop keeps the deposit unless staff return it).
+    deposit_rule_back = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     notes = models.TextField(blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
     # Set once staff releases the deposit back to the customer (a separate, later step
@@ -759,6 +762,13 @@ class ReservationItem(models.Model):
     # A gown the shop cancelled while the booking carried on (under the refund rule): its rental is no longer counted, and rental already paid for it
     # is given back. False = not cancelled, or cancelled before the rule (its rental stays counted).
     rental_dropped = models.BooleanField(default=False, db_default=False)
+    # Nobody picked it up and staff marked it a no-show (the line is Cancelled). Shown as "No-show", and remembered for this customer.
+    no_show = models.BooleanField(default=False, db_default=False)
+    # Reported as not returned (reservations/not_returned.py): the line is closed like a Returned one -- nothing holds the gown -- but it never came
+    # back, and a replacement charge stands instead of the overdue fee.
+    not_returned = models.BooleanField(default=False, db_default=False)
+    # A gown that came back after being reported: the overdue days charged stop here, so they never cost more than the replacement charge did.
+    overdue_cap_days = models.PositiveIntegerField(null=True, blank=True)
     # Bumped on every save (creation + every staff stage/date edit) -- lets the
     # customer's "new activity" badge tell freshly-changed items apart from ones
     # they've already seen, without a separate read/unread table.
@@ -829,6 +839,27 @@ class ReservationItem(models.Model):
         if today <= self.return_date:
             return 0
         return max(1, (today - ledger.agreed_return(self)).days)
+
+    @property
+    def shows_no_show(self):
+        """Marked as a no-show, or (from before gowns were marked one by one) part of a booking cancelled as "not picked up"."""
+        if self.no_show:
+            return True
+        reservation = self.reservation
+        if reservation.status != Reservation.Status.CANCELLED or self.stage == self.Stage.CANCELLED:
+            return False
+        record = getattr(reservation, "cancel_record", None)
+        return bool(record and record.reason == "no_show" and not record.rule)
+
+    @property
+    def missed_pickup_days(self):
+        """Pick-up days this gown has missed (reservations/pickup_rules.py) while its booking is running, else 0: what the customer's pages say."""
+        from reservations import pickup_rules
+        if self.stage != self.Stage.PICKUP or self.reservation.status not in (
+            Reservation.Status.CONFIRMED, Reservation.Status.ACTIVE, Reservation.Status.OVERDUE,
+        ):
+            return 0
+        return pickup_rules.missed_days(self)
 
     @property
     def is_ready_for_pickup(self):
@@ -977,6 +1008,7 @@ class CancellationRecord(models.Model):
         # what staff choose in the admin
         NOT_PICKED_UP = 'no_show', 'Gown not picked up'
         CUSTOMER_ASKED = 'customer_asked', 'Customer asked to cancel'
+        SHOP = 'shop', 'The shop could not give the gown'
         OTHER = 'other', 'Other'
 
     class Decision(models.TextChoices):
@@ -989,6 +1021,9 @@ class CancellationRecord(models.Model):
     reason = models.CharField(max_length=20, choices=Reason.choices)
     note = models.CharField(max_length=150, blank=True, default='')        # the customer's own words ("Other"), or the staff note
     cancelled_at = models.DateTimeField(default=timezone.now)
+    # Which part of the cancellation rule decided the deposit (reservations/pickup_rules.py), and the pick-up days it counted. Empty: before the rule.
+    rule = models.CharField(max_length=12, blank=True, default='', db_default='')
+    missed_days = models.PositiveIntegerField(default=0, db_default=0)
     # The customer asking the shop to consider returning the deposit (while cancelling, or in the days after).
     asked_at = models.DateTimeField(null=True, blank=True)
     ask_note = models.CharField(max_length=150, blank=True, default='')
@@ -1379,7 +1414,15 @@ class Deduction(models.Model):
         RECORDED = 'Recorded', 'Recorded'
         VOID = 'Void', 'Void'
 
+    class Kind(models.TextChoices):
+        CHARGE = '', 'Charge'                          # damage, a stain: typed by staff
+        LATE_PICKUP = 'late_pickup', 'Late pick-up'
+        NO_SHOW = 'no_show', 'No-show'
+        REPLACEMENT = 'replacement', 'Replacement'     # a gown reported as not returned
+
     reservation = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name='deductions')
+    kind = models.CharField(max_length=12, choices=Kind.choices, blank=True, default='', db_default='')
+    item = models.ForeignKey('reservations.ReservationItem', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     reason = models.CharField(max_length=200)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
@@ -1713,3 +1756,48 @@ def _delete_photo_file(sender, instance, **kwargs):
     except Exception:       # noqa: BLE001 -- a file that cannot be removed must never stop the row being removed; the cleanup reports leftovers
         import logging
         logging.getLogger(__name__).warning("An ID photo file could not be deleted (check %s)", instance.id_check_id)
+
+
+class CallLog(models.Model):
+    """A phone call staff made to a customer about a booking (a missed pick-up, an overdue gown): the shop's proof that it tried to reach them."""
+
+    reservation = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name='calls')
+    answered = models.BooleanField()
+    note = models.CharField(max_length=150, blank=True, default='')
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    by_name = models.CharField(max_length=150, blank=True, default='')
+    request_id = models.CharField(max_length=40, unique=True, null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f'{self.reservation_id}: {"answered" if self.answered else "no answer"}'
+
+
+class NotReturnedReport(models.Model):
+    """A gown reported as not returned (reservations/not_returned.py): what replacing it costs, and whether the customer may book again. Kept
+    when the gown comes back later (came_back_at)."""
+
+    reservation = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name='not_returned_reports')
+    item = models.ForeignKey(ReservationItem, on_delete=models.CASCADE, related_name='not_returned_reports')
+    replacement_value = models.DecimalField(max_digits=10, decimal_places=2)
+    deduction = models.ForeignKey(Deduction, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    block_customer = models.BooleanField(default=False)
+    note = models.CharField(max_length=300, blank=True, default='')
+    reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    reported_by_name = models.CharField(max_length=150, blank=True, default='')
+    reported_at = models.DateTimeField(default=timezone.now)
+    request_id = models.CharField(max_length=40, unique=True, null=True, blank=True)
+    came_back_at = models.DateTimeField(null=True, blank=True)
+    came_back_by_name = models.CharField(max_length=150, blank=True, default='')
+    unblocked_at = models.DateTimeField(null=True, blank=True)
+    unblocked_by_name = models.CharField(max_length=150, blank=True, default='')
+
+    class Meta:
+        ordering = ['reported_at', 'id']
+
+    def __str__(self):
+        return f'{self.reservation_id}: not returned, {self.replacement_value}'
+

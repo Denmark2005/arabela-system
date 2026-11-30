@@ -35,6 +35,8 @@ def _make_gown(n=1, **overrides):
     return Gown.objects.create(**defaults)
 
 
+from arabela_admin.morning import in_the_morning
+
 class GownBlockCreateOverlapTests(TestCase):
     """`gown_block_create_view` (arabela_admin/views.py) -- bug #8 from the original
     audit: staff used to be able to block the same gown for overlapping date ranges
@@ -4131,6 +4133,7 @@ class ScheduleActionsTests(TestCase):
 
     # ---- the remarks (one definition for both pages) -----------------------------------------------
     def test_pickup_remarks_count_down_then_go_late(self):
+        in_the_morning(self)
         cases = {3: "Pick-up in 3 days", 1: "Pick-up in 1 day", 0: "Pick up today", -2: "2 days late for pick-up"}
         for offset, text in cases.items():
             with self.subTest(offset=offset):

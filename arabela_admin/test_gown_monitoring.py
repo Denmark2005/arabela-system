@@ -34,6 +34,8 @@ def long_day(day):
     return f"{day:%A}, {day:%B} {day.day}, {day.year}"
 
 
+from arabela_admin.morning import in_the_morning
+
 class Base(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -588,6 +590,7 @@ class FewQuestionsTests(Base):
 # ------------------------------------------------------------------------------------------------------------------ the customer's side
 class CustomerSideTests(Base):
     def test_the_customers_pages_say_ready_only_once_staff_marked_it(self):
+        in_the_morning(self)
         item = self.book(0, 3, customer=self.customer)
         self.client.force_login(self.customer)
         listing = self.client.get(reverse("gowns:orders")).content.decode()

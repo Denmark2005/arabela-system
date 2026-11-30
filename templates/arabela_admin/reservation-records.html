@@ -73,6 +73,9 @@
       .rr-dot--done { background: #667085; }
       .rr-dot--rejected { background: #dd2590; }
       .rr-dot--cancelled { background: transparent; border: 2px solid #98a2b3; box-sizing: border-box; box-shadow: none; }
+      .rr-dot--repair { background: #0e9384; }
+      .rr-dot--lost { background: #912018; }
+      .rr-dot--noshow { background: #475467; }
       .rr-dot--other { background: #98a2b3; }
 
       /* customer | rental dates | arrow. Every column is fixed or has a minimum, never "auto" (an auto column is sized per row and the column titles
@@ -581,7 +584,7 @@
 
           records: JSON.parse(document.getElementById('reservation-records-data').textContent),
           ranges: JSON.parse(document.getElementById('reservation-records-ranges').textContent),
-          progressOptions: ['Pending approval', 'Awaiting pickup', 'With customer', 'Partly returned', 'Overdue', 'Not picked up', 'Completed', 'Rejected', 'Cancelled'],
+          progressOptions: ['Pending approval', 'Awaiting pickup', 'With customer', 'Partly returned', 'Overdue', 'Not picked up', 'Completed', 'Returned with repair', 'Not returned', 'No-show', 'Rejected', 'Cancelled'],
 
           search: '',
           // The "On this date" bar: one exact day and what it means (pick-up / return / event). Combines with every other filter.
@@ -736,11 +739,12 @@
             }
           },
 
-          // The colour of a booking's status circle, and its words for the hover. One colour for each of the nine (see progressOptions).
+          // The colour of a booking's status circle, and its words for the hover. One colour for each of them (see progressOptions).
           statusKind(progress) {
             return ({
               'Pending approval': 'pending', 'Awaiting pickup': 'pickup', 'With customer': 'out', 'Partly returned': 'partly',
               'Overdue': 'overdue', 'Not picked up': 'missed', 'Completed': 'done', 'Rejected': 'rejected', 'Cancelled': 'cancelled',
+              'Returned with repair': 'repair', 'Not returned': 'lost', 'No-show': 'noshow',
             })[progress] || 'other';
           },
           statusTip(progress) {
@@ -754,6 +758,9 @@
               'Completed': 'Completed: every gown is back',
               'Rejected': 'Rejected: the payment was not accepted',
               'Cancelled': 'Cancelled: the booking was cancelled',
+              'Returned with repair': 'Returned with repair: back, and a gown needs repair',
+              'Not returned': 'Not returned: a gown was reported as not returned',
+              'No-show': 'No-show: nobody picked the gown up',
             })[progress] || progress;
           },
 
@@ -824,7 +831,7 @@
 
           matches(r) {
             if (!this.inCustomerScope(r)) { return false; }
-            if (this.statusFilter !== 'All' && r.progress !== this.statusFilter) { return false; }
+            if (this.statusFilter !== 'All' && r.progress !== this.statusFilter && !(this.statusFilter === 'Cancelled' && r.progress === 'No-show')) { return false; }
             if (this.reasonFilter === '__asked' && !(r.cancel && r.cancel.waiting)) { return false; }
             if (this.reasonFilter !== 'All' && this.reasonFilter !== '__asked' && !(r.cancel && r.cancel.reason === this.reasonFilter)) { return false; }
             if (this.receiptFilter === 'has' && (r.paymentIncomplete || !(r.depositStatus === 'Held' || r.depositStatus === 'Return due' || r.depositStatus === 'Returned'))) { return false; }
@@ -958,7 +965,7 @@
           // Card counts follow the customer filter too, so arriving from Client List
           // shows THAT customer's totals.
           countFor(mode) {
-            if (mode === 'cancelled') { return this.scopedRecords.filter(r => r.progress === 'Cancelled').length; }
+            if (mode === 'cancelled') { return this.scopedRecords.filter(r => r.progress === 'Cancelled' || r.progress === 'No-show').length; }
             if (mode === 'needs') { return this.scopedRecords.filter(r => this.needsReceipt(r)).length; }
             const range = this.dateRange(mode);
             return this.scopedRecords.filter(r => this.inRange(r, range)).length;
@@ -1031,7 +1038,9 @@
             switch (progress) {
               case 'Completed': return 'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500';
               case 'Overdue':
+              case 'Not returned':
               case 'Rejected': return 'bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500';
+              case 'Returned with repair':
               case 'Pending approval':
               case 'Not picked up': return 'bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400';
               case 'With customer':
@@ -1114,13 +1123,13 @@
             return ({ 'Pick-up': 'Waiting for pick-up', 'Reserved': 'With customer', 'Return': 'With customer' })[stage] || stage;
           },
           stageTone(stage) {
-            return ({ 'Reserved': 'is-info', 'Return': 'is-info', 'Overdue': 'is-bad', 'Not picked up': 'is-bad', 'Returned': 'is-ok', 'Cancelled': 'is-bad' })[stage] || 'is-neutral';
+            return ({ 'Reserved': 'is-info', 'Return': 'is-info', 'Overdue': 'is-bad', 'Not picked up': 'is-bad', 'Returned': 'is-ok', 'Cancelled': 'is-bad', 'Returned with repair': 'is-ok', 'Not returned': 'is-bad', 'No-show': 'is-bad' })[stage] || 'is-neutral';
           },
 
           // The small circle before a gown, the same colours as the status circles on the list: waiting for pick-up = green, with the customer = blue,
           // late = red, back = grey, cancelled = an empty ring.
           stageDot(stage) {
-            return ({ 'Reserved': 'is-out', 'Return': 'is-out', 'Overdue': 'is-late', 'Not picked up': 'is-missed', 'Returned': 'is-done', 'Cancelled': 'is-void' })[stage] || 'is-wait';
+            return ({ 'Reserved': 'is-out', 'Return': 'is-out', 'Overdue': 'is-late', 'Not picked up': 'is-missed', 'Returned': 'is-done', 'Cancelled': 'is-void', 'Returned with repair': 'is-done', 'Not returned': 'is-late', 'No-show': 'is-missed' })[stage] || 'is-wait';
           },
           // "3 with customer, 1 back": how many gowns are in each state, in a fixed order (display only).
           gownSummary(record) {
@@ -1281,7 +1290,7 @@
           },
 
           refreshPaymentFlag(record) {
-            if (!record || !record.staffRecorded || record.awaitingPayment || record.progress === 'Cancelled') { return; }
+            if (!record || !record.staffRecorded || record.awaitingPayment || record.progress === 'Cancelled' || record.progress === 'No-show') { return; }
             const labels = new Set(record.receipts.map(x => x.covers));
             record.paymentIncomplete = !(labels.has('Rental + deposit') || (labels.has('Rental') && labels.has('Deposit')));
           },
@@ -2610,6 +2619,9 @@
                       <li><span class="ar-dot rr-dot--overdue"></span><span><b>Overdue:</b> a gown is past its return date.</span></li>
                       <li><span class="ar-dot rr-dot--missed"></span><span><b>Not picked up:</b> the return date passed and nobody collected the gown.</span></li>
                       <li><span class="ar-dot rr-dot--done"></span><span><b>Completed:</b> every gown is back.</span></li>
+                      <li><span class="ar-dot rr-dot--repair"></span><span><b>Returned with repair:</b> back, and a gown needs repair.</span></li>
+                      <li><span class="ar-dot rr-dot--lost"></span><span><b>Not returned:</b> a gown was reported as not returned.</span></li>
+                      <li><span class="ar-dot rr-dot--noshow"></span><span><b>No-show:</b> nobody picked the gown up.</span></li>
                       <li><span class="ar-dot rr-dot--rejected"></span><span><b>Rejected:</b> the payment was not accepted.</span></li>
                       <li><span class="ar-dot rr-dot--cancelled"></span><span><b>Cancelled:</b> the booking was cancelled (empty ring).</span></li>
                     </ul>

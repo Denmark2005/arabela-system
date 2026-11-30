@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from gowns import availability, deposit, late_fee
 from gowns.models import COOLDOWN_DAYS, Gown, GownUnavailability
-from reservations import ledger, payments
+from reservations import ledger, not_returned, payments
 from reservations.models import IdentityCheck, Payment, Reservation, ReservationItem, ReservationStatusEvent
 
 DEPOSIT_PER_GOWN = Decimal("2000")          # only the starting default: the amount really used is the owner's setting (gowns/deposit.py)
@@ -234,6 +234,12 @@ def lock_and_check(lines, *, now, is_owner):
 
 
 # ---------------------------------------------------------------- payment
+def check_not_blocked(account, phone, is_owner):
+    """A customer whose rented gown was not returned, and who was blocked, can be booked only by the owner (reservations/not_returned.py)."""
+    if not is_owner and not_returned.blocking_report(account.pk if account is not None else None, phone) is not None:
+        raise BookingError(not_returned.BLOCKED_STAFF, status=403)
+
+
 def booked_fee(lines, rate) -> Decimal:
     """What the booked days outside the free days cost for these judged lines (lock_and_check): an early pick-up and a later return."""
     return Decimal(sum(sum(availability.extra_days(line["event"], line["pickup"], line["return_date"])) for line in lines) * int(rate))
@@ -280,6 +286,8 @@ def record_booking(*, recorded_by, is_owner, staff_name, channel, name, phone, a
         raise BookingError("Only walk-in bookings can be recorded here. Bookings from the website come in by themselves.")
     note = re.sub(r"\s+", " ", note or "").strip()[:NOTE_MAX]
     check_payment(payment=payment, lines=lines)
+    if online_attempt is None:                  # (one paid online was checked before its payment page opened)
+        check_not_blocked(account, phone, is_owner)
     if online_attempt is None and method != Payment.Method.CASH:
         raise BookingError("Choose Cash or Pay online. If this page has been open for a while, refresh it.")
     if notebook_number:

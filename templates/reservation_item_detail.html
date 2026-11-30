@@ -276,8 +276,13 @@
                 </span>
               {% elif variation == "cancelled" %}
                 <span class="mb-6 inline-flex w-fit items-center gap-1.5 rounded-full bg-neutral-100 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-widest text-neutral-600">
-                  <span class="material-symbols-outlined text-[14px]">cancel</span>
-                  {% if gown_cancelled %}Gown Cancelled{% else %}Reservation Cancelled{% endif %}
+                  <span class="material-symbols-outlined text-[14px]">{% if item.shows_no_show %}person_off{% else %}cancel{% endif %}</span>
+                  {% if item.shows_no_show %}No-show{% elif gown_cancelled %}Gown Cancelled{% else %}Reservation Cancelled{% endif %}
+                </span>
+              {% elif variation == "returned" and item.not_returned %}
+                <span class="mb-6 inline-flex w-fit items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-widest text-red-600">
+                  <span class="material-symbols-outlined text-[14px]">error</span>
+                  Not Returned
                 </span>
               {% elif variation == "returned" %}
                 <span class="mb-6 inline-flex w-fit items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-600 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-widest">
@@ -289,6 +294,11 @@
                   <span class="mb-6 inline-flex w-fit items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-widest text-red-600">
                     <span class="material-symbols-outlined text-[14px]">warning</span>
                     Return Overdue
+                  </span>
+                {% elif variation == "accepted" and item.missed_pickup_days %}
+                  <span class="mb-6 inline-flex w-fit items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-widest text-red-600">
+                    <span class="material-symbols-outlined text-[14px]">warning</span>
+                    Pick-up Missed
                   </span>
                 {% elif item.stage == "Pick-up" and item.is_ready_for_pickup %}
                   <span class="mb-6 inline-flex w-fit items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-widest text-emerald-600">
@@ -340,6 +350,14 @@
                 </div>
                 {% if item.shown_return_date != item.return_date %}
                   <p class="text-sm text-secondary/70">You planned to return it on {{ item.shown_return_date|date:"M d" }}. Returning it until {{ item.return_date|date:"M d" }} is free.</p>
+                {% endif %}
+                {% if variation == "accepted" and item.missed_pickup_days %}
+                  <div class="mt-1 border-l-2 border-[#d92d20] bg-[#fef3f2] px-4 py-3 text-sm text-[#b42318]" id="missed-note" role="status">
+                    <p class="font-semibold">You missed your pick-up</p>
+                    <p class="mt-1 text-[0.8125rem] leading-relaxed text-[#b42318]/85">
+                      Pick-up is 1:00&ndash;5:00 PM. Please come to Arabela as soon as possible.{% if reservation.late_fee_per_day %} PHP {{ reservation.late_fee_per_day|floatformat:"0g" }} is taken from your security deposit for each pick-up day you miss (a day already charged is not charged again).{% endif %} The shop can also mark the gown as a no-show.
+                    </p>
+                  </div>
                 {% endif %}
                 {% with late_days=item.overdue_days_now %}
                 {% if late_days and variation == "accepted" %}
@@ -403,7 +421,12 @@
                 </p>
               {% endif %}
 
-              {% if variation == "returned" %}
+              {% if variation == "returned" and item.not_returned %}
+                <div class="border-l-2 border-[#d92d20] bg-[#fef3f2] p-6 text-sm text-[#b42318]">
+                  <p class="text-[0.6875rem] font-semibold uppercase tracking-[0.1rem]">Not returned</p>
+                  <p class="mt-2 leading-relaxed">This gown was reported as not returned, so its replacement value is charged to you, starting with your security deposit.{% if money.balance_due > 0 %} <strong>PHP {{ money.balance_due|floatformat:"2g" }} is still to pay.</strong>{% endif %} Please bring the gown back or contact Arabela.</p>
+                </div>
+              {% elif variation == "returned" %}
                 <div class="flex flex-col gap-2">
                   <label class="text-[0.6875rem] font-semibold uppercase tracking-[0.1rem] text-secondary/60">Returned On</label>
                   <div class="text-lg font-semibold">{{ item.returned_on|date:"M d, Y" }}</div>
@@ -417,10 +440,10 @@
               {% elif variation == "rejected" or variation == "cancelled" %}
                 <div class="{% if variation == 'rejected' %}bg-red-50 border-red-200{% else %}bg-neutral-50 border-neutral-200{% endif %} border-l-2 p-6">
                   <label class="mb-2 block text-[0.6875rem] font-semibold uppercase tracking-[0.1rem] {% if variation == 'rejected' %}text-red-800{% else %}text-neutral-600{% endif %}">
-                    {% if variation == "rejected" %}Reason for rejection{% elif gown_cancelled %}Cancelled gown{% else %}Cancelled reservation{% endif %}
+                    {% if variation == "rejected" %}Reason for rejection{% elif item.shows_no_show %}No-show{% elif gown_cancelled %}Cancelled gown{% else %}Cancelled reservation{% endif %}
                   </label>
                   <p class="text-sm leading-relaxed {% if variation == 'rejected' %}text-red-700/80{% else %}text-secondary/70{% endif %}">
-                    {% if variation == "rejected" %}{{ rejection_reason|default:"No specific reason was provided. Please contact us if you'd like more details." }}{% elif gown_cancelled %}Arabela cancelled this gown, so it will not be fulfilled. The rest of your reservation is unchanged. Please check your Messages for the reason, or contact Arabela if you have any questions.{% else %}This reservation was cancelled and will not be fulfilled.{% endif %}
+                    {% if variation == "rejected" %}{{ rejection_reason|default:"No specific reason was provided. Please contact us if you'd like more details." }}{% elif item.shows_no_show %}This gown was not picked up, so it was marked as a no-show. Please check your Messages for what was kept from your deposit and what is returned, or contact Arabela if you have any questions.{% elif gown_cancelled %}Arabela cancelled this gown, so it will not be fulfilled. The rest of your reservation is unchanged. Please check your Messages for the reason, or contact Arabela if you have any questions.{% else %}This reservation was cancelled and will not be fulfilled.{% endif %}
                   </p>
                   {% if deposit_request and variation == "cancelled" and not gown_cancelled %}
                   <a href="#payments" class="mt-3 inline-block text-xs font-semibold uppercase tracking-[0.1rem] text-[#dc2626] underline underline-offset-4">{% if deposit_request.state == "can_ask" %}Ask for your deposit back{% elif deposit_request.state == "waiting" %}Deposit request: waiting{% else %}See the answer about your deposit{% endif %}</a>

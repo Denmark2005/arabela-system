@@ -35,6 +35,8 @@ PENDING, WAITING, OUT, OVERDUE, RETURNED, MISSED = (
     "Pending approval", "Waiting for pick-up", "Out with customer", "Overdue", "Returned", "Not picked up")
 
 
+from arabela_admin.morning import in_the_morning
+
 class HistoryBase(ActiveDropdownBase):
     def page(self):
         response = self.client.get(URL)
@@ -102,16 +104,18 @@ class StatusTests(HistoryBase):
                 self.assertEqual((view["kind"], view["tip"], view["dot"]), (kind, tip, rental_history.DOTS[kind]))
 
     def test_the_six_statuses_each_have_their_own_colour_and_circle(self):
-        self.assertEqual(list(rental_history.LOOK), [PENDING, WAITING, OUT, OVERDUE, RETURNED, MISSED])      # the order of the buttons
+        self.assertEqual(list(rental_history.LOOK), [PENDING, WAITING, OUT, OVERDUE, RETURNED, MISSED, rental_history.REPAIR, rental_history.LOST,
+                                                     rental_history.NO_SHOW])                                  # the order of the buttons
         kinds = [kind for kind, _ in rental_history.LOOK.values()]
-        self.assertEqual(len(set(kinds)), 6)
-        self.assertEqual(len({rental_history.DOTS[kind] for kind in kinds}), 6)
+        self.assertEqual(len(set(kinds)), 9)
+        self.assertEqual(len({rental_history.DOTS[kind] for kind in kinds}), 9)
         self.assertTrue(all(tip for _, tip in rental_history.LOOK.values()))
         css = TEMPLATE.read_text(encoding="utf8")
         for kind in kinds:
             self.assertIn(f".rh-chip--{kind} {{", css, kind)
 
     def test_the_short_line_under_the_status_uses_the_words_of_active_reservations(self):
+        in_the_morning(self)
         items = self.every_kind()
         _, today_pickup = self.one("Today Pickup", 0, 4, P)
         _, late_pickup = self.one("Late Pickup", -1, 3, P)
@@ -148,7 +152,7 @@ class StatusTests(HistoryBase):
         response, html = self.page()
         records = json.loads(re.search(r'<script id="rental-records-data" type="application/json">(.*?)</script>', html, re.S).group(1))
         self.assertEqual([r["status"] for r in records], [i.history_status for i in response.context["rental_items"]])
-        self.assertEqual(sorted(r["status"] for r in records), sorted(rental_history.LOOK))
+        self.assertEqual(sorted(r["status"] for r in records), sorted([PENDING, WAITING, OUT, OVERDUE, RETURNED, MISSED]))
         for record in records:
             self.assertEqual(set(record), {"status", "q", "category", "channel", "gown"})          # what the list filters read
 
@@ -375,7 +379,7 @@ class OneCardTests(HistoryBase):
                 self.assertIn("x-text=\"countFor('%s')\"" % status, group)
                 self.assertIn('title="%s"' % tip, group)
                 self.assertIn(rental_history.DOTS[kind], group)
-        self.assertEqual(group.count('class="ar-filter'), 7)
+        self.assertEqual(group.count('class="ar-filter'), 10)
         self.assertEqual(group.count("ar-filter--hot"), 1)                          # only Overdue shouts
 
     def test_the_list_and_the_counts_update_by_themselves(self):

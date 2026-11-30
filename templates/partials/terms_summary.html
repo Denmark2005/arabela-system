@@ -8,7 +8,7 @@ The amounts follow the owner's settings (gowns/context_processors.py).
   <ol class="ara-terms__keys-list">
     <li>
       <span class="ara-terms__num" aria-hidden="true">1</span>
-      <p><strong>Security deposit.</strong> {{ site_deposit_php_short }} for every gown. It comes back to you after the return, less any fees and damage.</p>
+      <p><strong>Security deposit.</strong> {{ site_deposit_php_short }} for every gown. It is refundable: it comes back to you after the return, less any fees and damage. Cancelling follows number 7.</p>
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">2</span>
@@ -20,7 +20,7 @@ The amounts follow the owner's settings (gowns/context_processors.py).
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">4</span>
-      <p><strong>Late return.</strong> {{ site_late_fee_php_short }} per gown for every day after your booked return date, taken from your deposit.</p>
+      <p><strong>Pick-up and return, 1:00 to 5:00 PM.</strong> Each pick-up day you miss, and each day after your booked return date, costs {{ site_late_fee_php_short }} per gown, taken from your deposit.</p>
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">5</span>
@@ -28,11 +28,11 @@ The amounts follow the owner's settings (gowns/context_processors.py).
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">6</span>
-      <p><strong>Damaged or lost gown.</strong> The charge depends on how bad the damage is. It is taken from your deposit, and anything over it is paid at the shop. For a lost gown, the amount is agreed with you at the shop.</p>
+      <p><strong>Damaged, lost or not returned.</strong> The charge depends on how bad the damage is. It is taken from your deposit, and anything over it is paid at the shop. A lost gown, or one 7 or more days overdue, is charged at its replacement value.</p>
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">7</span>
-      <p><strong>Cancelling a confirmed booking.</strong> Its security deposit is not refunded; everything else you paid is returned to you. You may ask the shop to consider returning the deposit within 3 days, but it is not promised.</p>
+      <p><strong>Cancelling: when the deposit is refunded.</strong> All of it within 24 hours of booking (before your pick-up time ends). Booked 9 days or fewer before pick-up: all of it if you cancel before the pick-up day, then {{ site_late_fee_php_short }} per gown per day is kept. Booked 10 days or more before: not refunded, though you may ask within 3 days (not promised). Your rental is always returned. Not coming can be marked as a no-show.</p>
     </li>
   </ol>
   <p class="ara-terms__keys-note">These are only the main points. The full Terms and Conditions follow. Please read them to the end.</p>

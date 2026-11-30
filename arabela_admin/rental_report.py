@@ -23,7 +23,8 @@ FILE_KINDS = {"pdf": "PDF", "excel": "Excel"}
 
 # A gown counts in "Top rented gowns" and "Rentals by category" once it is a real rental: approved and waiting, out, or back. A pending request and a gown
 # nobody picked up do not.
-RENTED = (rental_history.WAITING, rental_history.OUT_NOW, rental_history.OVERDUE, rental_history.RETURNED)
+RENTED = (rental_history.WAITING, rental_history.OUT_NOW, rental_history.OVERDUE, rental_history.RETURNED, rental_history.REPAIR,
+          rental_history.LOST)
 
 TOP = 5
 SEARCH_MAX, CATEGORY_MAX, GOWN_MAX = 100, 60, 200
@@ -265,9 +266,10 @@ def _cancelled_gowns(period):
     gowns = (
         ReservationItem.objects.exclude(reservation__status=Reservation.Status.REJECTED)
         .filter(Q(stage=ReservationItem.Stage.CANCELLED) | Q(reservation__status=Reservation.Status.CANCELLED))
-        .only("id", "stage", "rental_date", "return_date", "event_date", "picked_up_on", "returned_on")
+        .exclude(no_show=True)                          # a no-show is listed under its own status
+        .select_related("reservation__cancel_record")
     )
-    return sum(1 for gown in gowns if period.holds(day_of(gown, period.kind)))
+    return sum(1 for gown in gowns if not gown.shows_no_show and period.holds(day_of(gown, period.kind)))
 
 
 def _no_money():

@@ -787,6 +787,28 @@
             if (wasHidden) { box.classList.remove('is-in'); void box.offsetWidth; box.classList.add('is-in'); }
         }
 
+        // What cancelling would cost for the earliest pick-up day in the bag (reservations/pickup_rules.py decides it the same way): booked 10
+        // days or more before it, the deposit is not refunded after the first 24 hours; 9 days or fewer, it is refunded before the pick-up day.
+        function showCancelRule(list) {
+            var box = document.getElementById('reservation-cancel-rule');
+            if (!box) return;
+            var first = null;
+            (list || []).forEach(function (it) {
+                if (!window.arabelaHasRentalDates(it)) return;
+                var pickup = window.arabelaExtraDays(it).pickup;
+                if (pickup && (!first || pickup < first)) first = pickup;
+            });
+            if (!first) { box.hidden = true; return; }
+            var lead = dayNumber(first) - dayNumber(new Date());
+            var free = 'Free within 24 hours of booking, while your pick-up time (1:00\u20135:00 PM) has not ended.';
+            var text = lead >= 10
+                ? free + ' After that the security deposit is not refunded, because you are booking ' + lead + ' days before your pick-up.'
+                : free + ' Cancel before your pick-up day (' + shortDay(first) + ') and your security deposit is refunded. On the pick-up day or later, '
+                    + formatPesoInt(FEE_PER_DAY) + ' a day for each gown is kept from it.';
+            document.getElementById('reservation-cancel-rule-text').textContent = text + ' Rental you paid is always returned.';
+            box.hidden = false;
+        }
+
         var data = null;
         if (raw) {
             try {
@@ -802,6 +824,7 @@
             root.innerHTML =
                 '<p class="text-sm text-secondary">No items in your selection. Return to the shop and add pieces first.</p>';
             showDeduction([], 0);
+            showCancelRule([]);
             setTotals(0, 0, 0, 0);
             var confirmBtn = document.getElementById('confirm-rental-btn');
             if (confirmBtn) confirmBtn.disabled = true;
@@ -905,6 +928,7 @@
         // The saved selection remembers the deposit it was made with; the checkout always shows what the owner asks NOW.
         var liveDeposit = (Number(data.itemCount) || 0) * DEPOSIT_PER_ITEM;
         showDeduction(items, liveDeposit);                     // first: the totals count what is over the deposit
+        showCancelRule(items);
         setTotals(data.subtotal, liveDeposit, (Number(data.subtotal) || 0) + liveDeposit, data.itemCount);
 
         // Tell the page which gowns still block checkout (no dates, or a size still to choose), so Confirm Rental can be

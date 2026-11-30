@@ -23,7 +23,8 @@
   data-event="{{ r.cancel_event_text }}"
   data-deposit="&#8369;{{ r.security_deposit|floatformat:'2g' }}"
   data-back="{{ r.cancel_back }}"
-  data-reason="{{ r.cancel_default_reason }}">{% if admin_perms.cancel_bookings %}Cancel booking{% else %}Request cancellation{% endif %}</button>
+  data-kept="{{ r.cancel_kept }}"
+  data-back-shop="{{ r.cancel_back_shop }}">{% if admin_perms.cancel_bookings %}Cancel booking{% else %}Request cancellation{% endif %}</button>
 {% endif %}{% if r.show_cancel_unpicked and not r.cancel_request or r.show_cancel_unpicked and admin_perms.cancel_bookings %}
 <!-- A booking where some gowns went out or came back, so it can't be cancelled whole: one button cancels every gown nobody picked up. The
      exact gowns are sent, so one that changed since this page loaded is refused instead of cancelled by surprise. -->
@@ -34,6 +35,5 @@
   data-ref="{{ r.reference_code }}"
   data-customer="{{ r.display_customer_name }}"
   data-gowns="{{ r.unpicked_names }}"
-  data-event="{{ r.unpicked_event_text }}"
-  data-reason="{{ r.unpicked_default_reason }}">{% if admin_perms.cancel_bookings %}Cancel all not picked up ({{ r.unpicked_count }}){% else %}Request cancellation ({{ r.unpicked_count }}){% endif %}</button>
+  data-event="{{ r.unpicked_event_text }}">{% if admin_perms.cancel_bookings %}Cancel all not picked up ({{ r.unpicked_count }}){% else %}Request cancellation ({{ r.unpicked_count }}){% endif %}</button>
 {% endif %}{% endif %}

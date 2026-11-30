@@ -91,8 +91,8 @@
 
     <label class="cb-label" for="cb-reason">Why is it being cancelled?</label>
     <select class="cb-field" id="cb-reason">
-      <option value="no_show">The gown was not picked up</option>
       <option value="customer_asked">The customer asked to cancel</option>
+      <option value="shop">The shop's fault (the gown can't be given)</option>
       <option value="other">Another reason</option>
     </select>
 
@@ -124,10 +124,10 @@
 
     var WARN_REQUEST = 'The owner decides. Nothing changes yet.';
     // The money part of each warning; `back` is the amount to return ('' when there is nothing), worked out by the server.
-    function warnText(kind, back) {
+    function warnText(kind, back, kept) {
       var money = back ? 'Give back <strong>&#8369;' + back + '</strong> (Refund due)' : 'Nothing to give back';
       if (kind === 'booking') {
-        return 'Deposit <strong>not refunded</strong> &middot; ' + money + ' &middot; Can’t be undone';
+        return (kept ? '<strong>&#8369;' + kept + '</strong> of the deposit is kept' : 'The <strong>whole deposit</strong> goes back') + ' &middot; ' + money + ' &middot; Can’t be undone';
       }
       return 'Rental <strong>no longer charged</strong> &middot; ' + (back ? money + ' &middot; ' : '') + 'Deposit stays &middot; Can’t be undone';
     }
@@ -191,8 +191,13 @@
       $('cb-warn').classList.toggle('cb-warn--soft', current.request);
       confirmBtn.classList.toggle('cb-btn--danger', !current.request);
       confirmBtn.classList.toggle('cb-btn--primary', current.request);
-      var back = (btn.getAttribute('data-back') || '').replace(/[^0-9.,]/g, '');
-      $('cb-warn').innerHTML = current.request ? WARN_REQUEST : warnText(wholeBooking ? 'booking' : (single ? 'gown' : 'gowns'), back);
+      function clean(name) { return (btn.getAttribute(name) || '').replace(/[^0-9.,]/g, ''); }
+      var kind = wholeBooking ? 'booking' : (single ? 'gown' : 'gowns');
+      // The whole booking: what is kept depends on why it is cancelled (the shop's fault keeps nothing). The server works it out again.
+      current.warn = function () {
+        var shop = wholeBooking && reason.value === 'shop';
+        return warnText(kind, clean(shop ? 'data-back-shop' : 'data-back'), shop ? '' : clean('data-kept'));
+      };
       if (current.request) {
         $('cb-title').textContent = wholeBooking ? 'Ask the owner to cancel this booking?' : (single ? 'Ask the owner to cancel this gown?' : 'Ask the owner to cancel these gowns?');
         $('cb-lead').textContent = 'Check the details below, then send your request.';
@@ -202,7 +207,8 @@
       $('cb-deposit').classList.toggle('cb-hidden', !wholeBooking);
       $('cb-code-wrap').classList.toggle('cb-hidden', !wholeBooking || current.request);
       $('cb-code-hint').textContent = current.ref;
-      reason.value = btn.getAttribute('data-reason') === 'no_show' ? 'no_show' : 'customer_asked';
+      reason.value = 'customer_asked';
+      $('cb-warn').innerHTML = current.request ? WARN_REQUEST : current.warn();
       note.value = '';
       code.value = '';
       busy = false;
@@ -335,7 +341,7 @@
       if (action === 'approve') {
         window.adminConfirm({
           title: 'Approve this cancellation?',
-          message: who + ' asked to cancel ' + what + ' on ' + ref + '. A cancelled booking’s deposit is not refunded.',
+          message: who + ' asked to cancel ' + what + ' on ' + ref + '. The shop’s rules decide how much of the deposit goes back.',
           confirmText: 'Approve and cancel', danger: true,
         }).then(function (ok) {
           if (!ok) { return; }
@@ -373,7 +379,7 @@
     overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) { close(); } });
     keepBtn.addEventListener('click', close);
     confirmBtn.addEventListener('click', submit);
-    reason.addEventListener('change', function () { noteWording(); refresh(); });
+    reason.addEventListener('change', function () { noteWording(); if (current && !current.request) { $('cb-warn').innerHTML = current.warn(); } refresh(); });
     note.addEventListener('input', refresh);
     code.addEventListener('input', refresh);
     code.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });

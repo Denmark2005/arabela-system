@@ -91,6 +91,7 @@ def start(*, request, staff, staff_name, is_owner, name, phone, address, city, p
     if not rate_limit.allowed(f"walkinpay:{staff.pk}", *START_LIMIT):
         raise staff_booking.BookingError("That was a lot of QR codes in a short time. Please wait a minute and try again.", 429)
     staff_booking.check_payment(payment=payment, lines=lines)
+    staff_booking.check_not_blocked(account, phone, is_owner)
     if notebook_number:
         taken = staff_booking.notebook_number_owner(notebook_number)
         if taken:

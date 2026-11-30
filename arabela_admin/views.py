@@ -74,7 +74,10 @@ from reservations import payments as reservation_payments
 from reservations import owner_check as reservation_owner_check
 from reservations import reminders as reservation_reminders
 from reservations import timeline as reservation_timeline
-from reservations.models import DateChangeRequest, Payment, ProofRejection, Reservation, ReceiptRecord, ReservationItem, ReservationStatusEvent
+from reservations import marks as reservation_marks
+from reservations import not_returned, pickup_rules
+from arabela_admin import pickup_views
+from reservations.models import DateChangeRequest, Deduction, Payment, ProofRejection, Reservation, ReceiptRecord, ReservationItem, ReservationStatusEvent
 
 User = get_user_model()
 
@@ -486,9 +489,11 @@ def _item_remarks(item, today=None):
     remarks = []
 
     if stage == ReservationItem.Stage.CANCELLED:
-        return [{"text": "Cancelled \u00b7 never picked up", "tone": "muted"}]
+        return [{"text": "No-show \u00b7 never picked up" if item.no_show else "Cancelled \u00b7 never picked up", "tone": "muted"}]
 
-    if stage == ReservationItem.Stage.RETURNED:
+    if stage == ReservationItem.Stage.RETURNED and item.not_returned:
+        remarks.append({"text": "Not returned", "tone": "danger"})
+    elif stage == ReservationItem.Stage.RETURNED:
         when = item.returned_on
         remarks.append({"text": f"Returned {when:%b %d}" if when else "Returned", "tone": "success"})
         over = _days_late(item, today)
@@ -499,9 +504,12 @@ def _item_remarks(item, today=None):
         if days > 0:
             remarks.append({"text": f"Pick-up in {_plural_days(days)}", "tone": "muted"})
         elif days == 0:
-            remarks.append({"text": "Pick up today", "tone": "warning"})
+            if today == timezone.localdate() and pickup_rules.missed_days(item):
+                remarks.append({"text": "Pick-up time ended", "tone": "danger"})
+            else:
+                remarks.append({"text": "Pick up today", "tone": "warning"})
         else:
-            remarks.append({"text": f"{_plural_days(-days)} late for pick-up", "tone": "danger"})
+            remarks.append({"text": f"{_plural_days(pickup_rules.days_late(item, today))} late for pick-up", "tone": "danger"})
     else:  # out with the customer
         remarks.append({"text": "Out with customer", "tone": "success"})
         if stage == ReservationItem.Stage.OVERDUE:
@@ -548,7 +556,7 @@ def _days_late(item, today=None):
     today = today or timezone.localdate()
     agreed = reservation_ledger.agreed_return(item)
     if item.stage == ReservationItem.Stage.RETURNED:
-        if not item.returned_on:
+        if not item.returned_on or item.not_returned:          # a gown that never came back has no "days it came back late"
             return None
         return max(0, (item.returned_on - agreed).days)
     if _is_late_and_out(item, today):
@@ -573,7 +581,10 @@ def _gown_circle(item, today=None):
         return {"kind": "returned", "number": "", "title": title}
     if stage == ReservationItem.Stage.PICKUP:
         days = (item.rental_date - today).days
-        return {"kind": "confirmed", "number": days, "title": title} if days >= 0 else {"kind": "overdue", "number": -days, "title": title}
+        missed = pickup_rules.missed_days(item) if today == timezone.localdate() else max(-days, 0)
+        if missed:
+            return {"kind": "missed", "number": missed, "title": title}          # nobody came: its own colour, counting the days missed
+        return {"kind": "confirmed", "number": days, "title": title}
     if stage == ReservationItem.Stage.OVERDUE:
         return {"kind": "overdue", "number": _days_late(item, today) or 0, "title": title}
     return {"kind": "active", "number": max(0, (item.return_date - today).days), "title": title}
@@ -834,13 +845,17 @@ def _history_items(today):
     """Every gown of every booking that became a rental, one line per gown (ReservationItem), newest first: rejected and cancelled bookings, and gowns
     the shop cancelled before pick-up (they never went out), are left out. Each line carries its booking's money statement and what Rental History says
     about it (arabela_admin/rental_history.py). The page, the report above it and its downloads all read these lines."""
+    shown = (
+        (~Q(reservation__status__in=_NON_RENTAL_STATUSES) & ~Q(stage=ReservationItem.Stage.CANCELLED))
+        | Q(no_show=True)                                       # a no-show stays listed, under its own status
+        | (Q(reservation__status=Reservation.Status.CANCELLED, reservation__cancel_record__reason="no_show", reservation__cancel_record__rule="")
+           & ~Q(stage=ReservationItem.Stage.CANCELLED))         # ... also one cancelled as "not picked up" before no-shows were marked
+    )
     items = list(
-        ReservationItem.objects.exclude(
-            reservation__status__in=_NON_RENTAL_STATUSES
-        )
-        .exclude(stage=ReservationItem.Stage.CANCELLED)
-        .select_related("reservation__customer__profile", "gown")
-        .prefetch_related(_receipts_prefetch("reservation__receipt_records"), "reservation__payments", "reservation__deductions", "reservation__items")
+        ReservationItem.objects.filter(shown)
+        .select_related("reservation__customer__profile", "reservation__cancel_record", "gown")
+        .prefetch_related(_receipts_prefetch("reservation__receipt_records"), "reservation__payments", "reservation__deductions", "reservation__items",
+                          "reservation__not_returned_reports")
         .order_by("-rental_date", "-id")
     )
     statements = {}          # one money statement per booking, however many of its gowns are listed
@@ -953,6 +968,7 @@ def rental_history_view(request):
             "custom_from": custom_from,
             "custom_to": custom_to,
             "can_download": _is_owner(request),          # the same check the download itself enforces
+            "is_owner": _is_owner(request),              # "Allow bookings again" on a blocked customer's lost gown
             # What the page's script starts from: the filters in the address and the dates on screen.
             "view_data": {
                 "status": filters.status, "q": filters.q, "category": filters.category, "channel": filters.channel, "gown": filters.gown,
@@ -1413,6 +1429,10 @@ def _reservation_progress(reservation, items, today):
     date has passed)."""
     if reservation.status == Reservation.Status.PENDING:
         return "Pending approval"
+    if reservation.status == Reservation.Status.CANCELLED:
+        record = reservation_cancellation.record_of(reservation)
+        if record is not None and record.reason == "no_show" and record.rule in ("", pickup_rules.NO_SHOW):
+            return "No-show"
     if reservation.status in _NON_RENTAL_STATUSES:
         return reservation.status
     if not items:
@@ -1423,6 +1443,10 @@ def _reservation_progress(reservation, items, today):
         return "Cancelled"
     returned = [i.stage == ReservationItem.Stage.RETURNED for i in items]
     if all(returned):
+        if any(i.not_returned for i in items):
+            return "Not returned"
+        if any(i.return_condition == ReservationItem.ReturnCondition.NEEDS_REPAIR for i in items):
+            return "Returned with repair"
         return "Completed"
     if any(_is_late_and_out(i, today) for i in items):
         return "Overdue"
@@ -1442,6 +1466,12 @@ def _never_collected(item, today):
 
 def _record_stage(item, today):
     """The stage All Bookings shows for one gown: Overdue when it is out past its return date, "Not picked up" when nobody ever collected it."""
+    if item.no_show:
+        return "No-show"
+    if item.stage == ReservationItem.Stage.RETURNED and item.not_returned:
+        return "Not returned"
+    if item.stage == ReservationItem.Stage.RETURNED and item.return_condition == ReservationItem.ReturnCondition.NEEDS_REPAIR:
+        return "Returned with repair"
     if _never_collected(item, today):
         return "Not picked up"
     if _is_late_and_out(item, today):
@@ -1823,7 +1853,7 @@ def active_reservations_view(request):
     reservations = reservation_timeline.attach_to_reservations(
         Reservation.objects.filter(status__in=_SCHEDULED_STATUSES)
         .select_related("customer__profile", "identity_check")
-        .prefetch_related("items__gown", "payments", "deductions", "receipt_records")
+        .prefetch_related("items__gown", "payments", "deductions", "receipt_records", "calls")
     )
 
     # The wording staff see pre-filled in the Send Reminder dialog. Computed here rather
@@ -1962,8 +1992,27 @@ def active_reservations_view(request):
             gown_item.fee_others = reservation.late_fee_planned - gown_item.late_fee_planned + money.deductions_total   # what the rest of the booking already takes from the deposit
         reservation.has_receipt = reservation_payments.has_receipt(reservation)       # the Receipt button is shown only when there is a receipt to show
         reservation.id_chip = _id_badge(reservation, owner)                            # the "Valid ID" chip in the opened booking
+        # Missed pick-up: a gown still here after its pick-up time ended (5 PM). What may be done about it, and about a gown long overdue.
+        for gown_item in booking_items:
+            gown_item.missed = pickup_rules.missed_days(gown_item) if gown_item.stage == ReservationItem.Stage.PICKUP else 0
+            gown_item.late_pickup = None
+            if gown_item.stage == ReservationItem.Stage.PICKUP and today > gown_item.rental_date:
+                late_days, late_amount = pickup_rules.late_pickup_charge(reservation, gown_item, booking_items, today)
+                if late_amount > 0:
+                    gown_item.late_pickup = {"days": late_days, "amount": f"{late_amount:,.0f}"}
+            overdue_for = not_returned.days_overdue(gown_item, today)
+            gown_item.can_report = overdue_for >= not_returned.REPORT_AFTER_DAYS
+            gown_item.report_days = overdue_for
+        missed_gowns = [i for i in live_items if i.missed]
+        reservation.missed_days = max((i.missed for i in missed_gowns), default=0)
+        reservation.missed_event_passed = bool(missed_gowns) and min(i.effective_event_date for i in missed_gowns) < today
+        reservation.report_due = any(i.can_report for i in live_items)
+        calls = list(reservation.calls.all())
+        reservation.call_words = pickup_views.call_summary(calls)["words"] if calls else ""
         if reservation.has_overdue_item:
             reservation.state = "overdue"
+        elif missed_gowns:
+            reservation.state = "missed"
         elif any(i.stage != ReservationItem.Stage.PICKUP for i in live_items):
             reservation.state = "active"
         else:
@@ -1976,6 +2025,8 @@ def active_reservations_view(request):
              reservation_ledger.CHANGE_FEE: reservation.change_fee_planned, reservation_ledger.OVERDUE_FEE: reservation.overdue_fee_planned},
             reservation.multi_gown)
         reservation.next_date = active_booking_view.next_date(live_items, reservation.state, today)
+        if reservation.state == "missed" and reservation.next_date and reservation.next_date["kind"] == "pickup":
+            reservation.next_date.update(late=True, when=f"{_plural_days(reservation.missed_days)} late")
         reservation.collect_when = active_booking_view.collect_when(money, live_items, today)
         # When it was booked, on the shop's own clock (a walk-in: when staff saved it; online: when the customer paid), and the days it had money
         # ("Booking" and "Paid" in the date bar).
@@ -1994,15 +2045,18 @@ def active_reservations_view(request):
             gown_item.date_step = "pickup" if gown_item.may_change_pickup else "return"      # where the Change dates window starts
         reservation.can_cancel = reservation_cancellation.can_cancel(reservation, booking_items)
         if reservation.can_cancel:
-            # what the cancel window says goes back: everything paid besides the security deposit
-            reservation.cancel_back = _amount_or_blank(money.received - money.deposit_paid - money.refunded)
+            # what the cancel window says: what goes back and what of the deposit is kept (the cancellation rule), and what goes back if it is the
+            # shop's fault (everything)
+            others = max(money.received - money.deposit_paid - money.refunded, Decimal("0"))
+            outcome = reservation_cancellation.outcome_if_cancelled(reservation, money)
+            reservation.cancel_back = _amount_or_blank(others + outcome["back"])
+            reservation.cancel_kept = _amount_or_blank(outcome["kept"])
+            reservation.cancel_back_shop = _amount_or_blank(others + outcome["back"] + outcome["kept"])
             event = min(i.effective_event_date for i in live_items)
             reservation.cancel_event_text = _event_when_text(event, today)
             reservation.cancel_urgent = (event - today).days < 0   # the event is over and the gown was never collected
             reservation.cancel_gowns = ", ".join(i.gown_name for i in live_items)
-            reservation.cancel_default_reason = (
-                "no_show" if any(i.rental_date < today for i in live_items) else "customer_asked"
-            )
+
 
         # "Cancel gown": every gown still waiting for pick-up can be cancelled on its own, in any booking that has more than
         # one gown left (a booking with just one is cancelled with Cancel booking above). And when two or more are waiting
@@ -2017,7 +2071,6 @@ def active_reservations_view(request):
                 item.can_cancel_gown = True
                 item.cancel_event_text = _event_when_text(item.effective_event_date, today)
                 item.cancel_urgent = item.effective_event_date < today
-                item.cancel_default_reason = "no_show" if item.rental_date < today else "customer_asked"
                 item.cancel_back = _amount_or_blank(reservation_cancellation.rental_back_if_gowns_cancelled(money, [item]))
         reservation.show_cancel_unpicked = gown_cancel_ok and len(waiting) >= 2 and not reservation.can_cancel
         if reservation.show_cancel_unpicked:
@@ -2028,9 +2081,6 @@ def active_reservations_view(request):
             reservation.unpicked_event_text = _event_when_text(first_event, today)
             reservation.unpicked_urgent = first_event < today
             reservation.unpicked_back = _amount_or_blank(reservation_cancellation.rental_back_if_gowns_cancelled(money, waiting))
-            reservation.unpicked_default_reason = (
-                "no_show" if any(i.rental_date < today for i in waiting) else "customer_asked"
-            )
 
     # A cancellation request a staff member sent for a booking is shown on it until the owner answers (reservations/cancel_requests.py).
     from arabela_admin.cancel_request_views import request_row
@@ -2061,8 +2111,13 @@ def active_reservations_view(request):
             if item.stage in reservation_ledger.OUT_STAGES:
                 item.return_totals = json.dumps(gown_return.figures(reservation, item, today, gown_return.next_pickup(next_pickups, item)))
     state_counts = {"all": len(running)}
-    for key in ("confirmed", "active", "overdue"):
+    for key in ("confirmed", "missed", "active", "overdue"):
         state_counts[key] = sum(1 for r in running if r.state == key)
+    # What staff should know about each customer from earlier bookings (no-shows, gowns not returned): two questions for the whole list.
+    customer_marks = reservation_marks.marks_for(running)
+    for reservation in running:
+        reservation.customer_marks = customer_marks.get(reservation.id, [])
+        reservation.mark_short = reservation.customer_marks[0].split(" (")[0] if reservation.customer_marks else ""
 
     return render(
         request,
@@ -3847,7 +3902,7 @@ def reservation_owner_check_view(request, pk):
 def reservation_cancel_view(request, pk):
     """Cancel an approved booking that nobody has picked up (a no-show, or the customer phoned to cancel).
 
-    The deposit is not refunded; the booking stays on record as Cancelled. Everything it does -- and every refusal -- is in
+    What of the deposit goes back follows the shop's rules (reservations/pickup_rules.py); the booking stays on record as Cancelled. Everything it does -- and every refusal -- is in
     reservations.cancellation.cancel_by_staff, so this is only the web wrapper. Manager or owner only: cancelling decides whether the
     customer keeps the security deposit. Needs the "Cancel bookings" permission; a staff account without it sends a cancellation request
     for the owner to decide (cancel_request_create_view)."""
@@ -4203,6 +4258,10 @@ def reservation_item_mark_picked_up_view(request, item_id):
             "balance": f"{owed:,.2f}",
             "payUrl": reverse("arabela_admin:payments") + "?" + urlencode({"open": item.reservation_id, "pay": "cash"}),
         }, status=409)
+    # A customer who comes on a later day pays for the pick-up days that passed, from the deposit (reservations/pickup_rules.py).
+    gowns = list(booking.items.all())
+    line = next(i for i in gowns if i.pk == item.pk)
+    late_days, late_fee_amount = pickup_rules.late_pickup_charge(booking, line, gowns, today)
     # Claim the pick-up only while the gown is still waiting for it: one conditional UPDATE, so a pick-up marked at the
     # same moment another staff member cancels this gown (or marks it too) can never overwrite what they did.
     claimed = ReservationItem.objects.filter(id=item.id, stage=ReservationItem.Stage.PICKUP).update(
@@ -4215,6 +4274,17 @@ def reservation_item_mark_picked_up_view(request, item_id):
         )
     item.stage = ReservationItem.Stage.RESERVED
     item.picked_up_on = today
+    if late_fee_amount > 0:
+        statement = reservation_ledger.statement(booking, today)
+        late_fee_amount = min(late_fee_amount, max(statement.deposit_paid - statement.deductions_total, Decimal("0")))
+    if late_fee_amount > 0:
+        try:
+            reservation_payments.add_deduction(
+                reservation_id=item.reservation_id, amount=late_fee_amount, user=request.user, item=item, kind=Deduction.Kind.LATE_PICKUP,
+                reason=f"Late pick-up: {item.gown_name} ({late_days} day{'' if late_days == 1 else 's'})"[:200])
+        except reservation_payments.PaymentError as exc:
+            transaction.set_rollback(True)
+            return JsonResponse({"error": exc.message}, status=exc.status)
     if DateChangeRequest.objects.filter(item_id=item.id, status=DateChangeRequest.Status.WAITING, want_pickup__isnull=False).exists():
         date_requests.close(item.reservation_id, note="The gown was picked up.", item_ids=[item.id])
     ReservationStatusEvent.record(
@@ -4225,7 +4295,8 @@ def reservation_item_mark_picked_up_view(request, item_id):
     if item.gown_id and item.gown.status == Gown.Status.AVAILABLE:
         item.gown.status = Gown.Status.RESERVED
         item.gown.save(update_fields=["status", "updated_at"])
-    return JsonResponse({"success": True, "stage": item.stage, "picked_up_on": today.isoformat()})
+    return JsonResponse({"success": True, "stage": item.stage, "picked_up_on": today.isoformat(),
+                         "late_days": late_days if late_fee_amount > 0 else 0, "late_fee": f"{late_fee_amount:,.2f}" if late_fee_amount > 0 else ""})
 
 
 def _date_choices(request, pickup_key, return_key, event_key=None):
@@ -4362,6 +4433,12 @@ def reservation_item_undo_pickup_view(request, item_id):
         return _changed_meanwhile()
     item.picked_up_on = None
     item.stage = ReservationItem.Stage.PICKUP
+    for fee in Deduction.objects.filter(item_id=item.id, kind=Deduction.Kind.LATE_PICKUP, status=Deduction.Status.RECORDED):
+        try:
+            reservation_payments.void_deduction(deduction_id=fee.pk, reason="The pick-up was undone.", user=request.user)
+        except reservation_payments.PaymentError as exc:
+            transaction.set_rollback(True)
+            return JsonResponse({"error": exc.message}, status=exc.status)
 
     ReservationStatusEvent.record(
         item.reservation, f"{item.gown_name} pickup undone", item=item,

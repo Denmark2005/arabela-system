@@ -13,6 +13,7 @@ urlpatterns = [
     path("pages/how-it-works/", views.how_it_works, name="how_it_works"),
     path("pages/contact/", views.contact, name="contact"),
     path("pages/terms-and-conditions/", views.terms_and_conditions, name="terms_and_conditions"),
+    path("pages/terms-and-conditions/pdf/", views.terms_and_conditions_pdf, name="terms_and_conditions_pdf"),
     path("pages/faqs/", views.faqs, name="faqs"),
 
     path("featured/men/", views.featured_men_collections, name="featured_men_collections"),

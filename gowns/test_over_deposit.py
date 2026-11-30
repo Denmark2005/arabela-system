@@ -513,6 +513,11 @@ class DateChangeRequestTests(OverBase):
 
 # ---------------------------------------------------------------- money going back
 class CancelledBookingTests(OverBase):
+    def booked(self, *args, **kw):
+        reservation = super().booked(*args, **kw)
+        Reservation.objects.filter(pk=reservation.pk).update(created_at=timezone.now() - timedelta(days=90))      # booked long before: the deposit is kept
+        return Reservation.objects.get(pk=reservation.pk)
+
     def test_what_was_paid_over_the_deposit_goes_back_to_the_account_it_came_from(self):
         reservation = self.booked([self.dated(ret=13)], expected_over="200")
         response = self.client.post(reverse("gowns:reservation_item_cancel", args=[reservation.items.get().pk]), data={"reason": "event_cancelled"}, content_type="application/json")

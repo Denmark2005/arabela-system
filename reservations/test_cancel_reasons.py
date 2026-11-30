@@ -21,6 +21,11 @@ P = Payment.Purpose
 M = Payment.Method
 
 
+def booked_long_before(reservation):
+    """Booked months ahead, so cancelling keeps the deposit (reservations/pickup_rules.py)."""
+    Reservation.objects.filter(pk=reservation.pk).update(created_at=timezone.now() - timedelta(days=90))
+
+
 class Base(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -39,6 +44,7 @@ class Base(TestCase):
     def booking(self, *, paid="5500", **extra):
         """Juan's approved booking with nothing picked up yet: rental 3,500, deposit 2,000."""
         reservation = make_booking(customer=self.juan, pickup=5, ret=9, **extra)          # walk-in: nothing counts as paid until it is typed
+        booked_long_before(reservation)
         if paid:
             payments.record_payment(reservation_id=reservation.pk, purpose=P.FULL if paid == "5500" else P.DEPOSIT, amount=D(paid), method=M.CASH, user=self.staff)
         return reservation

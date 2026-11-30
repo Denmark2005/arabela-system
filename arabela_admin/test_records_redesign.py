@@ -25,7 +25,8 @@ from reservations.models import Payment, Reservation, ReservationItem
 User = get_user_model()
 URL = reverse("arabela_admin:reservation_records")
 ADMIN = Path(settings.BASE_DIR) / "templates" / "arabela_admin"
-PROGRESS = ["Pending approval", "Awaiting pickup", "With customer", "Partly returned", "Overdue", "Not picked up", "Completed", "Rejected", "Cancelled"]
+PROGRESS = ["Pending approval", "Awaiting pickup", "With customer", "Partly returned", "Overdue", "Not picked up", "Completed", "Returned with repair",
+            "Not returned", "No-show", "Rejected", "Cancelled"]
 
 
 def source():
@@ -183,22 +184,22 @@ class StatusCircleTests(RecordsBase):
         kinds = re.search(r"statusKind\(progress\) \{\s*return \(\{(.*?)\}\)\[progress\]", text, re.S).group(1)
         mapped = dict(re.findall(r"'([^']+)': '([a-z]+)'", kinds))
         self.assertEqual(sorted(mapped), sorted(PROGRESS))
-        self.assertEqual(len(set(mapped.values())), 9)                                  # no two statuses share a circle
+        self.assertEqual(len(set(mapped.values())), 12)                                 # no two statuses share a circle
         tips = re.search(r"statusTip\(progress\) \{\s*return \(\{(.*?)\}\)\[progress\]", text, re.S).group(1)
         for status in PROGRESS:
             self.assertIn(f"'{status}': '{status}:", tips)                              # each hover starts with the status's own name
-        self.assertIn("progressOptions: ['Pending approval', 'Awaiting pickup', 'With customer', 'Partly returned', 'Overdue', 'Not picked up', 'Completed', 'Rejected', 'Cancelled'],", text)
+        self.assertIn("progressOptions: [" + ", ".join(f"'{status}'" for status in PROGRESS) + "],", text)
 
     def test_the_nine_circles_are_nine_different_looks(self):
         text = source()
         looks = {}
-        for kind in ("pending", "pickup", "out", "partly", "overdue", "missed", "done", "rejected", "cancelled"):
+        for kind in ("pending", "pickup", "out", "partly", "overdue", "missed", "done", "repair", "lost", "noshow", "rejected", "cancelled"):
             rule = re.search(r"\.rr-dot--%s \{([^}]*)\}" % kind, text).group(1)
             looks[kind] = re.sub(r"\s+", " ", rule.strip())
-        self.assertEqual(len(set(looks.values())), 9, looks)
+        self.assertEqual(len(set(looks.values())), 12, looks)
         self.assertIn("border: 2px solid #98a2b3", looks["cancelled"])                   # Cancelled is the empty ring
         self.assertIn("background: transparent", looks["cancelled"])
-        for kind in ("pending", "pickup", "out", "partly", "overdue", "missed", "done", "rejected"):
+        for kind in ("pending", "pickup", "out", "partly", "overdue", "missed", "done", "repair", "lost", "noshow", "rejected"):
             self.assertRegex(looks[kind], r"^background: #[0-9a-f]{6};$")
 
     def test_the_key_lists_all_nine_with_the_same_circles(self):
@@ -207,7 +208,7 @@ class StatusCircleTests(RecordsBase):
         key = html[html.index('<details class="ar-tip rr-key"'):html.index("</details>")]
         items = re.findall(r'<li><span class="ar-dot (rr-dot--[a-z]+)"></span><span><b>([^<]+):</b>', key)
         self.assertEqual([words for _, words in items], PROGRESS)
-        self.assertEqual(len({dot for dot, _ in items}), 9)
+        self.assertEqual(len({dot for dot, _ in items}), 12)
         self.assertIn('@click.outside="$el.removeAttribute(\'open\')"', key)
         self.assertIn('@keydown.escape.stop="$el.removeAttribute(\'open\')"', key)
         self.assertIn("Colour key", key)

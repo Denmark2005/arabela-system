@@ -28,6 +28,11 @@
   .terms-toc a::before { content: counter(toc, decimal-leading-zero); margin-right: 0.55rem; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.1em; color: #9a958c; }
   .terms-toc a:hover { color: #0b0c0c; text-decoration: underline; text-underline-offset: 4px; }
   #terms-page .terms-sec { scroll-margin-top: 7rem; }
+  .terms-pdf { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 1.1rem; padding: 0.55rem 1rem; border: 1px solid rgba(11, 12, 12, 0.18); border-radius: 6px;
+    font-size: 0.8rem; font-weight: 600; color: #1b1c1c; text-decoration: none; transition: border-color 0.2s ease, background-color 0.2s ease; }
+  .terms-pdf:hover { border-color: #0b0c0c; background: #f7f6f3; }
+  .terms-pdf:focus-visible { outline: 2px solid #0b0c0c; outline-offset: 2px; }
+  .terms-pdf svg { width: 1rem; height: 1rem; }
   @media (max-width: 560px) { .terms-toc ol { grid-template-columns: minmax(0, 1fr); } }
 </style>
 {% endblock %}
@@ -37,6 +42,7 @@
   <header class="text-center mb-10 terms-reveal">
     <h1 class="font-headline text-4xl md:text-5xl font-bold tracking-tight text-on-surface">Terms of service</h1>
     {% if terms_label %}<p class="mt-4 text-[0.75rem] uppercase tracking-[0.16em] text-secondary">Last updated {{ terms_label }}</p>{% endif %}
+    <a class="terms-pdf" href="{% url 'gowns:terms_and_conditions_pdf' %}" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg>Download PDF</a>
   </header>
 
   <nav class="terms-toc terms-reveal" aria-label="Sections of the Terms and Conditions">
@@ -44,14 +50,15 @@
     <ol>
       <li><a href="#terms-agreement">Rental Agreement</a></li>
       <li><a href="#terms-dates">Your Rental Dates</a></li>
-      <li><a href="#terms-extra">Extra Days and Late Returns</a></li>
+      <li><a href="#terms-extra">Extra Days, Late Pick-up and Late Returns</a></li>
       <li><a href="#terms-changes">Changing Your Dates</a></li>
       <li><a href="#terms-deposit">Security Deposit</a></li>
       <li><a href="#terms-condition">Damage, Loss and Laundry</a></li>
-      <li><a href="#terms-cancel">Rental Fee and Cancellation</a></li>
+      <li><a href="#terms-cancel">Rental Fee, Cancellation and No-show</a></li>
       <li><a href="#terms-fitting">Size and Fitting</a></li>
       <li><a href="#terms-account">Account, Status and Receipts</a></li>
       <li><a href="#terms-payment">Payment Methods</a></li>
+      <li><a href="#terms-id">Valid ID and Your Privacy</a></li>
     </ol>
   </nav>
 

@@ -93,6 +93,8 @@
     .nb-verdict-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .55rem; }
     .nb-hint { margin-top: .75rem; padding: .65rem .85rem; border-radius: .7rem; background: #fffaeb; color: #93370d; border: 1px solid #fedf89; font-size: .8125rem; line-height: 1.5; }
     .dark .nb-hint { background: rgba(247,144,9,.12); color: #fdb022; border-color: rgba(247,144,9,.35); }
+    .nb-hint--mark { background: #fef3f2; color: #912018; border-color: #fecdca; }
+    .dark .nb-hint--mark { background: rgba(240,68,56,.14); color: #fecdca; border-color: rgba(240,68,56,.4); }
     .nb-hint a { color: inherit; font-weight: 600; text-decoration: underline; }
     .nb-sum { width: 100%; border-collapse: collapse; font-size: .875rem; }
     .nb-sum td { padding: .4rem 0; border-bottom: 1px solid #f2f4f7; color: #344054; }
@@ -173,6 +175,8 @@
     @media (min-width: 720px) { .nb-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     .nb-opt { font-size: 0.8125rem; font-weight: 400; color: #667085; }
     .dark .nb-opt { color: #98a2b3; }
+    .nb-fine { margin-top: .6rem; font-size: .8125rem; line-height: 1.5; color: #667085; }
+    .dark .nb-fine { color: #98a2b3; }
     .nb-lblrow { display: flex; align-items: center; gap: .35rem; margin: 0 0 .35rem; }
     .nb-lblrow .nb-label { margin: 0; }
     .nb-inline { display: flex; align-items: center; gap: .5rem; }
@@ -1467,6 +1471,13 @@
                     </div>
                   </div>
 
+                  <!-- What this customer did before (no-shows, gowns not returned), and whether only the owner may book for them. -->
+                  <template x-if="marks.length || blocked">
+                    <div class="nb-hint nb-hint--mark" role="alert">
+                      <strong x-show="blocked" x-text="blocked"></strong>
+                      <template x-for="m in marks" :key="m"><div x-text="m"></div></template>
+                    </div>
+                  </template>
                   <template x-if="hint.length">
                     <div class="nb-hint" role="note">
                       <strong>Possibly the same customer.</strong> Check before saving, so one customer isn't typed two different ways:
@@ -1875,6 +1886,7 @@
                         <label :class="payment === 'deposit' &amp;&amp; 'is-on'"><input type="radio" name="nb-payment" value="deposit" x-model="payment" @change="error = ''"> Deposit only</label>
                       </div>
                       <p class="nb-hint" x-show="payment === 'deposit' &amp;&amp; anyTakesNow">A gown can only leave the shop once the rental is paid. Choose "Paid in full", or untick "Customer takes the gown now".</p>
+                      <p class="nb-fine" x-show="!anyTakesNow">If the customer cancels: free within 24 hours. After that the deposit is not refunded when booked 10 days or more before pick-up; booked 9 days or fewer, it is refunded before the pick-up day.</p>
 
                       <div x-show="payment !== ''" x-cloak style="margin-top: .9rem;">
                         <span class="nb-label" id="nb-method-label">Paid by <span class="nb-req">*</span>
@@ -2058,7 +2070,7 @@
         idType: '', idMode: '', idCheck: null, idBusy: false, idError: '', idTimer: null, idPolling: false, idConfirm: false, idNote: '',
         idConsent: false, idPics: { front: '', back: '' },
         account: null, accountQuery: '', accountResults: [], accountSeq: 0, linkOpen: false,
-        hint: [], hintSeq: 0,
+        hint: [], hintSeq: 0, marks: [], blocked: '',
         lines: [firstLine],
         editKey: firstLine.key,                // the one gown row that is open as an editor (0 = none)
         payment: '', method: 'Cash', amount: '', amountEdited: false, requestId: nbUid(), note: '',
@@ -2144,10 +2156,10 @@
         // ---- customer ----
         loadHint: function () {
           var digits = this.phone.replace(/\D/g, '');
-          if (this.name.trim().length < 3 && digits.length < 10) { this.hint = []; return; }
+          if (this.name.trim().length < 3 && digits.length < 10 && !this.account) { this.hint = []; this.marks = []; this.blocked = ''; return; }
           var seq = ++this.hintSeq, self = this;
-          getJSON(URLS.hint + '?' + new URLSearchParams({ name: this.name, phone: this.phone })).then(function (data) {
-            if (seq === self.hintSeq) { self.hint = data.results || []; }
+          getJSON(URLS.hint + '?' + new URLSearchParams({ name: this.name, phone: this.phone, account: this.account ? this.account.id : '' })).then(function (data) {
+            if (seq === self.hintSeq) { self.hint = data.results || []; self.marks = data.marks || []; self.blocked = data.blocked || ''; }
           }).catch(function () { /* only a hint */ });
         },
         // The website account is optional: it stays closed behind an icon until staff ask for it.
@@ -2166,9 +2178,10 @@
         },
         pickAccount: function (a) {
           this.account = a; this.accountResults = []; this.accountQuery = ''; this.linkOpen = false;
-          if (!this.name.trim()) { this.name = a.name; this.loadHint(); }
+          if (!this.name.trim()) { this.name = a.name; }
+          this.loadHint();
         },
-        clearAccount: function () { this.account = null; this.linkOpen = false; },
+        clearAccount: function () { this.account = null; this.linkOpen = false; this.loadHint(); },
 
         // ---- gowns: a short table; one row at a time opens into its editor ----
         isComplete: function (line) { return !!(line && line.gown && line.event); },

@@ -61,7 +61,7 @@ class RunningRentals(Base):
 
     def test_the_counts_are_right(self):
         counts = self.page().context["state_counts"]
-        self.assertEqual(counts, {"all": 5, "confirmed": 1, "active": 1, "overdue": 3})
+        self.assertEqual(counts, {"all": 5, "confirmed": 1, "missed": 0, "active": 1, "overdue": 3})
 
     def test_late_bookings_come_first_the_most_days_late_on_top(self):
         refs = self.refs(self.page())
@@ -151,7 +151,7 @@ class RunningRentals(Base):
             with self.subTest(account=label):
                 response = self.page(user)
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.context["state_counts"], {"all": 5, "confirmed": 1, "active": 1, "overdue": 3})
+                self.assertEqual(response.context["state_counts"], {"all": 5, "confirmed": 1, "missed": 0, "active": 1, "overdue": 3})
                 html = response.content.decode()
                 self.assertIn("ar-filters", html)
                 self.assertNotIn(self.finished.reference_code, html)

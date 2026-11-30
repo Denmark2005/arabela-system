@@ -109,6 +109,47 @@ def booking_cancel(ctx):
             "details": _keep(ctx.body, "reason", "note"), "sensitive": True}
 
 
+def booking_no_show(ctx):
+    reservation = _reservation(ctx.kwargs.get("pk"))
+    keep = ctx.data.get("keep") or ""
+    return {"summary": f"marked {_booking_text(reservation)} as a no-show" + (f", keeping ₱{keep} of the deposit" if keep else ""),
+            "target": _booking_target(reservation), "details": {"gowns": ", ".join(g.get("name", "") for g in ctx.data.get("gowns") or []),
+                                                                "kept": keep, "given back": ctx.data.get("totalBack", ""),
+                                                                **_keep(ctx.body, "note")}, "sensitive": True}
+
+
+def booking_call(ctx):
+    reservation = _reservation(ctx.kwargs.get("pk"))
+    said = "answered" if ctx.body.get("answered") else "no answer"
+    return {"summary": f"logged a call ({said}) about {_booking_text(reservation)}", "target": _booking_target(reservation),
+            "details": _keep(ctx.body, "note")}
+
+
+def item_not_returned(ctx):
+    item = _item(ctx.kwargs.get("item_id"))
+    value = ctx.data.get("value") or ""
+    return {"summary": f"reported {_item_text(item)} as not returned" + (f" (replacement ₱{value})" if value else ""),
+            "target": _booking_target(item.reservation if item else None), "sensitive": True,
+            "details": {"replacement": value, "still to pay": ctx.data.get("owes", ""),
+                        "new bookings": "owner only" if ctx.body.get("block") else "warning only", **_keep(ctx.body, "note")}}
+
+
+def item_came_back(ctx):
+    item = _item(ctx.kwargs.get("item_id"))
+    return {"summary": f"marked {_item_text(item)} as come back", "target": _booking_target(item.reservation if item else None),
+            "sensitive": True, "details": {"condition": ctx.body.get("condition", ""), "still to pay": ctx.data.get("owes", ""),
+                                           "to give back": ctx.data.get("back", "")}}
+
+
+def customer_unblock(ctx):
+    from reservations.models import NotReturnedReport
+
+    row = NotReturnedReport.objects.select_related("reservation__customer__profile").filter(pk=ctx.kwargs.get("report_id")).first()
+    reservation = row.reservation if row else None
+    return {"summary": f"allowed the customer of {_booking_text(reservation)} to book again", "target": _booking_target(reservation),
+            "sensitive": True}
+
+
 def booking_cancel_gowns(ctx):
     reservation = _reservation(ctx.kwargs.get("pk"))
     gowns = ctx.data.get("gowns") or ""

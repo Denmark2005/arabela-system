@@ -19,7 +19,7 @@ from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts import rate_limit, terms
 from accounts.models import CustomerMessage, SavedAddress, UserProfile
@@ -49,6 +49,7 @@ from gowns import availability, deposit, design_details, late_fee, proof_image, 
 from gowns.photos import GRID_WIDTH, PAGE_WIDTH, THUMB_WIDTH, sized
 from gowns.size_guides import size_guide_for
 from reservations import date_changes, date_requests, gateway, identity, ledger, reminders, timeline
+from reservations import not_returned
 from reservations import cancellation, gown_changes, receipt_pdf
 from reservations.models import Payment, ProofRejection, Reservation, ReservationItem, ReservationStatusEvent
 
@@ -186,6 +187,15 @@ def contact(request):
 
 def terms_and_conditions(request):
     return render(request, 'terms_and_conditions.html', {})
+
+
+@require_GET
+def terms_and_conditions_pdf(request):
+    """The rental agreement as a PDF file to keep (gowns/terms_document.py). Public, like the page itself."""
+    from gowns import terms_document                     # the PDF library is only needed here
+    response = HttpResponse(terms_document.build(request), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{terms_document.file_name()}"'
+    return response
 
 
 def collections(request):
@@ -1079,12 +1089,15 @@ def reservation(request):
 
 def _terms_refusal(request):
     """None when the signed-in customer has agreed to the current Terms and Conditions, else the JSON refusal that makes the page open
-    the Terms pop-up. The pop-up is the friendly way in; this is what stops anything that skips it (accounts/terms.py)."""
+    the Terms pop-up. The pop-up is the friendly way in; this is what stops anything that skips it (accounts/terms.py). Also refuses a customer
+    whose bookings are paused because a rented gown was not returned (reservations/not_returned.py): every way of booking online asks here."""
     if terms.needs_to_accept(request.user):
         return JsonResponse({
             "success": False, "terms_required": True,
             "error": "Please read and accept the Terms and Conditions before you rent a gown.",
         }, status=403)
+    if request.user.is_authenticated and not request.user.is_staff and not_returned.blocking_report(request.user.pk) is not None:
+        return JsonResponse({"success": False, "account_blocked": True, "error": not_returned.BLOCKED_CUSTOMER}, status=403)
     return None
 
 
@@ -1720,6 +1733,7 @@ def orders(request):
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
     reservations = list(
         request.user.reservations
+        .select_related('cancel_record')
         .prefetch_related('items', 'payments', 'deductions', 'receipt_records')
         .order_by('-created_at')
     )

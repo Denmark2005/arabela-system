@@ -158,6 +158,15 @@
     .rh-chip--overdue { background: #fee4e2; color: #b42318; }
     .rh-chip--returned { background: #f2f4f7; color: #475467; }
     .rh-chip--missed { background: #fbead1; color: #7a4504; }
+    .rh-dot--repair { background: #0e9384; }
+    .rh-dot--lost { background: #912018; }
+    .rh-dot--noshow { background: #475467; }
+    .rh-chip--repair { background: #ccfbef; color: #134e48; }
+    .rh-chip--lost { background: #fee4e2; color: #912018; }
+    .rh-chip--noshow { background: #eaecf0; color: #344054; }
+    .dark .rh-chip--repair { background: rgba(14,147,132,.24); color: #99f6e0; }
+    .dark .rh-chip--lost { background: rgba(240,68,56,.22); color: #fecdca; }
+    .dark .rh-chip--noshow { background: rgba(255,255,255,.1); color: #e4e7ec; }
     .dark .rh-chip--pending { background: rgba(247,144,9,.18); color: #fec84b; }
     .dark .rh-chip--waiting { background: rgba(18,183,106,.18); color: #6ce9a6; }
     .dark .rh-chip--out { background: rgba(46,144,250,.2); color: #84caff; }
@@ -1687,6 +1696,8 @@
                       </dl>
                       <div class="rh-actions">
                         <a class="rh-btn rh-btn--main" href="{{ item.view.link_url }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M8 7h9v9"/></svg>{{ item.view.link_label }}</a>
+                        {% if item.view.lost and admin_perms.report_not_returned %}<button type="button" class="rh-btn back-open" data-url="{% url 'arabela_admin:item_came_back' item.id %}" data-gown="{{ item.gown_name }}">Gown came back</button>{% endif %}
+                        {% if item.view.blocked and is_owner %}<button type="button" class="rh-btn allow-open" data-url="{% url 'arabela_admin:not_returned_allow' item.view.blocked %}" data-customer="{{ r.display_customer_name }}">Allow bookings again</button>{% endif %}
                         {% if item.has_receipt %}<button type="button" class="rh-btn" @click="arabelaReceipt.open({{ r.id }})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Receipt</button>{% endif %}
                         <button type="button" class="rh-btn" :class="isHistoryOpen({{ item.id }}) ? 'is-on' : ''" @click="toggleHistory({{ item.id }})" aria-expanded="false" :aria-expanded="isHistoryOpen({{ item.id }}) ? 'true' : 'false'" aria-controls="rh-history-{{ item.id }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span x-text="isHistoryOpen({{ item.id }}) ? 'Hide history' : 'History'">History</span></button>
                       </div>
@@ -1792,6 +1803,10 @@
          script starts from. Read by init(); bundle.js (and therefore Alpine) is deferred, so both are already in the DOM by then. -->
     {{ rental_records|json_script:"rental-records-data" }}
     {{ view_data|json_script:"rh-view-data" }}
+
+    <!-- "Gown came back" and "Allow bookings again" in an opened row. -->
+    {% include "arabela_admin/partials/dialog.html" %}
+    {% include "arabela_admin/partials/pickup_windows.html" %}
 
   <script defer src="{% static 'arabela_admin/smooth-motion.js' %}?v={{ admin_asset_version }}"></script>
   <script defer src="{% static 'arabela_admin/bundle.js' %}?v={{ admin_asset_version }}"></script>

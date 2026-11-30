@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from django.urls import reverse
 from django.utils import timezone
 
-from reservations import ledger
+from reservations import cancellation, ledger, pickup_rules
 from reservations.models import Reservation, ReservationItem
 
 STAGE = ReservationItem.Stage
@@ -17,6 +17,7 @@ SCHEDULED = (Reservation.Status.CONFIRMED, Reservation.Status.ACTIVE, Reservatio
 
 PENDING, WAITING, OUT_NOW, OVERDUE, RETURNED, MISSED = (
     "Pending approval", "Waiting for pick-up", "Out with customer", "Overdue", "Returned", "Not picked up")
+REPAIR, LOST, NO_SHOW = "Returned with repair", "Not returned", "No-show"
 
 # status -> (the chip's and circle's colour name, the sentence the circle says on hover). The filter buttons are drawn in this order.
 LOOK = {
@@ -26,18 +27,25 @@ LOOK = {
     OVERDUE: ("overdue", "The gown is out with the customer and past its return date"),
     RETURNED: ("returned", "The gown is back"),
     MISSED: ("missed", "The dates passed and nobody picked the gown up"),
+    REPAIR: ("repair", "The gown is back and needs repair"),
+    LOST: ("lost", "The gown was reported as not returned"),
+    NO_SHOW: ("noshow", "Marked as a no-show: nobody picked the gown up"),
 }
 # The circle before a name uses the same colours as Active Reservations (partials/ar_list_styles.html); two are Rental History's own.
 DOTS = {"pending": "rh-dot--pending", "waiting": "ar-dot--confirmed", "out": "ar-dot--active", "overdue": "ar-dot--overdue", "returned": "ar-dot--done",
-        "missed": "rh-dot--missed"}
+        "missed": "rh-dot--missed", "repair": "rh-dot--repair", "lost": "rh-dot--lost", "noshow": "rh-dot--noshow"}
 
 
 def status_of(item, today):
-    """The one status of a gown (a Rejected / Cancelled booking and a cancelled gown never reach this page)."""
+    """The one status of a gown (a Rejected or Cancelled booking and a cancelled gown reach this page only as a no-show)."""
+    if item.shows_no_show:
+        return NO_SHOW
     if item.reservation.status == Reservation.Status.PENDING:
         return PENDING
     if item.stage == STAGE.RETURNED:
-        return RETURNED
+        if item.not_returned:
+            return LOST
+        return REPAIR if item.return_condition == ReservationItem.ReturnCondition.NEEDS_REPAIR else RETURNED
     if item.stage in OUT:
         return OVERDUE if today > item.return_date else OUT_NOW
     return MISSED if item.return_date < today else WAITING
@@ -67,7 +75,8 @@ def _words(status, item, today, late_days):
             return f"Pick-up in {_days(days)}", "", f"Pick-up in {_days(days)} · {_weekday(item.rental_date, today)}"
         if days == 0:
             return "Pick up today", "warn", "Pick up today, 1:00 PM to 5:00 PM"
-        return f"{_days(-days)} late for pick-up", "bad", f"{_days(-days)} late for pick-up · was due {_weekday(item.rental_date, today)}"
+        late = _days(pickup_rules.days_late(item, today))
+        return f"{late} late for pick-up", "bad", f"{late} late for pick-up · was due {_weekday(item.rental_date, today)}"
     if status == OUT_NOW:
         days = (item.return_date - today).days
         if days <= 0:
@@ -76,13 +85,19 @@ def _words(status, item, today, late_days):
     if status == OVERDUE:
         text = f"{_days(late_days or 1)} overdue"
         return text, "bad", f"{text} · was due {_weekday(item.return_date, today)}"
-    if status == RETURNED:
+    if status in (RETURNED, REPAIR):
+        extra = " · needs repair" if status == REPAIR else ""
         if late_days is None:
-            return "", "", "The gown is back"
+            return "", "", "The gown is back" + extra
         back = f"Returned {_weekday(item.returned_on, today)}" if item.returned_on else "Returned"
         if late_days:
-            return f"{_days(late_days)} overdue", "bad", f"{back} · {_days(late_days)} overdue"
-        return "On time", "ok", f"{back} · on time"
+            return f"{_days(late_days)} overdue", "bad", f"{back} · {_days(late_days)} overdue{extra}"
+        return "On time", "ok", f"{back} · on time{extra}"
+    if status == LOST:
+        reported = f"Reported {_day(item.returned_on, today)}" if item.returned_on else "Reported"
+        return reported, "bad", f"Not returned · was due {_weekday(item.return_date, today)}"
+    if status == NO_SHOW:
+        return "Never picked up", "bad", f"No-show · pick-up was {_weekday(item.rental_date, today)}"
     return "Never picked up", "bad", f"Never picked up · the return date was {_weekday(item.return_date, today)}"
 
 
@@ -102,26 +117,30 @@ def _steps(status, item, today, late_days):
     booked = {"name": "Booked", "state": "done", "date": _day(booked_day, today), "was": "", "note": "Waiting for approval" if status == PENDING else "",
               "tone": "warn" if status == PENDING else ""}
 
-    out_or_back = item.stage != STAGE.PICKUP
+    out_or_back = item.stage != STAGE.PICKUP and status != NO_SHOW
     shown_pickup = item.picked_up_on or item.rental_date
     pickup = {"name": "Pick-up", "date": _day(shown_pickup, today), "was": _was(item.original_rental_date, shown_pickup, today), "note": "", "tone": ""}
     if status == PENDING:
         pickup.update(state="todo")
     elif out_or_back:
         pickup.update(state="done", note="Picked up" if item.picked_up_on else "")
-    elif status == MISSED:
-        pickup.update(state="bad", note="Never picked up", tone="bad")
+    elif status in (MISSED, NO_SHOW):
+        pickup.update(state="bad", note="No-show" if status == NO_SHOW else "Never picked up", tone="bad")
     elif item.rental_date < today:
         pickup.update(state="bad", note="Late for pick-up", tone="bad", date=_due(item.rental_date, today))
     else:
         pickup.update(state="now", date=_due(item.rental_date, today))
 
-    shown_return = (item.returned_on or item.return_date) if status == RETURNED else item.return_date
+    shown_return = (item.returned_on or item.return_date) if status in (RETURNED, REPAIR) else item.return_date
     back = {"name": "Return", "date": _due(item.return_date, today), "was": _was(item.original_return_date, shown_return, today), "note": "", "tone": ""}
-    if status == RETURNED:
+    if status in (RETURNED, REPAIR):
         back.update(state="done", date=_day(shown_return, today))
         if late_days is not None:
             back.update(note=f"{_days(late_days)} overdue" if late_days else "On time", tone="bad" if late_days else "ok")
+        if status == REPAIR:
+            back.update(note="Needs repair" if not late_days else f"{_days(late_days)} overdue · repair", tone="bad")
+    elif status == LOST:
+        back.update(state="bad", note="Not returned", tone="bad")
     elif status == OVERDUE:
         back.update(state="bad", note=f"{_days(late_days or 1)} overdue", tone="bad")
     elif status == OUT_NOW:
@@ -157,7 +176,7 @@ def _fees(status, item, today):
     """The fees of this gown for the dates as they stand, as Active Reservations shows them: [{"label", "amount", "kind"}]. A gown nobody picked up is
     charged only a free-days booking's booked extra days (the gown was kept for them)."""
     rate = int(item.reservation.late_fee_per_day or 0)
-    if rate <= 0 or (status == MISSED and not item.uses_free_days):
+    if rate <= 0 or (status in (MISSED, NO_SHOW) and not item.uses_free_days):
         return []
     counts = ledger.fee_days(item, today, planned=True)
     rows = []
@@ -174,6 +193,10 @@ def _money(status, reservation, statement):
         return reservation.payment_state, "warn", ""
     if not statement.tracked:
         return "", "", ""
+    if statement.cancelled:                  # a no-show that ended its booking: what became of the money
+        owed = statement.refund_available
+        words = f"{ledger.peso(owed)} to give back" if owed > 0 else "Cancelled"
+        return words, "bad" if owed > 0 else "", cancellation.deposit_outcome(reservation, statement)
     payment, tone = (f"Balance {ledger.peso(statement.balance_due)} to pay", "bad") if statement.balance_due > 0 else ("Paid in full", "ok")
     stage = ledger.deposit_stage(reservation, statement)
     if stage == ledger.DEPOSIT_HELD:
@@ -203,9 +226,13 @@ def describe(item, today, late_days, statement):
     kind, tip = LOOK[status]
     note, tone, headline = _words(status, item, today, late_days)
     payment, payment_tone, deposit = _money(status, reservation, statement)
+    report = None
+    if status == LOST:
+        report = next((r for r in reservation.not_returned_reports.all() if r.item_id == item.id and r.came_back_at is None), None)
     link_label, link_url = _link(status, reservation)
     return {
         "status": status, "kind": kind, "dot": DOTS[kind], "tip": tip, "note": note, "tone": tone, "headline": headline,
         "steps": _steps(status, item, today, late_days), "event": _event(status, item, today), "fees": _fees(status, item, today),
         "payment": payment, "payment_tone": payment_tone, "deposit": deposit, "link_label": link_label, "link_url": link_url,
+        "lost": status == LOST, "blocked": report.pk if report is not None and report.block_customer and report.unblocked_at is None else None,
     }
