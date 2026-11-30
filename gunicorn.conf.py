@@ -11,7 +11,11 @@ Now: still ONE worker process (the free hosting plan has little memory, and a se
 request that is waiting on Google or the database does not stop the others; and a slow request has 90 seconds instead of 30 (the receipt check
 alone is limited to about 20, and the hosting's own edge gives up at 100).
 
-Every number can be changed from Render's environment settings without a new deploy: WEB_CONCURRENCY, GUNICORN_THREADS, GUNICORN_TIMEOUT.
+Database connections (2026-11-30): each thread keeps its connection for 60 seconds instead of opening a new one for every request, which is what
+made saving in the admin slow. At most workers x threads (4) stay open, well under the database's limit.
+
+Every number can be changed from Render's environment settings without a new deploy: WEB_CONCURRENCY, GUNICORN_THREADS, GUNICORN_TIMEOUT,
+DATABASE_CONN_MAX_AGE (0 turns the kept connections off).
 """
 import os
 
@@ -21,3 +25,4 @@ threads = int(os.environ.get("GUNICORN_THREADS", "4"))
 timeout = int(os.environ.get("GUNICORN_TIMEOUT", "90"))
 graceful_timeout = 30                 # a worker that is being replaced gets this long to finish what it is doing
 keepalive = 5                         # the hosting's proxy reuses its connections to the app
+os.environ.setdefault("DATABASE_CONN_MAX_AGE", "60")       # read by arabela_system/settings.py when the worker loads the site

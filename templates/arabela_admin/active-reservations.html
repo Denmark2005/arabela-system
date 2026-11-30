@@ -75,6 +75,7 @@
   >
     {% include "arabela_admin/partials/timeline_styles.html" %}
     {% include "arabela_admin/partials/dialog.html" %}
+    {% include "arabela_admin/partials/busy_cover.html" %}
     {% include "arabela_admin/partials/gown_photo_window.html" %}
     {% include "arabela_admin/partials/cancel_booking.html" %}
     <style>
@@ -452,6 +453,7 @@
          level, filled in per click by openRowPopover(), never inside the table's
          own scrolling containers so it can never be clipped by them. -->
     {{ item_holds|json_script:"item-holds-data" }}
+    <span hidden data-live-data="item-holds" data-live-source="#item-holds-data"></span>
     <div id="row-popover" style="display: none; position: fixed; z-index: 9998;">
       <div id="row-popover-content" class="shadow-theme-lg dark:bg-gray-dark rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800"></div>
     </div>
@@ -2454,6 +2456,26 @@
     var TODAY = '{{ today_iso }}';
     var ITEM_HOLDS = {};
     try { ITEM_HOLDS = JSON.parse(document.getElementById('item-holds-data').textContent) || {}; } catch (err) { ITEM_HOLDS = {}; }
+    // Drawn again with the list (static/arabela_admin/live-regions.js), so the date calendar never greys out days from before a change.
+    window.ArabelaLiveData = window.ArabelaLiveData || {};
+    window.ArabelaLiveData['item-holds'] = function (text) { try { ITEM_HOLDS = JSON.parse(text) || {}; } catch (err) { /* keep the old ones */ } };
+
+    // After a save: only the list, its numbers and the held days are drawn again, under the cover, so the page keeps its place and its open booking and
+    // nothing can be pressed on lines that are out of date. If that can't be done, the whole page is loaded again.
+    function arAfterChange() {
+      closeRowPopover();
+      arCloseMenu();
+      closeDateWindow();
+      window.arabelaBusy.start('Updating\u2026');
+      var live = window.ArabelaLive;
+      return (live && live.refreshNow ? live.refreshNow() : Promise.resolve(false)).then(function (done) {
+        if (!done) { window.location.reload(); return; }
+        window.arabelaBusy.stop();
+      });
+    }
+    window.arabelaAfterChange = arAfterChange;
+    // Going to another page (Payments): covered until it is there.
+    function arLeave(url) { window.arabelaBusy.start('Opening\u2026'); window.location.href = url; }
 
     function pad2(n) { return String(n).padStart(2, '0'); }
     function isoToDate(iso) { var p = iso.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
@@ -2465,12 +2487,13 @@
     function plural(n) { return n + ' day' + (n === 1 ? '' : 's'); }
 
     function postJson(url, body) {
+      function noAnswer() { throw new Error('No answer from the server. Check the booking to see if it was saved.'); }
       return fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify(body || {})
       })
-        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }, noAnswer); }, noAnswer)
         .then(function (result) {
           if (!result.ok || !result.data.success) {
             var problem = new Error(result.data.error || 'Something went wrong. Please try again.');
@@ -2949,6 +2972,7 @@
       var st = calState;
       if (!st || !st.chosen || stillNeeded(st)) return;
       saveBtn.disabled = true;
+      window.arabelaBusy.start('Saving\u2026');
       var body = {}, drafted = draftOf(st);
       if (drafted.pickup) body.pickup = drafted.pickup;
       if (drafted.back) body['return'] = drafted.back;
@@ -2957,6 +2981,7 @@
       var fee = st.rate > 0 && (body['return'] || (free && body.pickup)) ? feeFor(st, body['return'] || st.curReturn, body.pickup || st.curPickup) : null;
       postJson('/admin-panel/api/reservation-items/' + st.itemId + '/change-dates/', body)
         .then(function () {
+          window.arabelaBusy.stop();
           closeDateWindow();
           var said = [];
           if (body.pickup) said.push('Pick-up: ' + fmtShort(body.pickup));
@@ -2971,11 +2996,13 @@
             message: text
           });
         })
-        .then(function () { window.location.reload(); })
+        .then(arAfterChange)
         .catch(function (err) {
+          window.arabelaBusy.stop();
           saveBtn.disabled = false;
           if (err.data && err.data.needsPayment) { askToSendRequest(st.itemId, body, err.data); return; }
-          adminAlert({ title: "Can't change this date", message: err.message, danger: true });
+          var shown = adminAlert({ title: "Can't change this date", message: err.message, danger: true });
+          if (!err.data || err.data.changed) shown.then(arAfterChange);          // the booking is not what the window shows: draw it again
         });
     }
 
@@ -2988,12 +3015,17 @@
         confirmText: 'Send payment request', cancelText: 'Not now'
       }).then(function (send) {
         if (!send) return;
+        window.arabelaBusy.start('Sending\u2026');
         postJson('/admin-panel/api/reservation-items/' + itemId + '/request-payment/', body)
           .then(function (sent) {
+            window.arabelaBusy.stop();
             return adminAlert({ title: 'Payment request sent', message: '\u20b1' + sent.amount + ' due by ' + sent.request.until + '.' })
-              .then(function () { window.location.reload(); });
+              .then(arAfterChange);
           })
-          .catch(function (err) { adminAlert({ title: "Can't send the request", message: err.message, danger: true }); });
+          .catch(function (err) {
+            window.arabelaBusy.stop();
+            adminAlert({ title: "Can't send the request", message: err.message, danger: true }).then(arAfterChange);
+          });
       });
     }
 
@@ -3006,16 +3038,25 @@
       var note = btn.closest('.dr-note');
       var id = note.dataset.drId, amount = note.dataset.amount, booking = note.dataset.booking;
       var base = '/admin-panel/api/date-requests/' + id + '/';
-      function failed(title) { return function (err) { btn.disabled = false; adminAlert({ title: title, message: err.message, danger: true }); }; }
+      function failed(title) {
+        return function (err) {
+          window.arabelaBusy.stop();
+          btn.disabled = false;
+          adminAlert({ title: title, message: err.message, danger: true }).then(arAfterChange);
+        };
+      }
       var action = btn.dataset.dr;
       if (action === 'qr') {
         btn.disabled = true;
-        postJson(base + 'qr/', {}).then(function (data) { btn.disabled = false; payWindow.open(data); }).catch(failed("Can't show the QR code"));
+        window.arabelaBusy.start('Opening\u2026');
+        postJson(base + 'qr/', {}).then(function (data) { window.arabelaBusy.stop(); btn.disabled = false; payWindow.open(data); }).catch(failed("Can't show the QR code"));
         return;
       }
       if (action === 'resend') {
         btn.disabled = true;
+        window.arabelaBusy.start('Sending\u2026');
         postJson(base + 'resend/', {}).then(function () {
+          window.arabelaBusy.stop();
           btn.disabled = false;
           adminAlert({ title: 'Sent again', message: 'Sent to the customer.' });
         }).catch(failed("Can't send it again"));
@@ -3025,7 +3066,8 @@
         adminConfirm({ title: 'Cancel this payment request?', message: 'The dates stay as they are.', confirmText: 'Cancel request', cancelText: 'Keep it', danger: true })
           .then(function (ok) {
             if (!ok) return;
-            postJson(base + 'cancel/', {}).then(function () { window.location.reload(); }).catch(failed("Can't cancel it"));
+            window.arabelaBusy.start('Saving\u2026');
+            postJson(base + 'cancel/', {}).then(arAfterChange).catch(failed("Can't cancel it"));
           });
         return;
       }
@@ -3034,11 +3076,13 @@
         .then(function (ok) {
           if (!ok) return;
           btn.disabled = true;
+          window.arabelaBusy.start('Saving\u2026');
           postJson(base + 'cash/', { request_id: key }).then(function (data) {
+            window.arabelaBusy.stop();
             return adminConfirm({ title: 'Paid: the new dates are saved', message: '\u20b1' + data.amount + ' received. Receipt ' + data.receiptNumber + '.', confirmText: 'Show receipt', cancelText: 'Done' })
               .then(function (show) {
-                if (show && window.arabelaReceipt) { window.arabelaReceipt.open(booking, { payment: data.paymentId, onClose: function () { window.location.reload(); } }); return; }
-                window.location.reload();
+                if (show && window.arabelaReceipt) { window.arabelaReceipt.open(booking, { payment: data.paymentId, onClose: arAfterChange }); return; }
+                arAfterChange();
               });
           }).catch(failed("Can't record the cash"));
         });
@@ -3092,7 +3136,7 @@
         else if (s === 'recorded') {
           stopTimer(); shut();
           adminAlert({ title: 'Paid: the new dates are saved', message: '\u20b1' + now.amount + ' received with ' + now.paidWith + '. Receipt ' + now.receiptNumber + '.' + (now.test ? ' (A test payment: no real money moved.)' : '') })
-            .then(function () { window.location.reload(); });
+            .then(arAfterChange);
           return;
         }
         if (s !== 'waiting' && s !== 'confirming') stopTimer();
@@ -3196,9 +3240,13 @@
           danger: true
         }).then(function (ok) {
           if (!ok) return;
+          window.arabelaBusy.start('Saving\u2026');
           postJson('/admin-panel/api/reservation-items/' + undoItemId + '/undo-pickup/', {})
-            .then(function () { window.location.reload(); })
-            .catch(function (err) { adminAlert({ title: 'Something went wrong', message: err.message, danger: true }); });
+            .then(arAfterChange)
+            .catch(function (err) {
+              window.arabelaBusy.stop();
+              adminAlert({ title: 'Something went wrong', message: err.message, danger: true }).then(arAfterChange);
+            });
         });
         return;
       }
@@ -3228,17 +3276,19 @@
         confirmText: 'Record payment',
         cancelText: 'Close',
         icon: 'warn'
-      }).then(function (record) { if (record) { window.location.href = payUrl; } });
+      }).then(function (record) { if (record) { arLeave(payUrl); } });
     }
     function markPickedUp(btn) {
       if (btn.dataset.balance) { askForPayment(btn.dataset.balance, btn.dataset.payUrl); return; }
       btn.disabled = true;
+      window.arabelaBusy.start('Saving\u2026');
       postJson('/admin-panel/api/reservation-items/' + btn.dataset.itemId + '/mark-picked-up/', {})
-        .then(function () { window.location.reload(); })
+        .then(arAfterChange)
         .catch(function (err) {
+          window.arabelaBusy.stop();
           btn.disabled = false;
           if (err.data && err.data.balance) { askForPayment(err.data.balance, err.data.payUrl); return; }
-          adminAlert({ title: "Can't mark this picked up", message: err.message, danger: true });
+          adminAlert({ title: "Can't mark this picked up", message: err.message, danger: true }).then(arAfterChange);
         });
     }
 
@@ -3262,7 +3312,7 @@
       var money = data.money;
       var step = afterReturnStep(money);
       var message = step.text ? said + '\n\n' + step.text : said;
-      function leaveFor(url) { window.location.href = url; return new Promise(function () {}); }          // the page is leaving: no reload underneath it
+      function leaveFor(url) { arLeave(url); return new Promise(function () {}); }                  // the page is leaving: nothing is drawn underneath it
       var shown;
       if (money && money.stillOwed) {
         // Money still to collect: take it now, in cash or with the QR code (the Payments window opens with it chosen).
@@ -3278,7 +3328,7 @@
       } else {
         shown = adminAlert({ title: 'Marked as returned', message: message });
       }
-      shown.then(function () { window.location.reload(); });
+      shown.then(arAfterChange);
     }
   </script>
   <script defer src="{% static 'arabela_admin/smooth-motion.js' %}?v={{ admin_asset_version }}"></script>

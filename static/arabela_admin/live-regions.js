@@ -38,6 +38,9 @@
  * If it has waited a long time a small bar says so ("Update now"). If the background check fails three times in a row, the bar offers
  * a normal refresh. Nothing is ever lost: the page is only changed by replacing the marked parts with what the server drew.
  *
+ * A page that has just SAVED something asks for the fresh parts itself: ArabelaLive.refreshNow() fetches at once and swaps every changed part,
+ * whatever the person was doing (the page covers itself meanwhile). It resolves false when that could not be done, and the page then reloads.
+ *
  * After a part is swapped the page is told:  window event "arabela-region-updated" { detail: { name } }  (a page that counts or filters
  * the rows in its own script listens to it and redoes that work).
  *
@@ -53,6 +56,7 @@
   var MIN_GAP_MS = 10000;          // never ask the server more often than this
   var CATCHUP_MS = 60000;          // the slow safety check
   var REQUEST_TIMEOUT_MS = 15000;
+  var ASKED_TIMEOUT_MS = 45000;    // refreshNow(): a slow server is waited for longer than by the quiet check
   var POINTER_ACTIVE_MS = 6000;    // the pointer was over the part (or the part was touched / scrolled) this recently
   var CLICK_ACTIVE_MS = 2000;      // a press anywhere on the page this recently: the person is about to act
   var KEY_ACTIVE_MS = 20000;       // typing this recently in a field
@@ -277,6 +281,7 @@
 
   // ------------------------------------------------------------------ asking the server
   var timer = null, inFlight = false, lastFetchAt = 0, dirty = false;
+  var generation = 0;          // goes up with every refreshNow(): an answer asked for before it is older data and is ignored
 
   function schedule(ms) {
     clearTimeout(timer);
@@ -297,33 +302,34 @@
     check();
   }
 
-  function compare(text) {
-    var doc = new DOMParser().parseFromString(text, 'text/html');
+  // Puts what changed into each part's `pending`. Answers false when a part could not be taken from this copy. `asked` = the page itself asked
+  // (refreshNow): a big list is taken too, as a reload would draw it anyway.
+  function compare(text, asked) {
+    var doc = new DOMParser().parseFromString(text, 'text/html'), complete = true;
     names.forEach(function (name) {
       var part = parts[name];
       if (!part.el.isConnected) { return; }
       var fresh = part.kind === 'data'
         ? doc.querySelector(part.sourceSelector || '[data-live-data="' + name + '"]')
         : doc.querySelector('[data-live-region="' + name + '"]');
-      if (!fresh) { return; }                                    // the server drew the page without this part now: leave it as it is
+      if (!fresh) { complete = false; return; }                  // the server drew the page without this part now: leave it as it is
       var content = part.kind === 'data' ? fresh.textContent : fresh.innerHTML;
-      if (content.length > MAX_PART_CHARS) { return; }
-      if (part.kind === 'html' && /<script[\s>]/i.test(content)) { return; }   // never swap what needs scripts to work
+      if (!asked && content.length > MAX_PART_CHARS) { complete = false; return; }
+      if (part.kind === 'html' && /<script[\s>]/i.test(content)) { complete = false; return; }   // never swap what needs scripts to work
       var attrs = part.kind === 'html' ? attributesOf(fresh, part.attrNames) : null;
       var sig = signature(part, content, attrs);
       if (sig === part.snapshot) { part.pending = null; return; }     // nothing changed (or it changed back)
       part.pending = { text: content, sig: sig, doc: doc, attrs: attrs, since: part.pending && part.pending.sig === sig ? part.pending.since : Date.now() };
     });
-    applyPending(false);
+    return complete;
   }
 
-  function check() {
-    inFlight = true;
-    lastFetchAt = Date.now();
-    dirty = false;
+  // The same page again, as text; null when the session ended (the checks stop).
+  function freshPage(timeout) {
     var controller = window.AbortController ? new AbortController() : null;
-    var abort = setTimeout(function () { if (controller) { controller.abort(); } }, REQUEST_TIMEOUT_MS);
-    fetch(window.location.pathname + window.location.search, {
+    var abort = setTimeout(function () { if (controller) { controller.abort(); } }, timeout);
+    function done() { clearTimeout(abort); }
+    return fetch(window.location.pathname + window.location.search, {
       credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'text/html' },
       signal: controller ? controller.signal : undefined
     }).then(function (res) {
@@ -335,19 +341,46 @@
       if (!res.ok) { throw new Error('http ' + res.status); }
       if ((res.headers.get('content-type') || '').indexOf('text/html') === -1) { throw new Error('not html'); }
       return res.text();
-    }).then(function (text) {
-      if (text === null) { return; }
+    }).then(function (text) { done(); return text; }, function (err) { done(); throw err; });
+  }
+
+  function check() {
+    inFlight = true;
+    lastFetchAt = Date.now();
+    dirty = false;
+    var mine = generation;
+    freshPage(REQUEST_TIMEOUT_MS).then(function (text) {
+      if (text === null || mine !== generation) { return; }
       failures = 0;
       hideBar('failed');
-      compare(text);
+      compare(text, false);
+      applyPending(false);
     }).catch(function () {
+      if (mine !== generation) { return; }
       failures += 1;                                   // slow or offline: say nothing, like the bell; the bar appears after a few in a row
       if (failures >= FAILURES_FOR_BAR) { showBar('failed'); }
     }).then(function () {
-      clearTimeout(abort);
       inFlight = false;
       if (dirty) { schedule(MIN_GAP_MS); }
     });
+  }
+
+  function refreshNow() {
+    if (stopped) { return Promise.resolve(false); }
+    generation += 1;
+    var mine = generation;
+    clearTimeout(retryTimer);
+    names.forEach(function (name) { parts[name].pending = null; });
+    lastFetchAt = Date.now();
+    dirty = false;
+    return freshPage(ASKED_TIMEOUT_MS).then(function (text) {
+      if (text === null || mine !== generation) { return false; }
+      failures = 0;
+      hideBar();
+      var complete = compare(text, true);
+      names.forEach(function (name) { if (parts[name].pending && parts[name].el.isConnected) { swap(name); } });
+      return complete;
+    }).catch(function (err) { report('could not refresh', err); return false; });
   }
 
   // ------------------------------------------------------------------ what starts a check
@@ -361,6 +394,7 @@
 
   window.ArabelaLive = {
     refresh: request,
+    refreshNow: refreshNow,
     applyNow: function () { applyPending(true); },
     regions: names,
     // Read-only, for the tests and for anyone checking why a part has not updated.

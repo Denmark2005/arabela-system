@@ -3960,6 +3960,10 @@ def reservation_item_mark_returned_view(request, item_id):
         with transaction.atomic():
             # The booking's row first (the order payments and pick-ups lock in), so two staff actions can never wait on each other.
             list(Reservation.objects.select_for_update(of=("self",)).filter(pk=item.reservation_id))
+            # Judged again under the lock: a cancelled booking, or a pick-up undone a moment ago, is not checked in over.
+            seen = ReservationItem.objects.filter(id=item.id).values_list("stage", "reservation__status").first()
+            if seen is None or seen[1] == Reservation.Status.CANCELLED or (seen[0] != item.stage and seen[0] not in ReservationItem.FINISHED_STAGES):
+                return _changed_meanwhile()
             claimed = ReservationItem.objects.filter(id=item.id).exclude(stage__in=ReservationItem.FINISHED_STAGES).update(
                 stage=ReservationItem.Stage.RETURNED, returned_on=today, return_condition=condition, updated_at=now,
             )
@@ -4149,6 +4153,23 @@ def _load_open_item(request, item_id):
     return item, None
 
 
+def _changed_meanwhile():
+    return JsonResponse({"error": "This booking just changed. Please refresh the page.", "changed": True}, status=409)
+
+
+def _lock_open_item(request, item_id):
+    """_load_open_item, then the booking's row locked and everything read AGAIN, so whatever was saved in between (another staff member, or a second
+    action started on a slow page) is seen and never written over: (item, None) or (None, JsonResponse). MUST run inside a transaction."""
+    item, error = _load_open_item(request, item_id)
+    if error:
+        return None, error
+    list(Reservation.objects.select_for_update(of=("self",)).filter(pk=item.reservation_id))
+    item, error = _load_open_item(request, item_id)
+    if error:
+        return None, _changed_meanwhile()
+    return item, None
+
+
 @require_http_methods(["POST"])
 @audited('item.pickup', 'Bookings', audit_describe.item_pickup)
 @transaction.atomic  # the availability check locks the gown row until the save commits
@@ -4158,7 +4179,8 @@ def reservation_item_mark_picked_up_view(request, item_id):
     The recorded pick-up is always today. Late is allowed: a customer who turns up after
     their day must still be recordable. Never while the booking has money unpaid (the
     rental, the deposit, or fees over it): the payment is recorded in Payments first."""
-    item, error = _load_open_item(request, item_id)
+    # The booking's row is locked first (the order a date change payment locks things in), then the gown line is judged as it is NOW.
+    item, error = _lock_open_item(request, item_id)
     if error:
         return error
     if item.stage != ReservationItem.Stage.PICKUP:
@@ -4172,8 +4194,6 @@ def reservation_item_mark_picked_up_view(request, item_id):
             ),
         }, status=400)
 
-    # The booking's row first (the order a date change payment locks things in), so the two can never wait on each other.
-    list(Reservation.objects.select_for_update(of=("self",)).filter(pk=item.reservation_id))
     # No payment, no gown: what the booking still owes, worked out the same way as Payments, with its row locked.
     booking = Reservation.objects.prefetch_related("items", "payments", "deductions", "receipt_records").get(pk=item.reservation_id)
     owed = reservation_ledger.statement(booking, today).balance_due
@@ -4236,11 +4256,10 @@ def _change_item_dates(request, item_id, want_pickup, want_return, want_event=No
 
     A change that would cost more than the security deposit covers (a booking that pays such amounts right away) is NOT saved: the answer says what has to
     be paid, and the page offers to send a payment request (reservations/date_requests.py). A change that saves closes a request still waiting on the booking."""
-    item, error = _load_open_item(request, item_id)
+    # The booking's row, then the gown's: the order a date change payment locks them in. One change at a time per gown.
+    item, error = _lock_open_item(request, item_id)
     if error:
         return error
-    # The booking's row, then the gown's: the order a date change payment locks them in. One change at a time per gown.
-    list(Reservation.objects.select_for_update(of=("self",)).filter(pk=item.reservation_id))
     if item.gown_id:
         list(Gown.objects.select_for_update().filter(id=item.gown_id))
     item.refresh_from_db(fields=["stage", "rental_date", "return_date", "original_rental_date", "original_return_date", "event_date", "overdue_date", "picked_up_on", "returned_on",
@@ -4311,6 +4330,7 @@ def reservation_item_change_dates_view(request, item_id):
 
 @require_http_methods(["POST"])
 @audited('item.undo_pickup', 'Bookings', audit_describe.item_undo_pickup)
+@transaction.atomic
 def reservation_item_undo_pickup_view(request, item_id):
     """Reverses an accidental "Mark Picked Up" click: clears picked_up_on and puts
     the item back at the Pick-up stage, exactly as if it was never clicked. Not
@@ -4319,6 +4339,9 @@ def reservation_item_undo_pickup_view(request, item_id):
     stamps today and only works on or after the pick-up date."""
     if not _is_admin_staff(request):
         return JsonResponse({"error": "Unauthorized"}, status=401)
+    # The booking's row first (the order check-ins and pick-ups lock in): the line is read only after it, so a check-in saved a moment ago is seen.
+    reservation_id = ReservationItem.objects.filter(id=item_id).values_list("reservation_id", flat=True).first()
+    list(Reservation.objects.select_for_update(of=("self",)).filter(pk=reservation_id))
     try:
         item = ReservationItem.objects.select_related("reservation").get(id=item_id)
     except ReservationItem.DoesNotExist:
@@ -4331,9 +4354,14 @@ def reservation_item_undo_pickup_view(request, item_id):
             "error": "This item has already been marked returned, so its pickup can't be undone here.",
         }, status=400)
 
+    # One conditional UPDATE: never on a gown that came back or was cancelled in the meantime.
+    claimed = (ReservationItem.objects.filter(id=item.id, picked_up_on__isnull=False, returned_on__isnull=True)
+               .exclude(stage__in=ReservationItem.FINISHED_STAGES)
+               .update(picked_up_on=None, stage=ReservationItem.Stage.PICKUP, updated_at=timezone.now()))
+    if not claimed:
+        return _changed_meanwhile()
     item.picked_up_on = None
     item.stage = ReservationItem.Stage.PICKUP
-    item.save(update_fields=["picked_up_on", "stage", "updated_at"])
 
     ReservationStatusEvent.record(
         item.reservation, f"{item.gown_name} pickup undone", item=item,

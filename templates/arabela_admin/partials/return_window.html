@@ -259,7 +259,7 @@
       var back = state && state.opener;
       var reload = state && state.stale;
       state = null;
-      if (reload) { window.location.reload(); return; }
+      if (reload) { (window.arabelaAfterChange || function () { window.location.reload(); })(); return; }
       if (back && document.contains(back)) { back.focus(); }
     }
 
@@ -279,7 +279,10 @@
       problem('');
       var body = { condition: current.condition };
       if (needsRepair()) { body.repair_charge = typed(); body.repairs = chosen(); body.note = el('rt-note').value; }
+      var busy = window.arabelaBusy;
+      if (busy) { busy.start('Saving\u2026'); }
       function failed(words, stale) {
+        if (busy) { busy.stop(); }
         current.saving = false;
         current.stale = !!stale;                 // the gown changed meanwhile: closing the window reloads the page
         button.textContent = 'Confirm return';
@@ -291,6 +294,7 @@
         .then(function (res) { return res.json().then(function (data) { return { status: res.status, ok: res.ok, data: data }; }); })
         .then(function (result) {
           if (!result.ok || !result.data.success) { failed(result.data.error || 'Something went wrong. Please try again.', result.status === 409); return; }
+          if (busy) { busy.stop(); }
           current.saving = false;
           button.textContent = 'Confirm return';
           el('rt-cancel').disabled = false;

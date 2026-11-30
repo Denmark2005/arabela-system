@@ -333,12 +333,13 @@
         title: 'Gown changed', message: data.new + ' is now on this booking. ' + data.words + ' Slip ' + data.slip + '.',
         confirmText: owes ? 'Take payment' : 'Print slip', extraText: owes ? 'Print slip' : undefined, cancelText: 'Done'
       }).then(function (answer) {
-        if (owes && answer === true) { window.location.href = data.cashUrl; return; }
+        var again = window.arabelaAfterChange || function () { window.location.reload(); };
+        if (owes && answer === true) { if (window.arabelaBusy) { window.arabelaBusy.start('Opening\u2026'); } window.location.href = data.cashUrl; return; }
         if ((owes && answer === 'extra') || (!owes && answer === true)) {
-          if (window.arabelaReceipt) { window.arabelaReceipt.open(data.bookingId, { payment: -data.changeId, onClose: function () { window.location.reload(); } }); return; }
+          if (window.arabelaReceipt) { window.arabelaReceipt.open(data.bookingId, { payment: -data.changeId, onClose: again }); return; }
           window.open(data.slipUrl.replace('?embed=1', ''), '_blank');
         }
-        window.location.reload();
+        again();
       });
     }
 
@@ -358,7 +359,10 @@
         el('gc-cancel').disabled = true;
         problem('');
         var key = current.requestId || (current.requestId = 'gc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+        var busy = window.arabelaBusy;
+        if (busy) { busy.start('Saving\u2026'); }
         function failed(words, reload) {
+          if (busy) { busy.stop(); }
           current.saving = false;
           current.requestId = '';
           button.textContent = 'Select this gown';
@@ -371,6 +375,7 @@
           .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, status: res.status, data: data }; }); })
           .then(function (result) {
             if (!result.ok || !result.data.success) { failed(result.data.error || 'Something went wrong. Please try again.', result.status === 409); return; }
+            if (busy) { busy.stop(); }
             current.saving = false;
             button.textContent = 'Select this gown';
             el('gc-cancel').disabled = false;
@@ -378,6 +383,7 @@
             finished(result.data);
           })
           .catch(function () {
+            if (busy) { busy.stop(); }
             current.saving = false;
             button.textContent = 'Select this gown';
             el('gc-cancel').disabled = false;

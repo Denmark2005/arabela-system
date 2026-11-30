@@ -171,7 +171,11 @@ if _db_host and _db_user and _db_password:
             'PASSWORD': _db_password,
             'HOST': _db_host,
             'PORT': _db_port,
-            'CONN_MAX_AGE': 0,
+            # How long a connection is kept for the next request, in seconds. 0 (the laptop: its development server uses a new thread for every
+            # request, so kept ones would only pile up) opens a new one each time. The live web server keeps them (gunicorn.conf.py), and each is
+            # checked before it is used again, so one the database dropped is simply replaced.
+            'CONN_MAX_AGE': int(os.getenv('DATABASE_CONN_MAX_AGE', '0') or 0),
+            'CONN_HEALTH_CHECKS': True,
             'OPTIONS': {'sslmode': 'require'},
         }
     }

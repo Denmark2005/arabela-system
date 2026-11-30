@@ -1,0 +1,73 @@
+{% comment %}
+  The "Saving..." cover of Active Reservations. From the moment something is sent until the list shows what the server saved, it lies over the whole
+  page: nothing can be clicked or typed, so no second action can start on lines that are out of date. If no answer comes for 30 seconds it offers a
+  refresh. window.arabelaBusy = { start(words), stop(), isOn() }. Whoever starts it stops it before showing a message window.
+{% endcomment %}
+<style>
+  #ar-busy { position: fixed; inset: 0; z-index: 100100; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(16, 24, 40, .45); cursor: progress;
+    opacity: 0; animation: ar-busy-in .18s ease .12s forwards; }          /* a very quick save shows nothing, but clicks are already blocked */
+  #ar-busy[hidden] { display: none; }
+  @keyframes ar-busy-in { to { opacity: 1; } }
+  .ar-busy-card { display: flex; flex-direction: column; align-items: center; gap: .7rem; box-sizing: border-box; min-width: 12rem; max-width: 100%; padding: 1.35rem 1.6rem; border-radius: 1rem;
+    background: #fff; color: #101828; font-size: .9375rem; font-weight: 600; text-align: center; outline: none; box-shadow: 0 24px 60px -12px rgba(16, 24, 40, .35); }
+  .dark .ar-busy-card { background: #101828; color: #f2f4f7; border: 1px solid #1d2939; }
+  .ar-busy-card p { margin: 0; }
+  .ar-busy-spin { width: 2.25rem; height: 2.25rem; border-radius: 50%; border: 3px solid rgba(70, 95, 255, .22); border-top-color: #465fff; animation: ar-busy-turn .8s linear infinite; }
+  @keyframes ar-busy-turn { to { transform: rotate(360deg); } }
+  .ar-busy-slow { font-size: .875rem; font-weight: 400; }
+  .ar-busy-slow[hidden] { display: none; }
+  .ar-busy-btn { margin-top: .6rem; padding: .55rem 1.1rem; border: 0; border-radius: .6rem; background: #465fff; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .ar-busy-btn:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { #ar-busy { animation: none; opacity: 1; } .ar-busy-spin { animation-duration: 1.8s; } }
+</style>
+<div id="ar-busy" hidden data-overlay-root aria-hidden="true">
+  <div class="ar-busy-card" tabindex="-1" role="alertdialog" aria-modal="true" aria-labelledby="ar-busy-words">
+    <span class="ar-busy-spin" aria-hidden="true"></span>
+    <p id="ar-busy-words" role="status">Saving&hellip;</p>
+    <div class="ar-busy-slow" hidden>
+      <p>This is taking long.</p>
+      <button type="button" class="ar-busy-btn">Refresh page</button>
+    </div>
+  </div>
+</div>
+<script>
+  (function () {
+    var SLOW_MS = 30000;
+    var cover = document.getElementById('ar-busy'), card = cover.querySelector('.ar-busy-card');
+    var words = document.getElementById('ar-busy-words'), slow = cover.querySelector('.ar-busy-slow');
+    var timer = null, on = false, back = null;
+    function start(text) {
+      words.textContent = text || 'Saving…';
+      window.clearTimeout(timer);
+      slow.hidden = true;
+      timer = window.setTimeout(function () { slow.hidden = false; }, SLOW_MS);
+      if (on) { return; }
+      on = true;
+      back = document.activeElement;
+      cover.hidden = false;
+      cover.setAttribute('aria-hidden', 'false');
+      card.focus({ preventScroll: true });
+    }
+    function stop() {
+      if (!on) { return; }
+      on = false;
+      window.clearTimeout(timer);
+      cover.hidden = true;
+      cover.setAttribute('aria-hidden', 'true');
+      if (back && back.isConnected && back !== document.body && back.focus) { back.focus({ preventScroll: true }); }
+      back = null;
+    }
+    // Nothing on the page answers the keyboard meanwhile (the browser's own keys, like Refresh, still work).
+    ['keydown', 'keyup', 'keypress'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (!on || e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) { return; }
+        if (!slow.hidden && cover.contains(e.target)) { return; }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }, true);
+    });
+    cover.querySelector('.ar-busy-btn').addEventListener('click', function () { window.location.reload(); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) { stop(); } });       // "Back" to this page: not still saving
+    window.arabelaBusy = { start: start, stop: stop, isOn: function () { return on; } };
+  })();
+</script>

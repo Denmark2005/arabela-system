@@ -232,10 +232,11 @@
       var mode = current ? current.mode : 'booking';
       var wasRequest = !!(current && current.request);
       busy = false;
+      cover(false);
       overlay.classList.remove('is-open');
       overlay.setAttribute('aria-hidden', 'true');
       document.body.style.overflow = '';
-      var reload = function () { window.location.reload(); };
+      var reload = again;
       var title = 'Booking cancelled';
       var message = (data.reference || fallbackRef) + ' was cancelled. The customer has been told by message and email, and the gown is free again. You can find the booking in All Bookings under Cancelled.';
       if (mode !== 'booking') {
@@ -260,7 +261,15 @@
       }
     }
 
+    // The page's "Saving..." cover (partials/busy_cover.html), and drawing the list again after a change.
+    function cover(words) {
+      if (!window.arabelaBusy) { return; }
+      if (words) { window.arabelaBusy.start(words); } else { window.arabelaBusy.stop(); }
+    }
+    function again() { (window.arabelaAfterChange || function () { window.location.reload(); })(); }
+
     function failed(message) {
+      cover(false);
       busy = false;
       keepBtn.disabled = false;
       confirmBtn.textContent = confirmLabel();
@@ -275,6 +284,7 @@
       confirmBtn.textContent = current.request ? 'Sending...' : 'Cancelling...';
       confirmBtn.disabled = true;
       keepBtn.disabled = true;
+      cover(current.request ? 'Sending\u2026' : 'Cancelling\u2026');
       var body = { reason: reason.value, note: note.value.trim() };
       if (current.mode === 'booking') { if (!current.request) { body.confirm = code.value.trim(); } } else { body.items = current.ids; }
       fetch(current.url, {
@@ -300,22 +310,26 @@
       var who = btn.getAttribute('data-who') || 'Staff';
       var what = btn.getAttribute('data-what') || 'this booking';
       var ref = btn.getAttribute('data-ref') || '';
-      var reload = function () { window.location.reload(); };
+      var reload = again;
       var alertBox = function (opts) { return Promise.resolve(typeof window.adminAlert === 'function' ? window.adminAlert(opts) : true); };
       function post(body) {
         btn.disabled = true;
+        cover('Saving\u2026');                     // stays on when it worked: the caller draws the list again
+        function refused(message) {
+          cover(false);
+          btn.disabled = false;
+          return alertBox({ title: 'Something went wrong', message: message, danger: true }).then(function () { reload(); return null; });
+        }
         return fetch(url, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, credentials: 'same-origin',
           body: JSON.stringify(body || {}),
         }).then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
           .then(function (result) {
             if (result.ok && result.data.success) { return result.data; }
-            btn.disabled = false;
-            return alertBox({ title: 'Something went wrong', message: result.data.error || 'Please refresh the page and try again.', danger: true }).then(function () { return null; });
+            return refused(result.data.error || 'Please refresh the page and try again.');
           })
           .catch(function () {
-            btn.disabled = false;
-            return alertBox({ title: 'Something went wrong', message: 'Could not reach the server. Nothing was changed.', danger: true }).then(function () { return null; });
+            return refused('No answer from the server. Check the booking to see if it was saved.');
           });
       }
       if (action === 'approve') {
@@ -328,6 +342,7 @@
           post({}).then(function (data) {
             if (!data) { return; }
             if (data.outcome === 'closed') {
+              cover(false);
               alertBox({ title: 'No longer possible', message: data.message + ' Request closed.' }).then(reload);
             } else { reload(); }
           });
