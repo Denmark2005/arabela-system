@@ -49,7 +49,7 @@ from gowns import availability, deposit, design_details, late_fee, proof_image, 
 from gowns.photos import GRID_WIDTH, PAGE_WIDTH, THUMB_WIDTH, sized
 from gowns.size_guides import size_guide_for
 from reservations import date_changes, date_requests, gateway, identity, ledger, reminders, timeline
-from reservations import cancellation, receipt_pdf
+from reservations import cancellation, gown_changes, receipt_pdf
 from reservations.models import Payment, ProofRejection, Reservation, ReservationItem, ReservationStatusEvent
 
 
@@ -1726,13 +1726,17 @@ def orders(request):
     for reservation in reservations:
         if any(item.can_customer_cancel for item in reservation.items.all()):
             reservation.cancel_window = cancellation.cancel_window(reservation)
+    changeable = gown_changes.open_to_customer(reservations)             # the cancel window offers "Change gown instead" for these
+    for reservation in reservations:
+        for item in reservation.items.all():
+            item.can_change_gown = item.pk in changeable
     profile.reservations_last_seen_at = timezone.now()
     profile.save(update_fields=["reservations_last_seen_at"])
     return render(
         request,
         'reservations.html',
         {"display_name": profile.display_name, "reservations": reservations, "cancel_reasons": cancellation.CUSTOMER_REASONS,
-         "ask_days": cancellation.ASK_DAYS},
+         "ask_days": cancellation.ASK_DAYS, "cancels_left": cancellation.cancels_left(request.user), "cancel_limit": cancellation.DAILY_LIMIT},
     )
 
 
@@ -1770,6 +1774,8 @@ def _variation_for(reservation, item):
 
 @login_required(login_url='accounts:login')
 def reservation_item_detail(request, item_id):
+    from gowns import balance_payment                # imported here: the online payment modules import this one
+
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
     item = get_object_or_404(
         ReservationItem.objects.select_related('reservation', 'gown'),
@@ -1821,8 +1827,8 @@ def reservation_item_detail(request, item_id):
             "money": money,
             "item_fee": item_fee,
             # What comes back of the deposit once the booked days outside the free days (and any other fees) are taken from it.
-            "deposit_back": max(money.deposit + money.extra_received - money.total_deduction, Decimal("0")),
-            "deposit_over": max(money.total_deduction - money.deposit - max(money.extra_received, paid_over), Decimal("0")),
+            "deposit_back": max(money.deposit + money.extra_received + money.change_held - money.total_deduction, Decimal("0")),
+            "deposit_over": max(money.total_deduction - money.deposit - money.change_held - max(money.extra_received, paid_over), Decimal("0")),
             "paid_over": paid_over,
             "total_with_over": reservation.total_amount + paid_over,
             "payments_total": money.total + paid_over + owed_over,
@@ -1843,6 +1849,12 @@ def reservation_item_detail(request, item_id):
             "deposit_request": _deposit_request(reservation, money),
             # a cancelled booking: what happened to each kind of money, in the customer's words
             "money_rows": cancellation.money_story(reservation, money, customer=True),
+            "cancels_left": cancellation.cancels_left(request.user), "cancel_limit": cancellation.DAILY_LIMIT,
+            # "Change gown": None for a line that is not waiting for pick-up; else whether the customer may change it now
+            "gown_change": gown_changes.customer_offer(reservation, item) if _variation_for(reservation, item) == "accepted" else None,
+            "gown_slips": list(reservation.gown_changes.all())[::-1] if reservation.gown_changed else [],
+            # "Pay online" for what the booking owes (gowns/balance_payment.py)
+            "pay_offer": balance_payment.offer(reservation, money),
         },
     )
 

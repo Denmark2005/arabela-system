@@ -95,6 +95,9 @@ class Reservation(models.Model):
     # With such a reason: how much of the deposit goes back when the owner returns only PART of it. Empty = all of it.
     deposit_return_amount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # A gown of this booking was changed before pick-up (reservations/gown_changes.py): money paid over the new rental is held for the
+    # customer and goes back with the deposit (reservations/ledger.py). db_default: see channel.
+    gown_changed = models.BooleanField(default=False, db_default=False)
     notes = models.TextField(blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
     # Set once staff releases the deposit back to the customer (a separate, later step
@@ -967,7 +970,8 @@ class CancellationRecord(models.Model):
     class Reason(models.TextChoices):
         # what the customer chooses on the website
         EVENT_CANCELLED = 'event_cancelled', 'Event cancelled'
-        BETTER_GOWN = 'better_gown', 'Found a better gown'
+        DIFFERENT_GOWN = 'different_gown', 'Wanted a different gown'
+        BETTER_GOWN = 'better_gown', 'Found a gown somewhere else'
         CHANGED_DATE = 'changed_date', 'Changed my date'
         UNEXPECTED_COST = 'unexpected_cost', 'Unexpected cost'
         # what staff choose in the admin
@@ -1179,6 +1183,56 @@ class CancelRequest(models.Model):
 
     def __str__(self):
         return f'Cancel request for {self.reservation.reference_code} ({self.status})'
+
+
+class GownChange(models.Model):
+    """One gown of a booking swapped for another before pick-up (reservations/gown_changes.py). The booking's line is updated to the new
+    gown; this row keeps what changed and `snapshot`, what its Gown Change Slip says, frozen like a receipt. Never edited or deleted by hand."""
+
+    class By(models.TextChoices):
+        CUSTOMER = 'customer', 'Customer'
+        STAFF = 'staff', 'Staff'
+
+    reservation = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name='gown_changes')
+    item = models.ForeignKey(ReservationItem, on_delete=models.CASCADE, related_name='gown_changes')
+    slip_number = models.CharField(max_length=20, unique=True)
+    by = models.CharField(max_length=10, choices=By.choices)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    changed_by_name = models.CharField(max_length=150, blank=True, default='')
+    old_gown_name = models.CharField(max_length=150)
+    new_gown_name = models.CharField(max_length=150)
+    old_price = models.DecimalField(max_digits=10, decimal_places=2)
+    new_price = models.DecimalField(max_digits=10, decimal_places=2)
+    snapshot = models.JSONField(default=dict, blank=True)
+    # One per press of Confirm: a double click or a retried request gets the change already saved.
+    request_id = models.CharField(max_length=40, unique=True, null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f'{self.slip_number} {self.old_gown_name} -> {self.new_gown_name}'
+
+
+class GownChangeSequence(models.Model):
+    """One row per year, holding the next Gown Change Slip number (GC-2026-0001), handed out under a row lock like ReceiptSequence."""
+
+    year = models.PositiveIntegerField(unique=True)
+    next_value = models.PositiveIntegerField(default=1)
+
+    def __str__(self):
+        return f'{self.year}: next is {self.next_value}'
+
+    @classmethod
+    def next_number(cls, year):
+        with transaction.atomic():
+            cls.objects.get_or_create(year=year)
+            row = cls.objects.select_for_update().get(year=year)
+            value = row.next_value
+            row.next_value = value + 1
+            row.save(update_fields=['next_value'])
+        return f'GC-{year}-{value:04d}'
 
 
 class ReceiptSequence(models.Model):

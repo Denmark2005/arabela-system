@@ -433,6 +433,9 @@ def _create_booking(attempt):
     if attempt.date_change_id or (attempt.payload or {}).get("date_change"):
         from gowns import date_payment                      # new dates that had to be paid first (a date change request)
         return date_payment.record(attempt)
+    if (attempt.payload or {}).get("booking_balance"):
+        from gowns import balance_payment                   # what an existing booking owes, paid from the customer's booking page
+        return balance_payment.record(attempt)
     if attempt.source == PaymentAttempt.Source.WALKIN:
         from gowns import walkin_payment                    # a walk-in customer paid on their phone from the shop's QR code
         return walkin_payment.create_booking(attempt)
@@ -539,8 +542,10 @@ def refund_attempt(attempt_id, reason):
         attempt.note = (reason or "")[:300]
         attempt.save(update_fields=["status", "refund_status", "refund_amount", "note"])
     how = gateway.CHANNEL_LABELS.get(attempt.channel, "account")
-    # A payment on an EXISTING booking (made at the counter, or for a date change): tell that booking's customer, and say it is about that booking.
-    shop = attempt.source == PaymentAttempt.Source.SHOP or bool(attempt.date_change_id or (attempt.payload or {}).get("date_change"))
+    # A payment on an EXISTING booking (made at the counter, from the booking page, or for a date change): tell that booking's customer, and say it
+    # is about that booking.
+    shop = attempt.source == PaymentAttempt.Source.SHOP or bool(
+        attempt.date_change_id or (attempt.payload or {}).get("date_change") or (attempt.payload or {}).get("booking_balance"))
     code = (attempt.payload or {}).get("code") or "your booking"
     who = attempt.reservation.customer if shop and attempt.reservation_id else attempt.customer
     try:
@@ -666,10 +671,40 @@ def _date_change_facts(attempt):
     return out
 
 
+def _balance_facts(attempt):
+    """What the return page needs to know when the payment is for what an existing booking owes (the booking page's Pay online). None for any
+    other."""
+    payload = attempt.payload or {}
+    if not payload.get("booking_balance") or not attempt.reservation_id:
+        return None
+    reservation = attempt.reservation
+    item = reservation.items.filter(pk=payload.get("item")).first() or reservation.items.order_by("id").first()
+    return {
+        "balance": True, "reference_code": reservation.reference_code,
+        "booking_url": reverse("gowns:reservation_item_detail", args=[item.pk]) if item else reverse("gowns:orders"),
+    }
+
+
 def attempt_state(attempt, *, request=None):
     """What the customer's return page should say about an attempt, as plain JSON:
     {"state": "waiting" | "confirming" | "booked" | "refunded" | "flagged" | "ended", "message": ..., "reference_code": ..., "receipt_url": ...}"""
     S = PaymentAttempt.Status
+    paying = _balance_facts(attempt)
+    if paying is not None:
+        if attempt.status == S.BOOKED:
+            payment = Payment.objects.filter(request_id=f"pm-{attempt.pk}").first()
+            left = ledger.statement(attempt.reservation).balance_due
+            return {
+                "state": "balance_paid", **paying, "amount": f"{money(attempt.paid_amount):,.2f}", "test": not attempt.livemode,
+                "left": f"{left:,.2f}" if left > 0 else "",
+                "receipt_url": reverse("gowns:receipt_view", args=[payment.pk]) if payment else "",
+                "receipt_number": payment.receipt_number if payment else "",
+            }
+        if attempt.status == S.REFUNDED:
+            return {"state": "refunded", "message": attempt.note, "amount": f"{money(attempt.paid_amount):,.2f}", **paying}
+        if attempt.status in (S.EXPIRED, S.CANCELLED):
+            return {"state": "ended", **paying}
+        return {"state": {S.PAID: "confirming", S.FLAGGED: "flagged", S.HANDLED: "handled"}.get(attempt.status, "waiting"), **paying}
     about = _date_change_facts(attempt)
     if about is not None:
         if attempt.status == S.BOOKED:

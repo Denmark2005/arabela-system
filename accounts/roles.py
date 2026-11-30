@@ -44,7 +44,7 @@ PERMISSIONS = {
     },
     "return_money": {
         "label": "Return money to customers",
-        "help": "Hand money back to a customer in cash, online or by the shop's GCash: the security deposit after a return, and the refund of a cancelled booking or gown. Without it, staff can see what is due but can't return it.",
+        "help": "Hand money back to a customer in cash, online or by the shop's GCash: the security deposit after a return, and the rental of a cancelled gown. Without it, staff can see what is due but can't return it. (The money of a cancelled booking can be returned by any staff.)",
         "verb": "return money to customers",
     },
     "see_income": {

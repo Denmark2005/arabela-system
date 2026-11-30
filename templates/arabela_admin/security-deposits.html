@@ -39,6 +39,7 @@
     .sd-dot--held { background: #f79009; }
     .sd-dot--due { background: #1570ef; }
     .sd-dot--returned { background: #039855; }
+    .sd-dot--cancelled { background: #667085; }
     .sd-g1 { font-size: .875rem; font-weight: 500; color: #1d2939; overflow-wrap: anywhere; }
     .dark .sd-g1 { color: rgba(255,255,255,.9); }
     .sd-g2 { margin-top: .2rem; font-size: 0.8125rem; color: #667085; }
@@ -84,12 +85,12 @@
 </head>
   <body
     x-data="{ page: 'security-deposits', 'loaded': true, 'darkMode': false, 'stickyMenu': false, 'sidebarToggle': false, 'scrollTop': false, search: '', statusFilter: 'All', yearFilter: '', dateFrom: '', dateTo: '', datePick: 'any', dateKind: 'return', showYearToast: false, yearToastTimeout: null, openBookings: [], autoOpen: [], sdTick: 0,
-      sdField() { return this.statusFilter === 'Return due' ? 'due' : (this.statusFilter === 'Returned' ? 'back' : 'held'); },
+      sdField() { return this.statusFilter === 'Return due' ? 'due' : (this.statusFilter === 'Returned' ? 'back' : (this.statusFilter === 'Cancelled' ? 'kept' : 'held')); },
       sdPeso(cents) { return '\u20b1' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
       sdValue(el) { return Number(el.getAttribute('data-' + this.sdField())) || 0; },
-      sdLine(cell) { return { held: 'Held ', due: 'Hand back ', back: 'Handed back ' }[this.sdField()] + this.sdPeso(this.sdValue(cell.closest('.ar-booking'))); },
+      sdLine(cell) { const row = cell.closest('.ar-booking'); if (row.getAttribute('data-status') === 'Cancelled' && this.sdField() === 'held') { return 'Kept ' + this.sdPeso(Number(row.getAttribute('data-kept')) || 0); } return { held: 'Held ', due: 'Hand back ', back: 'Handed back ', kept: 'Kept ' }[this.sdField()] + this.sdPeso(this.sdValue(row)); },
       sdShown() { void this.sdTick; return Array.from(document.querySelectorAll('.ar-booking[data-booking-id]')).filter(el => this.matches(el)); },
-      sdTotalWords() { const n = this.sdShown().length; return { held: 'Held now', due: 'To hand back', back: 'Handed back' }[this.sdField()] + ' \u00b7 ' + n + ' booking' + (n === 1 ? '' : 's'); },
+      sdTotalWords() { const n = this.sdShown().length; return { held: 'Held now', due: 'To hand back', back: 'Handed back', kept: 'Kept from cancelled' }[this.sdField()] + ' \u00b7 ' + n + ' booking' + (n === 1 ? '' : 's'); },
       sdTotal() { return this.sdPeso(this.sdShown().reduce((sum, el) => sum + this.sdValue(el), 0)); },
       showAll() { this.search = ''; this.statusFilter = 'All'; this.yearFilter = ''; this.datePick = 'any'; this.dateFrom = ''; this.dateTo = ''; },
       matches(el) {
@@ -118,7 +119,7 @@
          const presetSearch = presetSearchParams.get('search');
          if (presetSearch) { search = presetSearch; }
          const presetStatus = presetSearchParams.get('status');
-         if (['Held', 'Return due', 'Returned'].includes(presetStatus)) { statusFilter = presetStatus; }
+         if (['Held', 'Return due', 'Returned', 'Cancelled'].includes(presetStatus)) { statusFilter = presetStatus; }
          const presetDates = arabelaMD.read(presetSearchParams);
          dateFrom = presetDates.from; dateTo = presetDates.to; datePick = presetDates.pick; dateKind = presetDates.kind;
          // Keeps the address bar in sync with whatever is actually on screen, so a reload (this page's own refresh, or the browser's) lands back on what the
@@ -1248,6 +1249,7 @@
                   <button type="button" class="ar-filter" :class="statusFilter === 'Held' ? 'is-on' : ''" :aria-pressed="statusFilter === 'Held' ? 'true' : 'false'" @click="statusFilter = 'Held'" title="The deposit is still held: not every gown is back"><span class="ar-dot sd-dot--held"></span>Held <span class="ar-n">{{ held_count }}</span> <span class="pm-pillamt">&middot; &#8369;{{ deposit_money.holding }}</span></button>
                   <button type="button" class="ar-filter" :class="statusFilter === 'Return due' ? 'is-on' : ''" :aria-pressed="statusFilter === 'Return due' ? 'true' : 'false'" @click="statusFilter = 'Return due'" title="Every gown is back and the deposit is waiting to be handed back"><span class="ar-dot sd-dot--due"></span>Return due <span class="ar-n">{{ due_count }}</span> <span class="pm-pillamt">&middot; &#8369;{{ deposit_money.due }}</span></button>
                   <button type="button" class="ar-filter" :class="statusFilter === 'Returned' ? 'is-on' : ''" :aria-pressed="statusFilter === 'Returned' ? 'true' : 'false'" @click="statusFilter = 'Returned'" title="The deposit was handed back, or used up by the fees and deductions"><span class="ar-dot sd-dot--returned"></span>Returned <span class="ar-n">{{ returned_count }}</span> <span class="pm-pillamt">&middot; &#8369;{{ deposit_money.back }}</span></button>
+                  <button type="button" class="ar-filter" :class="statusFilter === 'Cancelled' ? 'is-on' : ''" :aria-pressed="statusFilter === 'Cancelled' ? 'true' : 'false'" @click="statusFilter = 'Cancelled'" title="Cancelled bookings whose deposit the shop keeps, or was asked for"><span class="ar-dot sd-dot--cancelled"></span>Cancelled <span class="ar-n">{{ kept_count }}</span> <span class="pm-pillamt">&middot; &#8369;{{ deposit_money.kept }}</span></button>
                 </div>
                 <div class="sd-year-wrap">
                   <input type="text" inputmode="numeric" class="ar-search-input sd-year-input" x-model="yearFilter" @input="yearFilter = yearFilter.replace(/[^0-9]/g, '').slice(0, 4)" maxlength="4" placeholder="Year" aria-label="Show one year only, for example 2026" title="Show one year only, for example 2026">
@@ -1270,7 +1272,7 @@
                 {% for r in reservations %}
                 <!-- One booking: a closed line (name and booking number, the gown(s), the deposit, the day the last gown comes back, ONE status, the Receipt and Payments buttons) and,
                      hidden until it is opened, who it was booked as, the money of the deposit and where each gown is. -->
-                <div class="ar-booking" data-booking-id="{{ r.id }}" data-status="{{ r.dep.state }}" data-year="{{ r.created_at|date:'Y' }}" data-d-pickup="{{ r.d_pickup }}" data-d-return="{{ r.d_return }}" data-d-event="{{ r.d_event }}" data-d-paid="{{ r.d_paid }}" data-held="{{ r.cents_held }}" data-due="{{ r.cents_due }}" data-back="{{ r.cents_back }}" data-search="{{ r.display_customer_name|lower }} {{ r.reference_code|lower }}{% for gi in r.items.all %} {{ gi.gown_name|lower }}{% endfor %} {{ r.phone|cut:' ' }} {{ r.proof_search_text }}" x-show="matches($el)">
+                <div class="ar-booking" data-booking-id="{{ r.id }}" data-status="{{ r.dep.state }}" data-year="{{ r.created_at|date:'Y' }}" data-d-pickup="{{ r.d_pickup }}" data-d-return="{{ r.d_return }}" data-d-event="{{ r.d_event }}" data-d-paid="{{ r.d_paid }}" data-held="{{ r.cents_held }}" data-due="{{ r.cents_due }}" data-back="{{ r.cents_back }}" data-kept="{{ r.cents_kept }}" data-search="{{ r.display_customer_name|lower }} {{ r.reference_code|lower }}{% for gi in r.items.all %} {{ gi.gown_name|lower }}{% endfor %} {{ r.phone|cut:' ' }} {{ r.proof_search_text }}" x-show="matches($el)">
                   <!-- A click on the line opens the booking, except a click on the buttons (it does not stop the click: other scripts on the page may listen for it). -->
                   <div class="ar-line sd-grid" :class="isBookingOpen({{ r.id }}) ? 'is-open' : ''" @click="if (!$event.target.closest('.sd-acts')) { toggleBooking({{ r.id }}) }">
                     <div class="sd-cust">
@@ -1301,10 +1303,11 @@
                       {% endif %}
                     </div>
                     <div class="sd-status">
-                      <div class="sd-st"><span class="ar-dot sd-dot--{{ r.dep.kind }}" role="img" aria-label="Deposit {{ r.dep.state|lower }}" title="{% if r.dep.state == 'Held' %}The deposit is held until every gown is back{% elif r.dep.state == 'Return due' %}Every gown is back: hand the deposit back in Payments{% else %}The deposit was handed back, or used up{% endif %}"></span><span>{{ r.dep.state }}</span></div>
+                      <div class="sd-st"><span class="ar-dot sd-dot--{{ r.dep.kind }}" role="img" aria-label="Deposit {{ r.dep.state|lower }}" title="{% if r.dep.state == 'Held' %}The deposit is held until every gown is back{% elif r.dep.state == 'Return due' %}Every gown is back: hand the deposit back in Payments{% elif r.dep.state == 'Cancelled' %}The booking was cancelled and the shop keeps the deposit{% else %}The deposit was handed back, or used up{% endif %}"></span><span>{{ r.dep.state }}</span></div>
                       {% for note in r.dep.notes %}<div class="sd-note">{{ note }}</div>{% endfor %}
                       {% if r.dep.state == 'Returned' and r.dep.when %}<div class="sd-note">{{ r.dep.when|date:"M j, Y" }}</div>{% endif %}
                       {% if r.dep.state == 'Return due' %}<a class="sd-handback" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" @click.stop>Hand back in Payments</a>{% endif %}
+                      {% if r.dep.state == 'Cancelled' %}<a class="sd-handback" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" @click.stop>Return deposit in Payments</a>{% endif %}
                     </div>
                     <div class="sd-acts">
                       {% if r.has_receipt %}<button type="button" class="ar-ib" title="Receipt" aria-label="Receipt of {{ r.display_customer_name }}, {{ r.reference_code }}" @click.stop="arabelaReceipt.open({{ r.id }})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg></button>{% endif %}

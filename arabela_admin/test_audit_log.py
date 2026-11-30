@@ -284,6 +284,8 @@ class CoverageTests(TestCase):
         "day_activity",
         # "Mark as returned" window: it only works out totals; and the deposit statement page only shows one.
         "reservation_item_return_preview", "payment_statement",
+        # "Change gown" window: the list and the calendar only read (the change itself is @audited), and a Gown Change Slip is only shown.
+        "gown_change_options", "gown_change_calendar", "payment_gown_slip",
     }
 
     def admin_patterns(self):

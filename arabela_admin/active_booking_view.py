@@ -31,7 +31,8 @@ def money(statement, deductions, planned, several_gowns):
     s = statement
     against = s.late_fee + s.deductions_total                    # everything that comes out of the deposit
     from_deposit = min(against, s.deposit_paid)
-    once_paid = max(against - from_deposit - s.overflow, ZERO)   # booked days an unpaid deposit will cover once it is paid
+    from_held = s.held_used                                       # ... then out of the money held from a gown change
+    once_paid = max(against - from_deposit - from_held - s.overflow, ZERO)   # booked days an unpaid deposit will cover once it is paid
     paid_over = min(s.extra_received, s.overflow)                # already paid for the part above the deposit
 
     fees = []
@@ -45,6 +46,7 @@ def money(statement, deductions, planned, several_gowns):
     breakdown = list(fees)
     breakdown += [line for line in (
         _line("Taken from the deposit", from_deposit, minus=True),
+        _line("Taken from the gown change money", from_held, minus=True),
         _line("Comes out of the deposit once paid", once_paid, minus=True),
         _line("Already paid over the deposit", paid_over, minus=True),
         _line("Gown rental not paid yet", s.rental_unpaid),
@@ -53,7 +55,10 @@ def money(statement, deductions, planned, several_gowns):
 
     column = [_line("Gown rental", s.rental), _line("Security deposit", s.deposit)] + fees
     column += [line for line in (_line("Covered by the deposit", from_deposit + once_paid, minus=True),) if line["amount"] > 0]
-    column.append(_line("Paid", s.deposit_paid + s.rental_paid + paid_over, minus=True))
+    # "Paid" is everything the customer paid, held money included; what of it is still theirs is added back on its own line.
+    column.append(_line("Paid", s.deposit_paid + s.rental_paid + paid_over + s.change_held, minus=True))
+    if s.change_held > from_held:
+        column.append(_line("Held for the customer", s.change_held - from_held))
 
     charged = {ledger.EARLY_FEE: s.early_fee, ledger.LATER_FEE: s.later_fee, ledger.CHANGE_FEE: s.change_fee, ledger.OVERDUE_FEE: s.overdue_fee}
     still_planned = [_line(ledger.FEE_LABELS[kind], amount - charged[kind], fee=True)
@@ -64,7 +69,7 @@ def money(statement, deductions, planned, several_gowns):
     elif s.balance_due > 0:
         kind, amount = "collect", s.balance_due
     elif from_deposit > 0:
-        kind, amount = "deposit", from_deposit
+        kind, amount = "deposit", from_deposit + from_held
     elif s.rental_to_return > 0:
         kind, amount = "giveback", s.rental_to_return
     else:
@@ -85,6 +90,7 @@ def money(statement, deductions, planned, several_gowns):
         "owes": s.balance_due, "give_back": s.rental_to_return, "paid_extra_back": s.extra_credit,
         "deposit_left": max(s.deposit_paid - against, ZERO) if against > 0 else ZERO,
         "owes_over": s.extra_owed,
+        "held_left": s.change_held - s.held_used,                # held from a gown change: goes back with the deposit
         # a fee that another day adds to (a gown out past its return date)
         "growing_rate": s.late_rate if any(fee["growing"] for fee in s.fee_lines) else ZERO,
     }

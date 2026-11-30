@@ -129,7 +129,7 @@ class CancelWindowTests(Base):
         reservation = self.booking()
         for html in (self.page(reservation), self.as_user(self.juan).get(reverse("gowns:orders")).content.decode()):
             for piece in ('id="ara-cancel"', 'data-back="3,500.00"', 'data-kept="2,000.00"', 'data-can-ask="1"', f'data-reference="{reservation.reference_code}"',
-                          "Event cancelled", "Found a better gown", "Changed my date", "Unexpected cost", ">Other<", "Keep reservation", "Confirm cancellation",
+                          "Event cancelled", "Found a gown somewhere else", "Changed my date", "Unexpected cost", ">Other<", "Keep reservation", "Confirm cancellation",
                           "Ask the shop to consider returning my deposit", "within 3 days"):
                 self.assertIn(piece, html)
             self.assertEqual(html.count("window.cancelReservationItem = "), 1)
@@ -211,11 +211,12 @@ class DecisionTests(Base):
         self.cancel(reservation, ask_deposit=True)
         return reservation
 
-    def test_only_the_owner_decides(self):
+    def test_any_staff_decides_and_a_customer_never_can(self):
         reservation = self.asked()
-        self.assertEqual(self.decide(reservation, who=self.staff, choice="all", message="ok then").status_code, 403)
         self.assertEqual(self.decide(reservation, who=self.juan, choice="all", message="ok then").status_code, 401)
         self.assertTrue(self.record(reservation).waiting)
+        self.assertEqual(self.decide(reservation, who=self.staff, choice="all", message="ok then").status_code, 200)
+        self.assertFalse(self.record(reservation).waiting)
 
     def test_what_a_decision_needs(self):
         reservation = self.asked()
@@ -310,9 +311,9 @@ class ShopPagesTests(Base):
         response = self.as_user(self.staff).get(reverse("arabela_admin:reservation_records"))
         record = next(r for r in response.context["records"] if r["id"] == reservation.pk)
         self.assertEqual((record["cancel"]["by"], record["cancel"]["why"], record["cancel"]["reason"], record["cancel"]["waiting"]),
-                         ("Customer", "Found a better gown", "Found a better gown", True))
+                         ("Customer", "Found a gown somewhere else", "Found a gown somewhere else", True))
         self.assertIn("Saw another one", record["cancel"]["request"])
-        self.assertIn("found a better gown", record["q"])
+        self.assertIn("found a gown somewhere else", record["q"])
         self.assertEqual(record["depositLinkLabel"], "Answer the deposit request in Payments")
         html = response.content.decode()
         for piece in ("Why cancelled:", "reasonCounts", "Deposit asked", "viewing.cancel.request"):
@@ -362,7 +363,7 @@ class ShopPagesTests(Base):
         self.assertEqual(response.context["counts"]["asked"], 0)
         self.assertNotIn(">Deposit requests ", response.content.decode())
 
-    def test_the_bell_tells_everyone_of_the_cancel_and_only_the_owner_of_the_request(self):
+    def test_the_bell_tells_everyone_of_the_cancel_and_of_the_request(self):
         plain = self.booking()
         self.cancel(plain, reason="changed_date")
         for who in (self.owner, self.staff):
@@ -375,8 +376,8 @@ class ShopPagesTests(Base):
         self.assertIn(f"?open={asked.pk}", owner["depositask"]["url"])
         keys = [item["key"] for item in notifications.build_items(self.owner)]
         self.assertNotIn(f"cancelled:{asked.pk}", keys)                                 # said once
-        self.assertNotIn("depositask", self.bell(self.staff))
-        self.assertIn(f"cancelled:{asked.pk}", [item["key"] for item in notifications.build_items(self.staff)])
+        self.assertIn("depositask", self.bell(self.staff))                                # any staff can answer it
+        self.assertNotIn(f"cancelled:{asked.pk}", [item["key"] for item in notifications.build_items(self.staff)])
         CancellationRecord.objects.filter(reservation=asked).update(cancelled_at=timezone.now() - timedelta(days=9))
         self.assertIn("depositask", self.bell(self.owner))                              # waits however old the cancellation is
         self.assertNotIn(f"cancelled:{asked.pk}", [item["key"] for item in notifications.build_items(self.staff)])

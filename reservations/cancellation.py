@@ -13,8 +13,9 @@ back too. When only some gowns are cancelled, their rental is no longer counted 
 (Reservation.deposit_returned_on). Who cancelled and when are read back from the booking's own status log (ReservationStatusEvent); WHY is
 saved in the booking's CancellationRecord, together with the customer's request to get the deposit back: they may ask while cancelling or
 in the ASK_DAYS days after, once; asking is never a promise -- the owner answers (reservations/payments.py decide_deposit)."""
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -45,12 +46,14 @@ REASONS = {
 }
 NOTE_MAX = 150
 
-# What the customer may choose when cancelling on the website, in the order the list shows them.
-CUSTOMER_REASONS = tuple(
+# What the customer may choose when cancelling on the website, in the order the list shows them. The first one offers Change gown instead
+# (templates/partials/cancel_dialog.html).
+CUSTOMER_REASONS = ((CancellationRecord.Reason.DIFFERENT_GOWN.value, "I want a different gown"),) + tuple(
     (choice.value, choice.label) for choice in (
         CancellationRecord.Reason.EVENT_CANCELLED, CancellationRecord.Reason.BETTER_GOWN, CancellationRecord.Reason.CHANGED_DATE,
         CancellationRecord.Reason.UNEXPECTED_COST, CancellationRecord.Reason.OTHER,
     ))
+DAILY_LIMIT = 5                 # cancellations a customer may make online in one day (the shop's own clock); a gown change is not one
 ASK_DAYS = 3                    # days after the day of cancelling in which the customer may still ask for the deposit
 ASKED_EVENT = "Asked for the security deposit back"
 NO_REASON = "No reason recorded"
@@ -558,6 +561,22 @@ def customer_reason_or_error(reason_key, note):
     return note
 
 
+def cancelled_today(user, today=None):
+    """How many bookings this customer cancelled online today."""
+    today = today or timezone.localdate()
+    start = timezone.make_aware(datetime.combine(today, time.min))
+    return CancellationRecord.objects.filter(by=CancellationRecord.By.CUSTOMER, reservation__customer=user,
+                                             cancelled_at__gte=start, cancelled_at__lt=start + timedelta(days=1)).count()
+
+
+def cancels_left(user, today=None):
+    """How many more bookings this customer may cancel online today (0 to DAILY_LIMIT)."""
+    return max(DAILY_LIMIT - cancelled_today(user, today), 0)
+
+
+DAILY_LIMIT_MESSAGE = f"You have used your {DAILY_LIMIT} cancellations today. You can cancel again tomorrow, or call the shop."
+
+
 def cancel_by_customer(item_id, user, *, reason_key, note, ask_deposit=False):
     """The customer's "Cancel reservation": the whole booking of one of THEIR gowns. Raises CannotCancel (nothing is changed) when it can't be
     done. Safe against a double tap or the shop working on the same booking: the booking row is locked and everything is checked again.
@@ -567,11 +586,15 @@ def cancel_by_customer(item_id, user, *, reason_key, note, ask_deposit=False):
         found = ReservationItem.objects.filter(id=item_id, reservation__customer=user).values_list("reservation_id", flat=True).first()
         if found is None:
             raise CannotCancel("Reservation not found.", 404)
+        # The account's row first: two cancellations at the same moment are counted one after the other, so the day's limit holds.
+        get_user_model().objects.select_for_update().filter(pk=user.pk).first()
         Reservation.objects.select_for_update(of=("self",)).filter(pk=found).first()
         item = ReservationItem.objects.select_related("reservation", "gown").get(id=item_id)
         if not item.can_customer_cancel:
             raise CannotCancel("This reservation can no longer be cancelled.")
         note = customer_reason_or_error(reason_key, note)
+        if cancels_left(user) <= 0:
+            raise CannotCancel(DAILY_LIMIT_MESSAGE, 429)
         reservation = item.reservation
         reservation.status = Reservation.Status.CANCELLED
         reservation.refunds_rental = True          # the shop keeps the deposit; everything else paid goes back (reservations/ledger.py)

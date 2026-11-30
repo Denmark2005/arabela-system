@@ -149,6 +149,22 @@ def item_return(ctx):
             "target": _booking_target(item.reservation if item else None), "sensitive": bool(charge), "details": details}
 
 
+def gown_change(ctx):
+    item = _item(ctx.kwargs.get("item_id"))
+    data = ctx.data
+    old, new = data.get("old") or "a gown", data.get("new") or "another gown"
+    code = item.reservation.reference_code if item else ""
+    lower = False
+    try:
+        lower = float(str(data.get("newPrice") or 0).replace(",", "")) < float(str(data.get("oldPrice") or 0).replace(",", ""))
+    except ValueError:
+        pass
+    details = {"before": f"{old} (₱{data.get('oldPrice', '')})", "after": f"{new} (₱{data.get('newPrice', '')})", "slip": data.get("slip", ""),
+               "money": data.get("words", "")}
+    return {"summary": f"changed the gown from {old} to {new}" + (f" on booking {code}" if code else ""),
+            "target": _booking_target(item.reservation if item else None), "sensitive": lower, "details": details}
+
+
 def item_undo_pickup(ctx):
     item = _item(ctx.kwargs.get("item_id"))
     return {"summary": f"undid the pick-up of {_item_text(item)}", "target": _booking_target(item.reservation if item else None)}

@@ -20,7 +20,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from gowns import date_payment, online_checkout
+from gowns import balance_payment, date_payment, online_checkout
 from gowns import availability
 from gowns.context_processors import clear_reservation_hold, continue_shopping_links
 from gowns.views import _signed_in_or_json
@@ -51,13 +51,27 @@ def date_pay_start(request, request_id):
     return JsonResponse({"success": True, "checkout_url": address})
 
 
+@_signed_in_or_json
+@require_http_methods(["POST"])
+def balance_pay_start(request, item_id):
+    """The booking page's Pay online button for what the booking still owes: -> {"checkout_url"}."""
+    try:
+        address = balance_payment.start_customer(request, item_id)
+    except payments.PaymentError as exc:
+        return JsonResponse({"success": False, "error": exc.message}, status=exc.status)
+    return JsonResponse({"success": True, "checkout_url": address})
+
+
 @login_required(login_url="accounts:login")
 @never_cache
 def payment_return(request, token):
     """A page that only SHOWS the result: the work is the status address below, called as soon as the page opens (so the page itself never waits on PayMongo)."""
     attempt = _own_attempt(request, token)
     change = attempt.date_change if attempt.date_change_id else None
+    balance_item = (attempt.payload or {}).get("item") if (attempt.payload or {}).get("booking_balance") else None
     return render(request, "payment_return.html", {
+        # money an existing booking owed, paid from its page: back to that booking
+        "balance_url": reverse("gowns:reservation_item_detail", args=[balance_item]) if balance_item else "",
         "token": attempt.token,
         "status_url": reverse("gowns:payment_status", args=[attempt.token]),
         # a date change payment goes back to the booking it belongs to, not to the checkout
@@ -92,7 +106,7 @@ def payment_status(request, token):
     attempt = _own_attempt(request, token)
     attempt = online_checkout.confirm_attempt(attempt.pk, source="poll") or attempt
     state = online_checkout.attempt_state(attempt)
-    if state["state"] in ("booked", "refunded", "flagged", "handled") and not state.get("date_change"):
+    if state["state"] in ("booked", "refunded", "flagged", "handled") and not state.get("date_change") and not state.get("balance"):
         clear_reservation_hold(request)             # the checkout's countdown is over: the booking exists, the money went back, or the shop has the payment
     return JsonResponse({"success": True, **state})
 
@@ -106,6 +120,8 @@ def payment_cancel(request, token):
         return redirect("gowns:payment_return", token=attempt.token)          # it WAS paid: show what happened, never a "cancelled" page
     if attempt.date_change_id:
         return redirect(reverse("gowns:reservation_item_detail", args=[attempt.date_change.item_id]) + "?payment=cancelled#pay-request")
+    if (attempt.payload or {}).get("booking_balance"):
+        return redirect(reverse("gowns:reservation_item_detail", args=[attempt.payload.get("item")]) + "?payment=cancelled#payments")
     return redirect(reverse("gowns:reservation") + "?payment=cancelled")
 
 

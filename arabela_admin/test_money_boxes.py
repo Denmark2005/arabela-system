@@ -144,11 +144,12 @@ class TheSumsTests(Shop):
         self.assertEqual((box["held"], box["give_back"], box["returned_deposit"]), ("6,000.00", "9,000.00", "3,400.00"))
         self.assertEqual((box["income"], box["kept"]), ("17,500.00", "600.00"))
 
-    def test_the_owner_giving_a_deposit_back_is_listed_on_security_deposits(self):
+    def test_every_cancelled_deposit_is_listed_on_security_deposits_kept_or_going_back(self):
         html = self.client.get(DEPOSITS).content.decode()
         self.assertIn(f'data-booking-id="{self.shop_fault.pk}"', html)
         self.assertIn("booking cancelled, the deposit goes back", html)
-        self.assertNotIn(f'data-booking-id="{self.cancelled.pk}"', html)
+        self.assertIn(f'data-booking-id="{self.cancelled.pk}"', html)
+        self.assertIn("kept by the shop: booking cancelled", html)
         give_back(self.shop_fault, "5500", rental="3500", snapshot={"return": {"cancelled": True}})
         box = self.box()
         self.assertEqual((box["held"], box["income"], box["returned_deposit"], box["kept_cancelled"]),

@@ -1,8 +1,9 @@
 {% comment %}
   The customer's "Cancel reservation?" window, used by My Reservations and the booking page. It asks WHY (a list, and a text box for
   "Other"), shows what happens to the money, and offers to ask the shop to consider returning the deposit. The button that opens it
-  carries the booking's facts: data-reference, data-back, data-kept, data-can-ask, data-note. It defines cancelReservationItem(url, btn).
-  Context: cancel_reasons ((key, label), ...), ask_days, site_phone, site_phone_tel. Self-contained, class prefix ara-cx.
+  carries the booking's facts: data-reference, data-back, data-kept, data-can-ask, data-note, and data-change-url when the gown can be
+  changed instead (the reason "I want a different gown" then offers that). It defines cancelReservationItem(url, btn).
+  Context: cancel_reasons ((key, label), ...), ask_days, cancels_left, cancel_limit, site_phone, site_phone_tel. Self-contained, class prefix ara-cx.
   Pressing Enter never cancels by accident: only the red button does.
 {% endcomment %}
 <style>
@@ -62,6 +63,13 @@
   .ara-cx__ask span { font-size: .875rem; font-weight: 600; line-height: 1.45; }
   .ara-cx__ask small { display: block; margin-top: .15rem; color: #615e57; font-size: .75rem; font-weight: 400; line-height: 1.5; }
   .ara-cx__warn { margin: .95rem 0 0; color: #77736b; font-size: .75rem; line-height: 1.55; text-align: center; }
+  .ara-cx__left { margin: .55rem 0 0; color: #45423c; font-size: .75rem; font-weight: 600; text-align: center; }
+  .ara-cx__left.is-none { color: #b91c1c; }
+  .ara-cx__btn--dark { display: inline-flex; align-items: center; justify-content: center; background: #1b1c1c; color: #fff; text-decoration: none; }
+  .ara-cx__btn--dark:hover { background: #333; }
+  .ara-cx__btn[hidden], .ara-cx__anyway[hidden] { display: none; }
+  .ara-cx__anyway { display: block; margin: .8rem auto 0; padding: 0; border: 0; background: none; color: #77736b; font: inherit; font-size: .75rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .ara-cx__anyway:hover { color: #b91c1c; }
   .ara-cx__error { margin: .8rem 0 0; padding: .6rem .75rem; border-radius: 7px; background: #fef2f2; color: #991b1b; font-size: .8125rem; line-height: 1.5; }
   .ara-cx__error[hidden] { display: none; }
   .ara-cx__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .65rem; margin-top: 1.15rem; }
@@ -106,6 +114,13 @@
       <div><p class="ara-cx__tip">To <strong>change your date</strong> instead of cancelling, call Arabela{% if site_phone %} at <a href="{{ site_phone_tel }}">{{ site_phone }}</a>{% endif %} with your booking number.</p></div>
     </div>
 
+    <div class="ara-cx__slide" id="ara-cx-gown">
+      <div>
+        <p class="ara-cx__tip" id="ara-cx-gown-yes">You don&rsquo;t need to cancel. <strong>Change your gown instead</strong>: your deposit and your payments stay on your booking.</p>
+        <p class="ara-cx__tip" id="ara-cx-gown-no" hidden>To change your gown, call Arabela{% if site_phone %} at <a href="{{ site_phone_tel }}">{{ site_phone }}</a>{% endif %} with your booking number.</p>
+      </div>
+    </div>
+
     <div class="ara-cx__slide" id="ara-cx-write">
       <div>
         <label class="ara-cx__label" for="ara-cx-text" id="ara-cx-text-label">Your reason</label>
@@ -124,11 +139,14 @@
     </label>
 
     <p class="ara-cx__warn">This cannot be undone, and repeated cancellations are recorded on your account.</p>
+    <p class="ara-cx__left{% if cancels_left == 0 %} is-none{% endif %}" id="ara-cx-left" data-left="{{ cancels_left }}">{% if cancels_left == 0 %}You have used your {{ cancel_limit }} cancellations today. You can cancel again tomorrow, or call the shop.{% else %}Cancellations left today: {{ cancels_left }} of {{ cancel_limit }}{% endif %}</p>
     <p class="ara-cx__error" id="ara-cx-error" role="alert" hidden></p>
     <div class="ara-cx__actions">
       <button type="button" class="ara-cx__btn" id="ara-cx-keep" data-cx-close>Keep reservation</button>
+      <a class="ara-cx__btn ara-cx__btn--dark" id="ara-cx-change" href="#" hidden>Change gown instead</a>
       <button type="button" class="ara-cx__btn ara-cx__btn--red" id="ara-cx-confirm" disabled>Confirm cancellation</button>
     </div>
+    <button type="button" class="ara-cx__anyway" id="ara-cx-anyway" hidden>Cancel anyway</button>
   </div>
 </div>
 
@@ -141,7 +159,9 @@
     var options = Array.prototype.slice.call(list.querySelectorAll('[role="option"]'));
     var tip = el('ara-cx-tip'), write = el('ara-cx-write'), text = el('ara-cx-text'), textLabel = el('ara-cx-text-label'), count = el('ara-cx-count');
     var money = el('ara-cx-money'), askBox = el('ara-cx-askbox'), ask = el('ara-cx-ask'), error = el('ara-cx-error'), keep = el('ara-cx-keep'), confirm = el('ara-cx-confirm');
-    var state = { url: '', opener: null, reason: '', active: 0, busy: false };
+    var gown = el('ara-cx-gown'), gownYes = el('ara-cx-gown-yes'), gownNo = el('ara-cx-gown-no'), change = el('ara-cx-change'), anyway = el('ara-cx-anyway');
+    var left = Number(el('ara-cx-left').getAttribute('data-left'));
+    var state = { url: '', opener: null, reason: '', active: 0, busy: false, changeUrl: '', anyway: false };
 
     function listOpen() { return list.classList.contains('is-open'); }
     function slide(box, open) { box.classList.toggle('is-open', open); }
@@ -154,7 +174,14 @@
       text.placeholder = other ? 'Write your reason' : 'Write a short message';
       count.textContent = text.value.length;
       askBox.classList.toggle('is-on', asking);
-      confirm.disabled = state.busy || !state.reason || (other && !text.value.trim());
+      var different = state.reason === 'different_gown', offering = different && !!state.changeUrl && !state.anyway;
+      slide(gown, different);
+      gownYes.hidden = !state.changeUrl;
+      gownNo.hidden = !!state.changeUrl;
+      change.hidden = !offering;
+      anyway.hidden = !offering;
+      confirm.hidden = offering;
+      confirm.disabled = state.busy || !state.reason || (other && !text.value.trim()) || left <= 0;
       keep.disabled = state.busy;
       select.disabled = state.busy;
       text.disabled = state.busy;
@@ -209,6 +236,7 @@
     });
     card.addEventListener('click', function (e) { if (listOpen() && !e.target.closest('.ara-cx__pick')) closeList(false); });
     text.addEventListener('input', sync);
+    anyway.addEventListener('click', function () { state.anyway = true; sync(); confirm.focus({ preventScroll: true }); });
     ask.addEventListener('change', sync);
 
     function close() {
@@ -281,6 +309,9 @@
       state.opener = btn || null;
       state.reason = '';
       state.busy = false;
+      state.anyway = false;
+      state.changeUrl = (btn && btn.dataset && btn.dataset.changeUrl) || '';
+      change.href = state.changeUrl || '#';
       options.forEach(function (o) { o.setAttribute('aria-selected', 'false'); });
       chosen.textContent = 'Select a reason';
       select.classList.add('is-empty');

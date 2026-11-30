@@ -1,0 +1,463 @@
+{% comment %}
+  "Change gown" on Active Reservations: find the new gown (search, category, like New Booking's picker), see its calendar for this booking's
+  days and what the money becomes, then Select. Opened by arabelaGownChange.open(button); the button carries data-booking-id, data-customer,
+  data-ref, data-gown, data-options-url, data-calendar-url and data-save-url. Every rule and peso is the server's
+  (arabela_admin/gown_change_views.py -> reservations/gown_changes.py). Needs `gown_categories`. Self-contained: its own CSS (class prefix gc-),
+  light and dark; text is written as text.
+{% endcomment %}
+<style>
+  .gc { --gc-top: max(.625rem, calc((100vh - 44rem) / 2)); position: fixed; inset: 0; z-index: 100000; display: none; align-items: flex-start; justify-content: center; padding: var(--gc-top) .625rem .625rem; background: rgba(15,20,30,.58); }
+  .gc.is-open { display: flex; animation: gc-fade .18s ease; }
+  .gc-card { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: 60rem; height: min(44rem, calc(100vh - var(--gc-top) - .625rem)); overflow: hidden; border-radius: 1.1rem; background: #fff; color: #1d2939;
+    box-shadow: 0 24px 60px -12px rgba(16,24,40,.4); font-family: 'Outfit', ui-sans-serif, system-ui, sans-serif; }
+  .gc.is-open .gc-card { animation: gc-rise .3s cubic-bezier(.16,1,.3,1); }
+  .dark .gc-card { background: #101828; color: #f2f4f7; border: 1px solid #1d2939; }
+  @keyframes gc-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes gc-rise { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+  .gc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: .8rem 1.25rem .7rem; border-bottom: 1px solid #f2f4f7; } .dark .gc-head { border-color: #1d2939; }
+  .gc-title { margin: 0; font-size: 1.25rem; font-weight: 600; }
+  .gc-sub { margin: .15rem 0 0; font-size: .875rem; color: #667085; overflow-wrap: anywhere; } .dark .gc-sub { color: #98a2b3; }
+  .gc-x { flex: none; width: 2.5rem; height: 2.5rem; border: 0; border-radius: 999px; background: #f2f4f7; color: #475467; font-size: 1.35rem; line-height: 1; cursor: pointer; }
+  .gc-x:hover { background: #e4e7ec; } .dark .gc-x { background: rgba(255,255,255,.07); color: #d0d5dd; }
+  .gc-card button:focus-visible, .gc-card input:focus-visible, .gc-card select:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+  .gc-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  .gc-left { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid #f2f4f7; } .dark .gc-left { border-color: #1d2939; }
+  .gc-tools { display: flex; flex-wrap: wrap; gap: .5rem; padding: .6rem .9rem; border-bottom: 1px solid #f2f4f7; } .dark .gc-tools { border-color: #1d2939; }
+  .gc-input { box-sizing: border-box; height: 2.5rem; padding: 0 .75rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: #fff; color: inherit; font: inherit; font-size: .875rem; }
+  .dark .gc-input { background: #0c111d; border-color: #344054; }
+  .gc-tools input { flex: 1 1 12rem; min-width: 0; } .gc-tools select { flex: 0 1 11rem; min-width: 0; }
+  .gc-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #d0d5dd transparent; }
+  .dark .gc-list { scrollbar-color: #475467 transparent; }
+  .gc-cat { position: sticky; top: 0; z-index: 1; margin: 0; padding: .3rem .9rem; background: #f9fafb; border-bottom: 1px solid #f2f4f7; font-size: .8125rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #667085; }
+  .dark .gc-cat { background: #0c111d; border-color: #1d2939; color: #98a2b3; }
+  .gc-row { display: flex; align-items: center; gap: .7rem; width: 100%; box-sizing: border-box; padding: .55rem .9rem; border: 0; border-bottom: 1px solid #f2f4f7; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease; }
+  .dark .gc-row { border-color: #1d2939; }
+  .gc-row:hover:not(:disabled) { background: #f5f7ff; } .dark .gc-row:hover:not(:disabled) { background: rgba(70,95,255,.08); }
+  .gc-row[aria-pressed="true"] { background: rgba(70,95,255,.1); box-shadow: inset 3px 0 0 #465fff; }
+  .gc-row:disabled { cursor: default; } .gc-row:disabled img, .gc-row:disabled .gc-txt { opacity: .55; }
+  .gc-thumb { flex: none; width: 2.75rem; height: 3.5rem; border-radius: .4rem; object-fit: contain; background: #f2f4f7; } .dark .gc-thumb { background: #1d2939; }
+  .gc-txt { flex: 1 1 auto; min-width: 0; line-height: 1.35; }
+  .gc-txt b { display: block; font-size: .9rem; font-weight: 600; } .gc-txt small { display: block; font-size: .8125rem; color: #667085; overflow-wrap: anywhere; } .dark .gc-txt small { color: #98a2b3; }
+  .gc-dot { display: inline-block; width: .6rem; height: .6rem; margin-right: .3rem; border-radius: 999px; vertical-align: middle; }
+  .gc-chip { flex: none; padding: .18rem .55rem; border-radius: 999px; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
+  .gc-chip--ok { background: #ecfdf3; color: #067647; } .gc-chip--no { background: #fef3f2; color: #b42318; }
+  .dark .gc-chip--ok { background: rgba(18,183,106,.15); color: #6ce9a6; } .dark .gc-chip--no { background: rgba(240,68,56,.15); color: #fda29b; }
+  .gc-msg { margin: 0; padding: 1rem; text-align: center; font-size: .875rem; color: #667085; } .dark .gc-msg { color: #98a2b3; }
+  .gc-more { display: block; width: 100%; padding: .65rem; border: 0; background: transparent; color: #465fff; font: inherit; font-size: .8125rem; font-weight: 700; cursor: pointer; } .dark .gc-more { color: #9bb0ff; }
+  .gc-right { display: flex; flex-direction: column; min-height: 0; }
+  .gc-detail { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: .75rem 1rem .25rem; scrollbar-width: thin; }
+  .gc-now { margin: 0 0 .6rem; font-size: .8125rem; color: #667085; } .dark .gc-now { color: #98a2b3; }
+  .gc-picked { margin: 0 0 .4rem; font-size: 1rem; font-weight: 600; }
+  .gc-cal { border: 1px solid #e4e7ec; border-radius: .75rem; padding: .5rem .6rem .6rem; } .dark .gc-cal { border-color: #344054; }
+  .gc-calhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: .35rem; }
+  .gc-calhead b { font-size: .9rem; }
+  .gc-nav { width: 2rem; height: 2rem; border: 1px solid #e4e7ec; border-radius: .5rem; background: transparent; color: inherit; cursor: pointer; font-size: 1rem; } .gc-nav:disabled { opacity: .35; cursor: default; } .dark .gc-nav { border-color: #344054; }
+  .gc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .15rem; text-align: center; }
+  .gc-dow { font-size: .8125rem; font-weight: 700; color: #98a2b3; padding: .1rem 0; }
+  .gc-day { position: relative; padding: .28rem 0; border-radius: .4rem; border: 1px solid transparent; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+  .gc-day.is-past { color: #98a2b3; }
+  .gc-day.is-rest { border: 1px dashed #f79009; }
+  .gc-day.is-mine { background: rgba(70,95,255,.14); border-color: #465fff; font-weight: 700; }
+  .gc-day.is-event { background: #465fff; color: #fff; }
+  .gc-day.is-busy { background: #fee4e2; color: #b42318; text-decoration: line-through; } .dark .gc-day.is-busy { background: rgba(240,68,56,.24); color: #fda29b; }
+  .gc-day.is-busy.is-mine, .gc-day.is-busy.is-event, .gc-day.is-busy.is-rest { background: #d92d20; color: #fff; border-color: #d92d20; }
+  .gc-legend { display: flex; flex-wrap: wrap; gap: .3rem .8rem; margin: .5rem 0 0; font-size: .8125rem; color: #667085; } .dark .gc-legend { color: #98a2b3; }
+  .gc-legend i { display: inline-block; width: .75rem; height: .75rem; margin-right: .25rem; border-radius: .2rem; vertical-align: -.1rem; }
+  .gc-verdict { margin: .5rem 0; font-size: .875rem; font-weight: 600; } .gc-verdict.is-ok { color: #067647; } .gc-verdict.is-no { color: #b42318; }
+  .dark .gc-verdict.is-ok { color: #6ce9a6; } .dark .gc-verdict.is-no { color: #fda29b; }
+  .gc-foot { flex: none; padding: .55rem 1rem .8rem; border-top: 1px solid #f2f4f7; } .dark .gc-foot { border-color: #1d2939; }
+  .gc-line { display: flex; justify-content: space-between; gap: .75rem; margin: 0; padding: .12rem 0; font-size: .875rem; color: #667085; } .dark .gc-line { color: #98a2b3; }
+  .gc-line b { color: #101828; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; } .dark .gc-line b { color: #f2f4f7; }
+  .gc-line.is-total { font-size: 1rem; font-weight: 700; color: #101828; } .dark .gc-line.is-total { color: #f2f4f7; }
+  .gc-line.is-pay b { color: #b42318; font-size: 1.2rem; } .gc-line.is-back b { color: #067647; font-size: 1.2rem; } .dark .gc-line.is-pay b { color: #fda29b; } .dark .gc-line.is-back b { color: #6ce9a6; }
+  .gc-error { margin: 0 0 .5rem; padding: .5rem .75rem; border-radius: .65rem; background: #fef3f2; color: #b42318; font-size: .875rem; } .gc-error[hidden] { display: none; }
+  .dark .gc-error { background: rgba(240,68,56,.14); color: #fda29b; }
+  .gc-btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .55rem; }
+  .gc-btn { min-height: 2.6rem; padding: 0 1.2rem; border: 1px solid #d0d5dd; border-radius: .65rem; background: transparent; color: #344054; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; transition: background-color .15s ease, transform .12s ease; }
+  .gc-btn:hover:not(:disabled) { background: rgba(152,162,179,.12); } .gc-btn:active:not(:disabled) { transform: scale(.97); } .gc-btn:disabled { opacity: .5; cursor: default; }
+  .gc-btn--main { border-color: #465fff; background: #465fff; color: #fff; } .gc-btn--main:hover:not(:disabled) { background: #3641f5; }
+  .dark .gc-btn { border-color: #344054; color: #d0d5dd; } .dark .gc-btn--main { border-color: #465fff; color: #fff; }
+  @media (max-width: 760px) {
+    .gc { padding: .5rem; align-items: flex-end; }
+    .gc-card { height: calc(100vh - 1rem); height: calc(100dvh - 1rem); }
+    .gc-body { display: block; overflow-y: auto; }
+    .gc-left { border-right: 0; } .gc-list { max-height: 45vh; }
+    .gc-detail { overflow: visible; }
+    .gc-foot { position: sticky; bottom: 0; background: #fff; } .dark .gc-foot { background: #101828; }
+    .gc-btns .gc-btn { flex: 1 1 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .gc.is-open, .gc.is-open .gc-card { animation: none; } .gc-row, .gc-btn { transition: none; } }
+</style>
+
+<div class="gc" id="gc-win" role="dialog" aria-modal="true" aria-labelledby="gc-title" aria-hidden="true">
+  <div class="gc-card">
+    <div class="gc-head">
+      <div style="min-width: 0;">
+        <h3 class="gc-title" id="gc-title">Change gown</h3>
+        <p class="gc-sub" id="gc-sub"></p>
+      </div>
+      <button type="button" class="gc-x" id="gc-x" aria-label="Close" title="Close">&times;</button>
+    </div>
+    <div class="gc-body">
+      <div class="gc-left">
+        <div class="gc-tools">
+          <input class="gc-input" id="gc-q" type="search" autocomplete="off" placeholder="Search by name, ID, tag number or color" aria-label="Search gowns">
+          <select class="gc-input" id="gc-category" aria-label="Filter by category">
+            <option value="">All categories</option>
+            {% for c in gown_categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="gc-list" id="gc-list" aria-label="Gowns"></div>
+      </div>
+      <div class="gc-right">
+        <div class="gc-detail" id="gc-detail">
+          <p class="gc-now" id="gc-now"></p>
+          <p class="gc-msg" id="gc-empty">Choose a gown to see its calendar and the price difference.</p>
+          <div id="gc-chosen" hidden>
+            <p class="gc-picked" id="gc-picked"></p>
+            <div class="gc-cal">
+              <div class="gc-calhead">
+                <button type="button" class="gc-nav" id="gc-prev" aria-label="Previous month">&lsaquo;</button>
+                <b id="gc-month"></b>
+                <button type="button" class="gc-nav" id="gc-next" aria-label="Next month">&rsaquo;</button>
+              </div>
+              <div class="gc-grid" id="gc-grid"></div>
+              <p class="gc-legend"><span><i style="background:rgba(70,95,255,.25);border:1px solid #465fff"></i>This booking</span><span><i style="background:#465fff"></i>Event</span><span><i style="border:1px dashed #f79009"></i>Rest days</span><span><i style="background:#fee4e2"></i>Taken</span></p>
+            </div>
+            <p class="gc-verdict" id="gc-verdict" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="gc-foot">
+          <div id="gc-money" aria-live="polite"></div>
+          <p class="gc-error" id="gc-error" role="alert" hidden></p>
+          <div class="gc-btns">
+            <button type="button" class="gc-btn" id="gc-cancel">Cancel</button>
+            <button type="button" class="gc-btn gc-btn--main" id="gc-select" disabled>Select this gown</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    if (window.arabelaGownChange) { return; }
+    function el(id) { return document.getElementById(id); }
+    var state = null, listTicket = 0, calTicket = 0, timer = null;
+
+    function make(tag, cls, text) {
+      var node = document.createElement(tag);
+      if (cls) { node.className = cls; }
+      if (text !== undefined) { node.textContent = text; }
+      return node;
+    }
+    function problem(words) { var box = el('gc-error'); box.textContent = words || ''; box.hidden = !words; }
+    function csrf() {
+      var match = document.cookie.match(/csrftoken=([^;]+)/);
+      if (match) { return decodeURIComponent(match[1]); }
+      var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+      return input ? input.value : '';
+    }
+    function getJson(url) {
+      return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, status: res.status, data: data }; }); });
+    }
+    function message(words, retry) {
+      var list = el('gc-list');
+      list.textContent = '';
+      var p = make('p', 'gc-msg', words);
+      if (retry) {
+        var again = make('button', 'gc-more', 'Try again');
+        again.type = 'button';
+        again.addEventListener('click', function () { loadList(false); });
+        p.appendChild(again);
+      }
+      list.appendChild(p);
+    }
+
+    function row(gown) {
+      var b = make('button', 'gc-row');
+      b.type = 'button';
+      b.dataset.id = String(gown.id);
+      b.disabled = !gown.free;
+      b.setAttribute('aria-pressed', state.chosen && state.chosen.id === gown.id ? 'true' : 'false');
+      if (gown.photo) { var img = make('img', 'gc-thumb'); img.src = gown.photo; img.alt = ''; img.loading = 'lazy'; b.appendChild(img); } else { b.appendChild(make('span', 'gc-thumb')); }
+      var text = make('span', 'gc-txt');
+      text.appendChild(make('b', '', gown.name));
+      text.appendChild(make('small', '', [gown.gownId, gown.size, gown.color, gown.price].filter(Boolean).join(' · ')));
+      if (gown.tagColor) {
+        var tag = make('small', '', ''), dot = make('span', 'gc-dot');
+        dot.style.background = gown.tagHex;
+        tag.appendChild(dot);
+        tag.appendChild(document.createTextNode(gown.tagColor + ' tag'));
+        text.appendChild(tag);
+      }
+      b.appendChild(text);
+      b.appendChild(make('span', 'gc-chip ' + (gown.free ? 'gc-chip--ok' : 'gc-chip--no'), gown.why));
+      return b;
+    }
+
+    function drawList() {
+      var list = el('gc-list');
+      list.textContent = '';
+      if (!state.results.length) { message('No gown matches that. Check the ID on the gown\'s tag, or clear the search.'); return; }
+      var last = null;
+      state.results.forEach(function (gown) {
+        if (gown.category !== last) { list.appendChild(make('p', 'gc-cat', gown.category)); last = gown.category; }
+        list.appendChild(row(gown));
+      });
+      if (state.more) {
+        var more = make('button', 'gc-more', 'Show more gowns');
+        more.type = 'button';
+        more.addEventListener('click', function () { loadList(true); });
+        list.appendChild(more);
+      }
+    }
+
+    function loadList(append) {
+      if (!state) { return; }
+      var ticket = ++listTicket, current = state;
+      if (!append) { message('Loading gowns...'); }
+      var url = state.optionsUrl + '?q=' + encodeURIComponent(el('gc-q').value.trim()) + '&category=' + encodeURIComponent(el('gc-category').value) +
+        '&offset=' + (append ? state.results.length : 0) + '&limit=15';
+      getJson(url).then(function (result) {
+        if (ticket !== listTicket || state !== current) { return; }
+        if (!result.ok) {
+          current.blocked = result.data.error || 'The gowns could not be loaded.';
+          message(current.blocked);
+          el('gc-select').disabled = true;
+          return;
+        }
+        current.line = result.data.line;
+        current.results = append ? current.results.concat(result.data.results) : result.data.results;
+        current.more = result.data.hasMore;
+        if (current.chosen) {
+          var fresh = current.results.filter(function (g) { return g.id === current.chosen.id; })[0];
+          if (fresh) { current.chosen = fresh; showMoney(); }
+        }
+        drawNow();
+        drawList();
+      }).catch(function () { if (ticket === listTicket && state === current) { message('The gowns could not be loaded.', true); } });
+    }
+
+    function drawNow() {
+      var line = state.line;
+      if (!line) { return; }
+      el('gc-now').textContent = 'Now: ' + line.gown + ' · ₱' + line.price + ' · Pick-up ' + line.pickupText + ', event ' + line.eventText + ', return ' + line.returnText + ' (+' + line.restDays + ' rest days). The dates stay the same.';
+    }
+
+    function moneyLine(label, value, cls) {
+      var p = make('p', 'gc-line' + (cls ? ' ' + cls : ''));
+      p.appendChild(make('span', '', label));
+      p.appendChild(make('b', '', value));
+      return p;
+    }
+    function showMoney() {
+      var box = el('gc-money'), gown = state.chosen;
+      box.textContent = '';
+      if (!gown || !gown.money) { return; }
+      var m = gown.money;
+      box.appendChild(moneyLine('New gown rental', '₱' + m.rental));
+      if (m.pay) { box.appendChild(moneyLine('Customer still pays', '₱' + m.pay, 'is-total is-pay')); }
+      if (m.held) { box.appendChild(moneyLine('Held, returned with the deposit', '₱' + m.held, 'is-total is-back')); }
+      if (m.giveBack) { box.appendChild(moneyLine('Give back now', '₱' + m.giveBack)); }
+      if (!m.pay && !m.held && !m.giveBack) { box.appendChild(moneyLine('Customer still pays', '₱0', 'is-total')); }
+    }
+
+    function drawCalendar(data) {
+      el('gc-month').textContent = data.title;
+      el('gc-prev').disabled = !data.hasPrev;
+      el('gc-next').disabled = !data.hasNext;
+      var grid = el('gc-grid');
+      grid.textContent = '';
+      ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].forEach(function (d) { grid.appendChild(make('span', 'gc-dow', d)); });
+      var first = new Date(data.days[0].date + 'T00:00:00Z').getUTCDay();
+      for (var i = 0; i < first; i++) { grid.appendChild(make('span', '')); }
+      data.days.forEach(function (day) {
+        var cls = 'gc-day';
+        if (day.past) { cls += ' is-past'; }
+        if (day.rest) { cls += ' is-rest'; }
+        if (day.mine) { cls += ' is-mine'; }
+        if (day.event) { cls += ' is-event'; }
+        if (day.busy) { cls += ' is-busy'; }
+        var cell = make('span', cls, String(Number(day.date.slice(8))));
+        cell.dataset.date = day.date;
+        if (day.why) { cell.title = day.why; }
+        grid.appendChild(cell);
+      });
+      var verdict = el('gc-verdict');
+      verdict.textContent = data.words;
+      verdict.className = 'gc-verdict ' + (data.free ? 'is-ok' : 'is-no');
+      state.month = data.month;
+      el('gc-select').disabled = !data.free || state.saving;
+      state.free = data.free;
+    }
+
+    function loadCalendar(month) {
+      if (!state || !state.chosen) { return; }
+      var ticket = ++calTicket, current = state;
+      el('gc-select').disabled = true;
+      el('gc-verdict').textContent = 'Checking the calendar...';
+      el('gc-verdict').className = 'gc-verdict';
+      getJson(state.calendarUrl + '?gown=' + state.chosen.id + (month ? '&month=' + month : '')).then(function (result) {
+        if (ticket !== calTicket || state !== current) { return; }
+        if (!result.ok) { el('gc-verdict').textContent = result.data.error || 'The calendar could not be loaded.'; el('gc-verdict').className = 'gc-verdict is-no'; return; }
+        drawCalendar(result.data);
+      }).catch(function () {
+        if (ticket !== calTicket || state !== current) { return; }
+        el('gc-verdict').textContent = 'The calendar could not be loaded. Choose the gown again.';
+        el('gc-verdict').className = 'gc-verdict is-no';
+      });
+    }
+
+    function choose(id) {
+      if (!state || state.saving) { return; }
+      var gown = state.results.filter(function (g) { return g.id === id; })[0];
+      if (!gown || !gown.free) { return; }
+      state.chosen = gown;
+      state.free = false;
+      Array.prototype.forEach.call(el('gc-list').querySelectorAll('.gc-row'), function (b) { b.setAttribute('aria-pressed', Number(b.dataset.id) === id ? 'true' : 'false'); });
+      el('gc-empty').hidden = true;
+      el('gc-chosen').hidden = false;
+      el('gc-picked').textContent = gown.name + ' (' + gown.gownId + ', ' + gown.size + ') · ' + gown.price;
+      problem('');
+      showMoney();
+      loadCalendar(state.line ? state.line.pickup.slice(0, 7) : '');
+      if (window.matchMedia('(max-width: 760px)').matches) { el('gc-chosen').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+
+    function finished(data) {
+      var owes = !!data.balance;
+      window.adminConfirm({
+        title: 'Gown changed', message: data.new + ' is now on this booking. ' + data.words + ' Slip ' + data.slip + '.',
+        confirmText: owes ? 'Take payment' : 'Print slip', extraText: owes ? 'Print slip' : undefined, cancelText: 'Done'
+      }).then(function (answer) {
+        if (owes && answer === true) { window.location.href = data.cashUrl; return; }
+        if ((owes && answer === 'extra') || (!owes && answer === true)) {
+          if (window.arabelaReceipt) { window.arabelaReceipt.open(data.bookingId, { payment: -data.changeId, onClose: function () { window.location.reload(); } }); return; }
+          window.open(data.slipUrl.replace('?embed=1', ''), '_blank');
+        }
+        window.location.reload();
+      });
+    }
+
+    function save() {
+      if (!state || state.saving || !state.chosen || !state.free) { return; }
+      var current = state, gown = state.chosen, m = gown.money || {};
+      var money = m.pay ? 'The customer still pays ₱' + m.pay + '.' : (m.held ? '₱' + m.held + ' is held and returned with the deposit.' : 'Nothing more is to pay.');
+      window.adminConfirm({
+        title: 'Change the gown?', message: 'From ' + state.line.gown + ' to ' + gown.name + ' (' + gown.gownId + '). ' + money,
+        confirmText: 'Yes, change it', cancelText: 'Go back'
+      }).then(function (yes) {
+        if (!yes || state !== current || current.saving) { return; }
+        current.saving = true;
+        var button = el('gc-select');
+        button.disabled = true;
+        button.textContent = 'Saving...';
+        el('gc-cancel').disabled = true;
+        problem('');
+        var key = current.requestId || (current.requestId = 'gc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+        function failed(words, reload) {
+          current.saving = false;
+          current.requestId = '';
+          button.textContent = 'Select this gown';
+          el('gc-cancel').disabled = false;
+          problem(words);
+          if (reload) { loadList(false); loadCalendar(current.month); }
+        }
+        fetch(current.saveUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+          body: JSON.stringify({ gown: gown.id, expected_price: gown.priceExact, request_id: key }) })
+          .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, status: res.status, data: data }; }); })
+          .then(function (result) {
+            if (!result.ok || !result.data.success) { failed(result.data.error || 'Something went wrong. Please try again.', result.status === 409); return; }
+            current.saving = false;
+            button.textContent = 'Select this gown';
+            el('gc-cancel').disabled = false;
+            close();
+            finished(result.data);
+          })
+          .catch(function () {
+            current.saving = false;
+            button.textContent = 'Select this gown';
+            el('gc-cancel').disabled = false;
+            button.disabled = false;
+            problem("Couldn't save it. Check your connection, then press Select again: it will not change twice.");
+          });
+      });
+    }
+
+    function close() {
+      var win = el('gc-win');
+      if (!win.classList.contains('is-open') || (state && state.saving)) { return; }
+      listTicket += 1; calTicket += 1;
+      window.clearTimeout(timer);
+      win.classList.remove('is-open');
+      win.setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+      var back = state && state.opener;
+      state = null;
+      if (back && document.contains(back)) { back.focus(); }
+    }
+
+    window.arabelaGownChange = {
+      open: function (opener) {
+        var win = el('gc-win');
+        if (!win || !opener) { return; }
+        state = { opener: opener, optionsUrl: opener.dataset.optionsUrl, calendarUrl: opener.dataset.calendarUrl, saveUrl: opener.dataset.saveUrl,
+          results: [], more: false, chosen: null, free: false, saving: false, line: null, month: '', requestId: '', blocked: '' };
+        el('gc-sub').textContent = [opener.dataset.customer, opener.dataset.ref, opener.dataset.gown].filter(Boolean).join(' · ');
+        el('gc-q').value = '';
+        el('gc-category').value = '';
+        el('gc-now').textContent = '';
+        el('gc-empty').hidden = false;
+        el('gc-chosen').hidden = true;
+        el('gc-money').textContent = '';
+        el('gc-select').disabled = true;
+        el('gc-select').textContent = 'Select this gown';
+        el('gc-cancel').disabled = false;
+        problem('');
+        win.classList.add('is-open');
+        win.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        loadList(false);
+        window.setTimeout(function () { if (state) { el('gc-q').focus(); } }, 40);
+      },
+      close: close
+    };
+
+    document.addEventListener('click', function (e) {
+      if (!state || !e.target.closest) { return; }
+      if (e.target.id === 'gc-win' || e.target.closest('#gc-x') || e.target.closest('#gc-cancel')) { close(); return; }
+      var picked = e.target.closest('#gc-win .gc-row');
+      if (picked) { choose(Number(picked.dataset.id)); return; }
+      if (e.target.closest('#gc-prev') || e.target.closest('#gc-next')) {
+        var step = e.target.closest('#gc-prev') ? -1 : 1, parts = state.month.split('-');
+        var day = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1 + step, 1));
+        loadCalendar(day.toISOString().slice(0, 7));
+        return;
+      }
+      if (e.target.closest('#gc-select')) { save(); }
+    });
+    document.addEventListener('input', function (e) {
+      if (!state || e.target.id !== 'gc-q') { return; }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(function () { loadList(false); }, 250);
+    });
+    document.addEventListener('change', function (e) { if (state && e.target.id === 'gc-category') { loadList(false); } });
+    document.addEventListener('keydown', function (e) {
+      var win = el('gc-win');
+      if (!state || !win || !win.classList.contains('is-open')) { return; }
+      if (document.querySelector('#adm-dialog[aria-hidden="false"]')) { return; }
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key === 'Enter' && e.target.id === 'gc-q') { e.preventDefault(); window.clearTimeout(timer); loadList(false); return; }
+      if (e.key !== 'Tab') { return; }
+      var items = Array.prototype.filter.call(win.querySelectorAll('button, input, select'), function (item) { return !item.disabled && item.getClientRects().length; });
+      if (!items.length) { return; }
+      var first = items[0], last = items[items.length - 1], at = items.indexOf(document.activeElement);
+      if (e.shiftKey && at <= 0) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (at === -1 || at === items.length - 1)) { e.preventDefault(); first.focus(); }
+    });
+    window.addEventListener('pageshow', function (e) { if (e.persisted && state) { state.saving = false; close(); } });
+  })();
+</script>

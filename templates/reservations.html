@@ -493,7 +493,7 @@
                   {% endif %}
                   {% if can_cancel %}
                   <button type="button" aria-label="Cancel reservation" class="inline-flex h-8 w-8 items-center justify-center rounded-[9999px] text-secondary/50 transition-colors hover:bg-red-50 hover:text-[#dc2626]"
-                    data-reference="{{ reservation.reference_code }}" data-back="{{ reservation.cancel_window.back }}" data-kept="{{ reservation.cancel_window.kept }}" data-can-ask="{% if reservation.cancel_window.can_ask %}1{% endif %}" data-note="{{ reservation.cancel_window.note }}"
+                    data-reference="{{ reservation.reference_code }}" data-back="{{ reservation.cancel_window.back }}" data-kept="{{ reservation.cancel_window.kept }}" data-can-ask="{% if reservation.cancel_window.can_ask %}1{% endif %}" data-note="{{ reservation.cancel_window.note }}"{% if item.can_change_gown %} data-change-url="{% url 'gowns:change_gown' item.id %}"{% endif %}
                     onclick="event.stopPropagation(); cancelReservationItem('{% url 'gowns:reservation_item_cancel' item.id %}', this)">
                     <span class="material-symbols-outlined" style="font-size: 1.15rem;">delete</span>
                   </button>

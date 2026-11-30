@@ -152,7 +152,7 @@
       els.pill.hidden = false;
       els.pill.className = 'rcm-pill rcm-pill--' + r.pill.kind;
       say(els.pill, r.pill.text);
-      say(els.when, r.when + (r.by ? ' · Served by ' + r.by : '') + ' · ' + r.number);
+      say(els.when, r.when + (r.by ? ' · ' + (r.byWord || 'Served by') + ' ' + r.by : '') + ' · ' + r.number);
       Array.prototype.forEach.call(els.chips.children, function (chip, n) {
         chip.classList.toggle('is-on', n === i);
         chip.setAttribute('aria-pressed', n === i ? 'true' : 'false');

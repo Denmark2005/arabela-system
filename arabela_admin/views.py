@@ -1025,7 +1025,7 @@ def _deposit_gown_state(item):
 #   Return due   every gown is back and there is deposit left to hand back (it is handed back in Payments, which prints the receipt)
 #   Returned     every gown is back and nothing is left to hand back: it was handed back, or the fees and deductions used all of it
 # A deposit marked returned by hand before the Payments page existed (deposit_returned_at) counts as Returned with its own date.
-_DEPOSIT_KINDS = {"Held": "held", "Return due": "due", "Returned": "returned"}
+_DEPOSIT_KINDS = {"Held": "held", "Return due": "due", "Returned": "returned", "Cancelled": "cancelled"}
 
 
 def _deposits_held(today):
@@ -1035,18 +1035,18 @@ def _deposits_held(today):
 
 
 def _deposit_bookings():
-    """The bookings Security Deposits lists: every running one, and a cancelled one whose deposit the owner decided to give back."""
+    """The bookings Security Deposits lists: every running one, and every one cancelled under the refund rule whose deposit was paid (kept by the
+    shop, asked for, or going back)."""
     return Reservation.objects.filter(
         Q(status__in=_SCHEDULED_STATUSES)
-        | (Q(status=Reservation.Status.CANCELLED, refunds_rental=True, reviewed_at__isnull=False) & ~Q(deposit_refund_reason="")))
+        | Q(status=Reservation.Status.CANCELLED, refunds_rental=True, reviewed_at__isnull=False))
 
 
 def _is_deposit_booking(reservation):
     """_deposit_bookings() for one booking already in hand (the Payments page): whether Security Deposits lists it."""
     if reservation.status in _SCHEDULED_STATUSES:
         return True
-    return bool(reservation.status == Reservation.Status.CANCELLED and reservation.refunds_rental and reservation.reviewed_at is not None
-                and reservation.deposit_refund_reason)
+    return bool(reservation.status == Reservation.Status.CANCELLED and reservation.refunds_rental and reservation.reviewed_at is not None)
 
 
 def _deposit_totals(today):
@@ -1069,10 +1069,14 @@ def _deposit_totals(today):
 def _deposit_states(today):
     """(booking, its gowns that are not cancelled, its deposit state) for every booking the Security Deposits page lists: what _deposit_totals
     adds up, and what the list behind "Deposits Held" shows."""
-    bookings = _deposit_bookings().select_related("customer__profile").prefetch_related("items", _receipts_prefetch(), "payments", "deductions")
+    bookings = (_deposit_bookings().select_related("customer__profile", "cancel_record")
+                .prefetch_related("items", _receipts_prefetch(), "payments", "deductions"))
     for reservation in bookings:
         live = [i for i in reservation.items.all() if i.stage != ReservationItem.Stage.CANCELLED]
-        yield reservation, live, _deposit_state(reservation, live, today)
+        state = _deposit_state(reservation, live, today)
+        if reservation.status == Reservation.Status.CANCELLED and state["paid"] <= 0:
+            continue                                      # cancelled with no deposit paid: there is nothing to keep or return
+        yield reservation, live, state
 
 
 def _deposit_state(reservation, live_items, today):
@@ -1092,8 +1096,15 @@ def _deposit_state(reservation, live_items, today):
     notes, when, how = [], None, ""
     deposit_back = dashboard_money.returned_split(statement)[0]              # of the money handed back, the DEPOSIT
     to_hand_back = statement.refund_available - statement.rental_to_return
-    if statement.cancelled:
-        # Listed only when the owner gives the deposit back (_deposit_bookings): the gowns never went out, so no fee comes out of it.
+    if statement.cancelled and statement.deposit_return <= 0 and deposit_back <= 0:
+        # Cancelled and the shop keeps the deposit (so far): say so, and when the customer asked for it back.
+        state = "Cancelled"
+        record = reservation_cancellation.record_of(reservation)
+        notes.append(f"{ledger.peso(statement.deposit_paid)} kept by the shop: booking cancelled")
+        if record is not None and record.waiting:
+            notes.append("The customer asked for it back")
+    elif statement.cancelled:
+        # The deposit goes back (all or part): the gowns never went out, so no fee comes out of it.
         left = max(statement.deposit_return - deposit_back, Decimal("0"))
         to_hand_back = min(left, statement.refund_available)
         stays = statement.deposit_paid - statement.deposit_return
@@ -1124,9 +1135,13 @@ def _deposit_state(reservation, live_items, today):
             notes.append(f"{ledger.peso(statement.rental_to_return)} rental of a cancelled gown to give back (Payments)")
         if statement.deposit_unpaid > 0:
             notes.append(f"{ledger.peso(statement.deposit_unpaid)} of the deposit is not paid yet")
+        if statement.change_held > 0:
+            notes.append(f"{ledger.peso(statement.change_held)} from a gown change goes back with it")
     elif statement.refund_available > 0:
         state = "Return due"
         rental_part = f" ({ledger.peso(statement.rental_to_return)} of it rental of a cancelled gown)" if statement.rental_to_return > 0 else ""
+        if statement.change_held - statement.held_used > 0:
+            rental_part += f" ({ledger.peso(statement.change_held - statement.held_used)} of it from a gown change)"
         notes.append(f"{ledger.peso(statement.refund_available)} to hand back{rental_part}")
         if statement.deposit_used > 0:
             notes.append(f"{ledger.peso(statement.deposit_used)} kept for fees or deductions")
@@ -1166,12 +1181,13 @@ def security_deposits_view(request):
     today = timezone.localdate()
     reservations = list(
         _deposit_bookings()
-        .select_related("customer__profile")
+        .select_related("customer__profile", "cancel_record")
         .prefetch_related("items", _receipts_prefetch(), "payments", "deductions")
     )
-    counts = {"Held": 0, "Return due": 0, "Returned": 0}
+    counts = {"Held": 0, "Return due": 0, "Returned": 0, "Cancelled": 0}
+    shown = []
     returned_this_month = 0
-    totals = {"held": Decimal("0"), "holding": Decimal("0"), "due": Decimal("0"), "back": Decimal("0")}      # the box and the status buttons
+    totals = {"held": Decimal("0"), "holding": Decimal("0"), "due": Decimal("0"), "back": Decimal("0"), "kept": Decimal("0")}    # box and buttons
     for r in reservations:
         # What the closed line says about the gowns (a gown the shop cancelled never went out, so it is not counted). The opened booking lists every gown.
         items = list(r.items.all())
@@ -1183,6 +1199,9 @@ def security_deposits_view(request):
         for item in items:
             item.state_kind, item.state_text = _deposit_gown_state(item)
         deposit_state = _deposit_state(r, live, today)
+        if r.status == Reservation.Status.CANCELLED and deposit_state["paid"] <= 0:
+            continue                                      # cancelled with no deposit paid: nothing to show
+        shown.append(r)
         r.dep = deposit_state
         counts[deposit_state["state"]] += 1
         if deposit_state["state"] == "Returned" and deposit_state["when"] and (deposit_state["when"].year, deposit_state["when"].month) == (today.year, today.month):
@@ -1206,7 +1225,9 @@ def security_deposits_view(request):
         totals["holding"] += held if deposit_state["state"] == "Held" else Decimal("0")
         totals["due"] += due
         totals["back"] += back
-        r.cents_held, r.cents_due, r.cents_back = int(held * 100), int(due * 100), int(back * 100)
+        kept = deposit_state["paid"] if deposit_state["state"] == "Cancelled" else Decimal("0")
+        totals["kept"] += kept
+        r.cents_held, r.cents_due, r.cents_back, r.cents_kept = int(held * 100), int(due * 100), int(back * 100), int(kept * 100)
         r.held_text = f"{held:,.2f}"
 
     return render(
@@ -1214,11 +1235,12 @@ def security_deposits_view(request):
         "arabela_admin/security-deposits.html",
         {
             "page": "security-deposits",
-            "reservations": reservations,
-            "all_count": len(reservations),
+            "reservations": shown,
+            "all_count": len(shown),
             "held_count": counts["Held"],
             "due_count": counts["Return due"],
             "returned_count": counts["Returned"],
+            "kept_count": counts["Cancelled"],
             "returned_this_month": returned_this_month,
             # the box in full; the buttons without a needless ".00"
             "deposit_money": {name: f"{value:,.2f}" if name == "held" else f"{value:,.2f}".removesuffix(".00") for name, value in totals.items()},
@@ -1932,7 +1954,8 @@ def active_reservations_view(request):
         # Measured against the deposit paid -- or, when nothing is paid yet (a walk-in that pays at pick-up), the deposit the booking was made with:
         # the fee comes out of it once it is paid, so an unpaid deposit never makes every fee look "over the deposit".
         reservation.fee_deposit_paid = money.deposit_paid
-        reservation.fee_deposit_basis = money.deposit_paid if money.deposit_paid > 0 else money.deposit
+        reservation.fee_deposit_basis = (money.deposit_paid if money.deposit_paid > 0 else money.deposit) + money.change_held
+        reservation.change_held = money.change_held
         reservation.fee_over_deposit = max(reservation.late_fee_planned + money.deductions_total - reservation.fee_deposit_basis, Decimal("0"))
         reservation.fee_over_paid = reservation.pays_over_deposit and money.extra_received >= reservation.fee_over_deposit > 0
         for gown_item in booking_items:
@@ -2056,6 +2079,7 @@ def active_reservations_view(request):
             "cooldown_days": COOLDOWN_DAYS, "pickup_max_days": PICKUP_MAX_DAYS_AHEAD, "return_max_days": RETURN_MAX_DAYS_AHEAD,
             "online_pay": gateway.enabled(),
             "repairs": gown_return.REPAIRS, "repair_note_max": gown_return.NOTE_MAX,          # the "Mark as returned" window
+            "gown_categories": sorted(set(Gown.objects.order_by().values_list("category", flat=True))),      # the "Change gown" window
         },
     )
 

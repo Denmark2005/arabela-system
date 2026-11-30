@@ -20,6 +20,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -133,16 +134,21 @@ def start(*, request, staff, staff_name, reservation_id, purpose, amount, note="
         parts = "Pay it in parts, or take cash." if purpose in (Payment.Purpose.BALANCE, Payment.Purpose.EXTRA) else "Take cash for this one."
         raise payments.PaymentError(f"At most {peso(max_amount())} can be paid online at once. {parts}")
 
-    # An older QR code of this booking (any staff member's) is closed first; one that turns out to be paid is shown instead of opening another.
-    for other in PaymentAttempt.objects.filter(source=SHOP, reservation_id=reservation_id, status=S.CREATED, date_change__isnull=True).order_by("id"):
+    # An older payment page of this booking (a QR code, or the customer's own Pay online page) is closed first; one that turns out to be paid
+    # is shown instead of opening another.
+    arrived = "The customer's online payment just arrived. Please refresh the page."
+    for other in open_pages(reservation_id).filter(status=S.CREATED).order_by("id"):
         closed = online_checkout.cancel_attempt(other.pk)
         if closed is not None and closed.status in _MONEY_IN:
+            if closed.source != SHOP:
+                raise payments.PaymentError(arrived, status=409)
             return answer(closed)
         if closed is not None and closed.status == S.CREATED:
-            raise payments.PaymentError("An earlier QR code of this booking could not be closed just now. Please try again in a moment.", status=409)
-    paying = PaymentAttempt.objects.filter(
-        source=SHOP, reservation_id=reservation_id, status=S.PAID, paid_at__gte=now - PAID_WAIT, date_change__isnull=True).order_by("-id").first()
+            raise payments.PaymentError("An earlier payment page of this booking could not be closed just now. Please try again in a moment.", status=409)
+    paying = open_pages(reservation_id).filter(status=S.PAID, paid_at__gte=now - PAID_WAIT).order_by("-id").first()
     if paying is not None:
+        if paying.source != SHOP:
+            raise payments.PaymentError(arrived, status=409)
         return answer(paying)
 
     try:
@@ -220,12 +226,19 @@ def window_state(reservation_id):
     return None if now_state["state"] == "ended" else answer(attempt)
 
 
+def open_pages(reservation_id):
+    """The payment pages of this booking that are still open or paid but not recorded: the shop's QR codes and the customer's own Pay online
+    page (gowns/balance_payment.py). Never a date change request's page."""
+    own = Q(source=PaymentAttempt.Source.ONLINE, purpose__in=(PaymentAttempt.Purpose.BALANCE, PaymentAttempt.Purpose.EXTRA))
+    return PaymentAttempt.objects.filter(Q(source=SHOP) | own, reservation_id=reservation_id, status__in=(S.CREATED, S.PAID),
+                                         date_change__isnull=True)
+
+
 def close_open(reservation_id):
-    """Close this booking's open QR codes before money is recorded another way. True when one of them turned out to be paid (it is recorded now, or being
-    sent back), so the caller can ask staff to look at the amounts again."""
+    """Close this booking's open payment pages before money is recorded another way (or its price changes). True when one of them turned out to
+    be paid (it is recorded now, or being sent back), so the caller can ask to look at the amounts again."""
     came_in = False
-    for attempt in PaymentAttempt.objects.filter(
-            source=SHOP, reservation_id=reservation_id, status__in=(S.CREATED, S.PAID), date_change__isnull=True).order_by("id"):
+    for attempt in open_pages(reservation_id).order_by("id"):
         if attempt.status == S.PAID:
             online_checkout.confirm_attempt(attempt.pk, source="sweep")
             came_in = True

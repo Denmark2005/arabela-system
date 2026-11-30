@@ -35,10 +35,10 @@ def method_group(method):
 
 
 def returned_split(statement):
-    """(security deposit, extra money): of the money handed back besides gown rental, how much was the deposit and how much was an extra charge
-    going back (counted first: an extra charge that is no longer owed is given back before the deposit is touched)."""
+    """(security deposit, extra money): of the money handed back besides gown rental, how much was the deposit and how much was extra money
+    going back -- an extra charge that is no longer owed, or money held from a gown change (counted first, before the deposit is touched)."""
     back = max(statement.refunded - statement.rental_returned, ledger.ZERO)
-    extra = min(back, statement.extra_credit)
+    extra = min(back, statement.extra_credit + statement.change_held - statement.held_used)
     return back - extra, extra
 
 
@@ -333,7 +333,8 @@ def money_between(start=None, end=None, today=None, reservations=None):
             if give_back > 0 and rows[index]["direction"] == Payment.Direction.IN and paid_extra > 0:
                 not_kept[index] = min(paid_extra, give_back)
                 give_back -= not_kept[index]
-        extra_to_return = statement.extra_credit          # an extra charge going back is counted before the deposit (returned_split)
+        # extra money going back (an extra charge, money held from a gown change) is counted before the deposit (returned_split)
+        extra_to_return = statement.extra_credit + statement.change_held - statement.held_used
         for index, row in enumerate(rows):
             day = timezone.localtime(row["paid_at"]).date()
             amount = row["amount"]
@@ -379,11 +380,12 @@ def money_between(start=None, end=None, today=None, reservations=None):
         if earned != 0:
             income += earned
             by_booking[reservation.pk] = earned
-        if statement.all_returned and statement.deposit_used > 0:
+        used = statement.deposit_used + statement.held_used       # what the fees took out of the deposit (and out of held gown change money)
+        if statement.all_returned and used > 0:
             back = [i.returned_on for i in reservation.items.all() if i.stage == ReservationItem.Stage.RETURNED and i.returned_on]
             if back and inside(max(back)):
-                kept += statement.deposit_used
-                deposit_kept.append({"reservation": reservation, "day": max(back), "amount": statement.deposit_used, "statement": statement})
+                kept += used
+                deposit_kept.append({"reservation": reservation, "day": max(back), "amount": used, "statement": statement})
         # A cancelled booking keeps its security deposit (unless the owner gives all or part of it back): the shop's money from the day it
         # was cancelled.
         if statement.cancelled and inside(cancelled_on(reservation)):

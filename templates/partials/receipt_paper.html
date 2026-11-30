@@ -45,12 +45,40 @@
   {% if payment.is_void %}<div class="rc-tag">*** VOIDED ***</div>{% endif %}
   {% if reprint %}<div class="rc-tag">*** REPRINT {{ reprint }} ***</div>{% endif %}
   {% if copy_label %}<div class="rc-tag">{{ copy_label }}</div>{% endif %}
-  {% if r.number %}<div class="rc-kv"><span>Receipt no.</span><span class="rc-bold">{{ r.number }}</span></div>{% endif %}
+  {% if r.number %}<div class="rc-kv"><span>{% if r.slip %}Slip no.{% else %}Receipt no.{% endif %}</span><span class="rc-bold">{{ r.number }}</span></div>{% endif %}
   <div class="rc-kv"><span>Date</span><span>{{ r.when }}</span></div>
   <div class="rc-kv"><span>Booking</span><span>{{ r.booking }}</span></div>
   <div class="rc-kv"><span>Customer</span><span>{{ r.customer }}</span></div>
-  {% if r.served_by %}<div class="rc-kv"><span>Served by</span><span>{{ r.served_by }}</span></div>{% endif %}
+  {% if r.served_by %}<div class="rc-kv"><span>{% if r.slip %}Changed by{% else %}Served by{% endif %}</span><span>{{ r.served_by }}</span></div>{% endif %}
   <hr class="rc-rule">
+  {% if r.slip %}
+    {# A Gown Change Slip (reservations/gown_changes.py): what changed and what the money is now. No money moved, so it is not a receipt. #}
+    <div class="rc-bold">GOWN BEFORE</div>
+    <div class="rc-row"><span>{{ r.slip.old.name }}{% if r.slip.old.size %} ({{ r.slip.old.size }}){% endif %}</span><span>&#8369;{{ r.slip.old.price|floatformat:"2g" }}</span></div>
+    {% if r.slip.old.code %}<div class="rc-sub">{{ r.slip.old.code }}</div>{% endif %}
+    <div class="rc-bold">GOWN NOW</div>
+    <div class="rc-row"><span>{{ r.slip.new.name }}{% if r.slip.new.size %} ({{ r.slip.new.size }}){% endif %}</span><span>&#8369;{{ r.slip.new.price|floatformat:"2g" }}</span></div>
+    {% if r.slip.new.code %}<div class="rc-sub">{{ r.slip.new.code }}</div>{% endif %}
+    {% if r.slip.dates.event %}<div class="rc-sub">Event {{ r.slip.dates.event }}</div>{% endif %}
+    <div class="rc-sub">Pick-up {{ r.slip.dates.pickup }} &nbsp; Return {{ r.slip.dates.return }} (unchanged)</div>
+    <hr class="rc-rule">
+    <div class="rc-row"><span>Gown rental now</span><span>&#8369;{{ r.slip.rental|floatformat:"2g" }}</span></div>
+    <div class="rc-sub">Before: &#8369;{{ r.slip.rental_before|floatformat:"2g" }}</div>
+    <div class="rc-row"><span>Security deposit (unchanged)</span><span>&#8369;{{ r.slip.deposit|floatformat:"2g" }}</span></div>
+    {% if r.slip.fees != "0.00" %}<div class="rc-row"><span>Fees and deductions so far</span><span>&#8369;{{ r.slip.fees|floatformat:"2g" }}</span></div>{% endif %}
+    <div class="rc-row"><span>Paid so far</span><span>&#8369;{{ r.slip.paid|floatformat:"2g" }}</span></div>
+    <hr class="rc-rule">
+    <div class="rc-row rc-bold rc-big"><span>STILL TO PAY</span><span>&#8369;{{ r.slip.to_pay|floatformat:"2g" }}</span></div>
+    {% if r.slip.to_pay != "0.00" %}<div class="rc-sub">{% if r.slip.pay_online %}Pay it on your booking page or at the shop, before the pick-up.{% else %}Pay it at the shop before the pick-up.{% endif %}</div>{% endif %}
+    {% if r.slip.held != "0.00" %}
+      <div class="rc-row rc-bold"><span>HELD FOR YOU</span><span>&#8369;{{ r.slip.held|floatformat:"2g" }}</span></div>
+      <div class="rc-sub">Returned with your security deposit after the gown is back, less any fees.</div>
+    {% endif %}
+    {% if r.slip.give_back != "0.00" %}<div class="rc-row"><span>To give back now</span><span>&#8369;{{ r.slip.give_back|floatformat:"2g" }}</span></div>{% endif %}
+    <hr class="rc-rule">
+    <p class="rc-note">This slip shows the change. Your earlier receipts stay valid for the money paid.</p>
+    <p class="rc-note rc-bold">Thank you!</p>
+  {% else %}
   {% if not r.return.gowns %}
   {% for g in r.gowns %}
     <div>{{ g.name }}{% if g.size %} ({{ g.size }}){% endif %}</div>
@@ -108,6 +136,7 @@
       <div class="rc-bold">SECURITY DEPOSIT</div>
     {% endif %}
     <div class="rc-row"><span>Security deposit paid</span><span>&#8369;{{ r.return.deposit_paid|floatformat:"2g" }}</span></div>
+    {% if r.return.change_held %}<div class="rc-row"><span>Gown change difference</span><span>+&#8369;{{ r.return.change_held|floatformat:"2g" }}</span></div>{% endif %}
     {% if r.return.extra_paid and r.return.extra_paid != "0.00" %}
       <div class="rc-row"><span>Extra charge paid before</span><span>+&#8369;{{ r.return.extra_paid|floatformat:"2g" }}</span></div>
     {% endif %}
@@ -162,7 +191,7 @@
       <div class="rc-sub">{{ r.return.gowns_cancelled }}</div>
     {% endif %}
     <hr class="rc-rule">
-    <div class="rc-row rc-bold rc-big"><span>{% if r.statement %}NOTHING TO RETURN{% elif r.return.rental_part %}RETURNED NOW{% else %}DEPOSIT RETURNED{% endif %}</span><span>&#8369;{{ r.return.returned_now|floatformat:"2g" }}</span></div>
+    <div class="rc-row rc-bold rc-big"><span>{% if r.statement %}NOTHING TO RETURN{% elif r.return.rental_part or r.return.change_held %}RETURNED NOW{% else %}DEPOSIT RETURNED{% endif %}</span><span>&#8369;{{ r.return.returned_now|floatformat:"2g" }}</span></div>
     {% if r.method %}<div class="rc-kv"><span>Returned by</span><span>{{ r.method }}</span></div>{% endif %}
     {% if payment.provider and r.return.why and not payment.is_void %}<div class="rc-sub">Sent back to the account the customer paid with. It can take up to a day to show.</div>{% endif %}
     {% if r.reference %}<div class="rc-kv"><span>GCash ref no.</span><span>{{ r.reference }}</span></div>{% endif %}
@@ -252,7 +281,7 @@
       {% endfor %}
       <div class="rc-row rc-bold"><span>TOTAL DEDUCTION</span><span>-&#8369;{{ r.deduct.total|floatformat:"2g" }}</span></div>
       {% if r.deduct.paid_over %}<div class="rc-sub">&#8369;{{ r.deduct.paid_over|floatformat:"2g" }} was paid over the deposit and covers the part above it.</div>{% endif %}
-      <div class="rc-row"><span>Deposit back after return</span><span>&#8369;{{ r.deduct.back|floatformat:"2g" }}</span></div>
+      <div class="rc-row"><span>{% if r.change_held %}Back after return (with held money){% else %}Deposit back after return{% endif %}</span><span>&#8369;{{ r.deduct.back|floatformat:"2g" }}</span></div>
       {% if r.deduct.over != "0.00" %}<div class="rc-sub">&#8369;{{ r.deduct.over|floatformat:"2g" }} more than the deposit: paid at the shop.</div>{% endif %}
       <hr class="rc-rule">
     {% endif %}
@@ -261,6 +290,7 @@
     {% if r.reference %}<div class="rc-kv"><span>GCash ref no.</span><span>{{ r.reference }}</span></div>{% endif %}
     <div class="rc-row rc-bold rc-big"><span>Amount received</span><span>&#8369;{{ r.amount|floatformat:"2g" }}</span></div>
     {% if r.extra_part %}<div class="rc-sub">Includes &#8369;{{ r.extra_part|floatformat:"2g" }} for the extra days over the deposit</div>{% endif %}
+    {% if r.gown_change %}<div class="rc-sub">Gown changed: slip {{ r.gown_change }}</div>{% endif %}
     {% if r.paid_before and r.paid_before != "0.00" %}
       <div class="rc-row"><span>Paid before</span><span>&#8369;{{ r.paid_before|floatformat:"2g" }}</span></div>
     {% endif %}
@@ -269,8 +299,11 @@
       <div class="rc-row rc-bold"><span>BALANCE</span><span>&#8369;0.00</span></div>
       <div class="rc-c rc-bold">PAID IN FULL</div>
     {% else %}
-      <div class="rc-row rc-bold rc-big"><span>BALANCE TO PAY AT SHOP</span><span>&#8369;{{ r.balance_after|floatformat:"2g" }}</span></div>
+      <div class="rc-row rc-bold rc-big"><span>{% if r.pay_online %}BALANCE TO PAY{% else %}BALANCE TO PAY AT SHOP{% endif %}</span><span>&#8369;{{ r.balance_after|floatformat:"2g" }}</span></div>
+      {% if r.pay_online %}<div class="rc-sub">Pay it on your booking page or at the shop.</div>{% endif %}
     {% endif %}
+    {% if r.change_held %}<div class="rc-row"><span>Held from gown change</span><span>&#8369;{{ r.change_held|floatformat:"2g" }}</span></div>
+      <div class="rc-sub">Returned with the security deposit, less any fees.</div>{% endif %}
     <hr class="rc-rule">
     {% if r.extra %}
     <p class="rc-note">{% if r.fee_names %}The fees and deductions{% else %}The late fee and deductions{% endif %} were more than the security deposit. This receipt is for the part the deposit did not cover.</p>
@@ -279,6 +312,7 @@
     {% endif %}
     {% if r.change_dates_note %}<p class="rc-note">To change your dates, call {{ r.shop.name }}{% if r.shop.phone %} at {{ r.shop.phone }}{% endif %} with booking {{ r.booking }}.</p>{% endif %}
     <p class="rc-note rc-bold">Thank you!</p>
+  {% endif %}
   {% endif %}
   {% if payment.is_void %}
     <div class="rc-voidinfo">Voided{% if payment.voided_at %} {{ payment.voided_at|date:"M j, Y" }}{% endif %}{% if payment.voided_by_name %} by {{ payment.voided_by_name }}{% endif %}: {{ payment.void_reason }}</div>

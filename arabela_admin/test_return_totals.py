@@ -120,6 +120,9 @@ class Bookings(Returns):
         for _ in range(rng.choice([0, 0, 0, 1, 2])):
             Deduction.objects.create(reservation=booking, amount=D(rng.choice(["100", "350.50", "1800"])), reason="stain",
                                      status=Deduction.Status.VOID if rng.random() < .2 else Deduction.Status.RECORDED)
+        if rng.random() < .4:                                           # a gown changed since: a cheaper one holds money, a dearer one owes it
+            now = max(rental + D(rng.choice(["-1500", "-700.25", "-200", "900"])), D(0))
+            Reservation.objects.filter(pk=booking.pk).update(rental_subtotal=now, total_amount=now + deposit, gown_changed=True)
         return booking, ReservationItem.objects.get(pk=target.pk)
 
     def ask(self, booking, item, centavos=0, repair=False):
@@ -137,7 +140,7 @@ class BrowserTotalsTests(Bookings):
         for number in range(220):
             booking, item = self.random_booking(rng)
             f = self.ask(booking, item)["figures"]
-            for name in ("late", "earlier", "extra", "covered", "given", "rentalBack", "unpaid"):
+            for name in ("late", "earlier", "extra", "covered", "given", "rentalBack", "unpaid", "change"):
                 seen[name] += f[name] > 0
             seen["held" if not f["allBack"] else "all back"] += 1
             for centavos, repair in [(0, False)] + [(c, True) for c in charges(f, rng)]:
@@ -151,7 +154,7 @@ class BrowserTotalsTests(Bookings):
         self.assertEqual(wrong[:3], [], f"{len(wrong)} of {len(expected)} differ")
         # the bookings really covered every kind of money, so agreeing means something
         self.assertGreater(len(expected), 1500)
-        for kind in ("late", "earlier", "extra", "covered", "given", "rentalBack", "unpaid", "held", "all back", "pay", "back", "hold"):
+        for kind in ("late", "earlier", "extra", "covered", "given", "rentalBack", "unpaid", "change", "held", "all back", "pay", "back", "hold"):
             self.assertGreaterEqual(seen[kind], 8, f"too few cases with {kind}: {dict(seen)}")
 
     def test_what_the_window_shows_is_what_gets_saved(self):

@@ -1,7 +1,7 @@
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import identity_views, online_views, views
+from . import gown_change_views, identity_views, online_views, views
 
 app_name = 'gowns'
 
@@ -64,6 +64,7 @@ urlpatterns = [
     path("reservation/submit/", views.reservation_submit, name="reservation_submit"),
     # Paying the amount asked for new dates, from the booking page (reservations/date_requests.py)
     path("reservation/date-payment/<int:request_id>/start/", online_views.date_pay_start, name="date_pay_start"),
+    path("reservations/<int:item_id>/pay-online/", online_views.balance_pay_start, name="balance_pay_start"),
     path("gcash-qr/", views.gcash_qr, name="gcash_qr"),
     # Online payment through PayMongo (gowns/online_checkout.py, gowns/online_views.py)
     path("reservation/pay/start/", online_views.pay_start, name="pay_start"),
@@ -89,6 +90,11 @@ urlpatterns = [
     path("reservations/<int:item_id>/", views.reservation_item_detail, name="reservation_item_detail"),
     path("reservations/<int:item_id>/cancel/", views.reservation_item_cancel, name="reservation_item_cancel"),
     path("reservations/<int:item_id>/ask-deposit/", views.reservation_item_ask_deposit, name="reservation_item_ask_deposit"),
+    path("reservations/<int:item_id>/change-gown/", gown_change_views.change_gown_page, name="change_gown"),
+    path("reservations/<int:item_id>/change-gown/options/", gown_change_views.change_gown_options, name="change_gown_options"),
+    path("reservations/<int:item_id>/change-gown/confirm/", gown_change_views.change_gown_confirm, name="change_gown_confirm"),
+    path("receipts/gown-change/<int:pk>/", gown_change_views.gown_slip_view, name="gown_slip_view"),
+    path("receipts/gown-change/<int:pk>/download/", gown_change_views.gown_slip_download, name="gown_slip_download"),
     path("reservations/<int:item_id>/upload-proof/", views.reservation_upload_proof, name="reservation_upload_proof"),
     path("receipts/<int:payment_id>/", views.receipt_view, name="receipt_view"),
     path("receipts/<int:payment_id>/download/", views.receipt_download, name="receipt_download"),

@@ -279,13 +279,21 @@ def _layout(items):
 
 def build(payment):
     """The bytes of one receipt as a PDF, from the snapshot saved when it was issued -- always the customer's copy."""
-    html = render_to_string("partials/receipt_paper.html", {"payment": payment, "r": payment.snapshot, "reprint": 0, "copy_label": "CUSTOMER COPY"})
+    return _pdf(payment, payment.snapshot or {}, payment.receipt_number)
+
+
+def build_slip(change):
+    """The same for a Gown Change Slip (reservations.models.GownChange)."""
+    return _pdf(None, change.snapshot or {}, change.slip_number)
+
+
+def _pdf(payment, snapshot, number):
+    html = render_to_string("partials/receipt_paper.html", {"payment": payment, "r": snapshot, "reprint": 0, "copy_label": "CUSTOMER COPY"})
     steps, height = _layout(blocks(html))
     page_height = height + 2 * MARGIN
     buffer = BytesIO()
     pdf = pdf_canvas.Canvas(buffer, pagesize=(PAGE_WIDTH, page_height), pageCompression=1)
-    snapshot = payment.snapshot or {}
-    pdf.setTitle(_clean(f"{snapshot.get('title') or 'Payment Receipt'} {snapshot.get('number') or payment.receipt_number}"))
+    pdf.setTitle(_clean(f"{snapshot.get('title') or 'Payment Receipt'} {snapshot.get('number') or number}"))
     pdf.setAuthor(_clean((snapshot.get("shop") or {}).get("name") or "Arabela"))
     for step in steps:
         step(pdf, page_height - MARGIN)
@@ -298,3 +306,9 @@ def file_name(payment):
     """"Arabela-receipt-PR-2026-0007.pdf"."""
     number = "".join(ch for ch in str(payment.receipt_number or payment.pk) if ch.isalnum() or ch == "-")
     return f"Arabela-receipt-{number}.pdf"
+
+
+def slip_file_name(change):
+    """"Arabela-gown-change-GC-2026-0001.pdf"."""
+    number = "".join(ch for ch in str(change.slip_number) if ch.isalnum() or ch == "-")
+    return f"Arabela-gown-change-{number}.pdf"

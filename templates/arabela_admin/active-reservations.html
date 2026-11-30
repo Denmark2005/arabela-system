@@ -459,6 +459,7 @@
     <div id="ar-menu" class="ar-float" role="group" aria-label="More actions" hidden></div>
     <!-- The Change dates window: the dates now and new, the free days, and the date calendar (the script draws it into #resv-cal). -->
     {% include "arabela_admin/partials/return_window.html" %}
+    {% include "arabela_admin/partials/gown_change_window.html" %}
     <div id="resv-win" class="rw" role="dialog" aria-modal="true" aria-labelledby="rw-title" aria-hidden="true">
       <div class="rw-card">
         <div class="rw-head">
@@ -1608,7 +1609,7 @@
               </div>
               <div class="ar-count" id="ar-count" aria-live="polite"></div>
 
-              <div class="custom-scrollbar overflow-y-auto ar-cq" style="max-height: 760px;" data-arpg=".ar-booking" data-arpg-noun="bookings" data-arpg-top="off" data-arpg-count="#ar-count" data-live-region="active-list" data-live-hold="#row-popover[style*='display: block'], #resv-win.is-open, .ar-more[aria-expanded='true'], details[open]">
+              <div class="custom-scrollbar overflow-y-auto ar-cq" style="max-height: 760px;" data-arpg=".ar-booking" data-arpg-noun="bookings" data-arpg-top="off" data-arpg-count="#ar-count" data-live-region="active-list" data-live-hold="#row-popover[style*='display: block'], #resv-win.is-open, #gc-win.is-open, .ar-more[aria-expanded='true'], details[open]">
                 <div class="ar-head ar-act">
                   <span>Customer</span>
                   <span>Booking no.</span>
@@ -1820,6 +1821,12 @@
                               data-rental="{{ item.rental_date|date:'Y-m-d' }}"
                               data-return="{{ item.return_date|date:'Y-m-d' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Change dates</button>
                             {% endif %}
+                            {% if item.stage == "Pick-up" %}
+                            <!-- Another gown for this line, while it has not been picked up (partials/gown_change_window.html). -->
+                            <button type="button" class="resv-change-gown-btn ar-ib ar-lb" title="Change gown" aria-label="Change the gown {{ item.gown_name }}"
+                              data-gown="{{ item.gown_name }}" data-customer="{{ r.display_customer_name }}" data-ref="{{ r.reference_code }}"
+                              data-options-url="{% url 'arabela_admin:gown_change_options' item.id %}" data-calendar-url="{% url 'arabela_admin:gown_change_calendar' item.id %}" data-save-url="{% url 'arabela_admin:gown_change' item.id %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l4 4-4 4M21 7H9M7 21l-4-4 4-4M3 17h12"/></svg>Change gown</button>
+                            {% endif %}
                             {% if item.event_off and item.stage != "Returned" and item.stage != "Cancelled" %}
                             <!-- The pick-up was moved past the event day (before the new event date was asked for): staff set it here. -->
                             <button type="button" class="resv-change-date-btn ar-ib ar-lb ar-warn" title="Set new event date" aria-label="Set the new event date of {{ item.gown_name }}"
@@ -1889,6 +1896,7 @@
                           {% if m.deposit_left > 0 and m.owes == 0 %}<p class="ar-note">Deposit left &#8369;{{ m.deposit_left|floatformat:'-2g' }}</p>{% endif %}
                           {% if m.give_back > 0 %}<p class="ar-note">Give back &#8369;{{ m.give_back|floatformat:'-2g' }} (cancelled gown)</p>{% endif %}
                           {% if m.paid_extra_back > 0 %}<p class="ar-note">&#8369;{{ m.paid_extra_back|floatformat:'-2g' }} over the deposit goes back</p>{% endif %}
+                          {% if m.held_left > 0 %}<p class="ar-note">&#8369;{{ m.held_left|floatformat:'-2g' }} held from a gown change, returned with the deposit</p>{% endif %}
                           {% for line in m.planned %}<p class="ar-note">Planned: {{ line.label }} &#8369;{{ line.amount|floatformat:'-2g' }}</p>{% endfor %}
                           {% else %}<p class="ar-note">No payment records</p>{% endif %}
                           <a class="ar-paylink" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}">Open in Payments &rsaquo;</a>
@@ -2756,7 +2764,7 @@
           else if (fee.over > 0 && st.paysOver && st.extraPaid >= fee.over) line('Over deposit, paid', pesos(fee.over));
           else if (fee.over > 0) line(st.feeOthers > 0 ? 'Customer pays (all fees)' : 'Customer pays', pesos(fee.over), 'warn');
         }
-        line('Deposit left', pesos(Math.max(0, st.deposit - st.feeOthers - fee.amount)));
+        line(st.held > 0 ? 'Deposit and held money left' : 'Deposit left', pesos(Math.max(0, st.deposit - st.feeOthers - fee.amount)));
         if (fee.days > 0 && st.out && st.curReturn < TODAY) note('Overdue days become the date change fee.');
       }
       function noFeeChange() { if (st.rate > 0) line('Total fee', 'No change', 'total'); }
@@ -2853,7 +2861,7 @@
         holds: ITEM_HOLDS[d.itemId] || [], hasRest: d.rest === '1',
         rate: parseInt(d.rate || '0', 10) || 0, depositPaid: parseFloat(d.depositPaid || '0') || 0, deposit: parseFloat(d.deposit || '0') || 0,
         feeOthers: parseFloat(d.feeOthers || '0') || 0,
-        paysOver: d.paysOver === '1', extraPaid: parseFloat(d.extraPaid || '0') || 0,
+        paysOver: d.paysOver === '1', extraPaid: parseFloat(d.extraPaid || '0') || 0, held: parseFloat(d.held || '0') || 0,
         lastPickup: shiftIso(TODAY, PICKUP_MAX_DAYS), lastReturn: shiftIso(TODAY, RETURN_MAX_DAYS),
         curEvent: d.eventDay || null, newPickup: null, newReturn: null, eventFrom: null, chosen: null, month: start.slice(0, 7),
         // a free-days booking: its free days (each day outside them is charged); the earliest day the return may go back to; how often it was moved
@@ -3071,6 +3079,9 @@
 
       var calBack = e.target.closest('.resv-cal-back');
       if (calBack && calState) { if (calState.kind === 'event') { backFromEventStep(); } else { backToPickupStep(); } return; }
+
+      var changeGownBtn = e.target.closest('.resv-change-gown-btn');
+      if (changeGownBtn) { closeRowPopover(); window.arabelaGownChange.open(changeGownBtn); return; }
 
       var markReturnedBtn = e.target.closest('.resv-mark-returned-btn');
       if (markReturnedBtn) {

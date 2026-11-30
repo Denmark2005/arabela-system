@@ -107,7 +107,7 @@ def figures(booking, item, today, booked_again=None):
     return {
         "deposit": _centavos(s.deposit_paid), "extra": _centavos(s.extra_received), "late": _centavos(s.late_fee),
         "earlier": _centavos(s.deductions_total), "covered": _centavos(s.covered_when_paid), "given": _centavos(s.deposit_given),
-        "rentalBack": _centavos(s.rental_to_return), "unpaid": _centavos(s.balance_core),
+        "rentalBack": _centavos(s.rental_to_return), "unpaid": _centavos(s.balance_core), "change": _centavos(s.change_held),
         "tracked": s.tracked, "allBack": s.all_returned, "max": _centavos(CHARGE_MAX), "bookedAgain": _day(booked_again),
     }
 
@@ -142,6 +142,8 @@ def preview(item_id, reservation_id, *, charge=ledger.ZERO, needs_repair=False, 
     def row(label, amount, sign):
         rows.append({"label": label, "amount": _text(amount), "sign": sign})
 
+    if s.change_held > 0:
+        row("Gown change difference", s.change_held, "plus")
     if s.extra_received > 0:
         row("Paid over the deposit", s.extra_received, "plus")
     row("Early pick-up and late return fees", s.late_fee, "minus")

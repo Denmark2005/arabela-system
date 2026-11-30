@@ -19,14 +19,16 @@
     }
     // f: the figures; repair: the charge in centavos (0 for a gown in good condition).
     function work(f, repair, needsRepair) {
+      var change = f.change || 0;                                                    // held from a gown change: goes back with the deposit
       var against = f.late + f.earlier + repair;                                    // everything that comes out of the deposit
-      var over = Math.max(against - f.deposit - f.covered, 0);                       // what the deposit does not cover
+      var over = Math.max(against - f.deposit - f.covered - change, 0);              // what the deposit (and the held money) does not cover
       var due = f.tracked ? f.unpaid + Math.max(over - f.extra, 0) : 0;             // still to pay, after any extra already paid
-      var left = Math.max(f.deposit - against, 0) + Math.max(f.extra - over, 0);    // the deposit left, with extra paid that is no longer needed
+      var left = Math.max(f.deposit + change - against, 0) + Math.max(f.extra - over, 0);    // what is left of them, with extra paid that is no longer needed
       var refund = (f.tracked && f.allBack ? Math.max(left - f.given, 0) : 0) + f.rentalBack;
 
       var rows = [{ label: 'Security deposit', amount: text(f.deposit), sign: '' }];
       function row(label, amount, sign) { rows.push({ label: label, amount: text(amount), sign: sign }); }
+      if (change > 0) { row('Gown change difference', change, 'plus'); }
       if (f.extra > 0) { row('Paid over the deposit', f.extra, 'plus'); }
       row('Early pick-up and late return fees', f.late, 'minus');
       if (f.earlier > 0) { row('Earlier charges', f.earlier, 'minus'); }

@@ -27,6 +27,10 @@ The one rule set the Payments page, the printed receipts, the customer's booking
     or only part (Reservation.deposit_return_amount).
     A single gown cancelled while the booking carries on (ReservationItem.rental_dropped): its rental is no longer counted, and any
     of it already paid is to be given back at once. Rental given back is marked on the payment (Payment.rental_part).
+  * A GOWN CHANGED before pick-up (reservations/gown_changes.py, Reservation.gown_changed): the booking's rental becomes the new gown's. A
+    dearer gown leaves a balance. Money already paid for rental over the new price is HELD for the customer (`change_held`) until every gown
+    is back: fees and deductions come out of the deposit first and then out of it, and what is left goes back with the deposit. A cancelled
+    booking gets it back with the rest of the rental.
   * Balance still to pay = what is unpaid of the deposit and the rental + any extra owed.
 
 A booking made before the Payments page has no Payment rows. Until the one-time backfill (manage.py backfill_payments) gives it some, its
@@ -342,7 +346,19 @@ def statement(reservation, today=None, pending_charge=ZERO):
 
     # Money covers the deposit first, then the rental.
     deposit_paid = min(core_in, deposit_due)
-    rental_paid = min(max(core_in - deposit_due, ZERO), rental)
+    rental_money = max(core_in - deposit_due, ZERO)
+    rental_paid = min(rental_money, rental)
+    # A booking whose gown was changed: rental already given back no longer counts as paid, and what is held over the new rental is the
+    # customer's. Of the money over the rental, the part a change left is HELD until the gowns are back; the part of a gown cancelled since
+    # is given back at once, as for any booking.
+    changed = bool(reservation.gown_changed) and not cancelled
+    change_held = give_now = ZERO
+    if changed:
+        kept_money = max(rental_money - rental_returned, ZERO)
+        over_rental = max(kept_money - rental, ZERO)
+        rental_paid = min(kept_money, rental)
+        change_held = min(max(rental_money - rental - dropped, ZERO), over_rental)
+        give_now = over_rental - change_held
     deposit_unpaid = deposit_due - deposit_paid
     rental_unpaid = rental - rental_paid
 
@@ -399,7 +415,7 @@ def statement(reservation, today=None, pending_charge=ZERO):
     # come out of the deposit once it is paid, so that unpaid part is not asked for a second time as "extra" (only what no deposit covers is).
     booked_fee = sum((line["amount"] for line in fee_lines if line["free_days"] and line["kind"] != OVERDUE_FEE), ZERO)
     covered_when_paid = min(booked_fee, deposit_unpaid)
-    overflow = max(against - deposit_paid - covered_when_paid, ZERO)
+    overflow = max(against - deposit_paid - covered_when_paid - change_held, ZERO)
     extra_owed = max(overflow - extra_in, ZERO)
     all_returned = bool(live) and all(i.stage == ReservationItem.Stage.RETURNED for i in live)
     refund_rule = cancelled and reservation.refunds_rental
@@ -426,9 +442,12 @@ def statement(reservation, today=None, pending_charge=ZERO):
         # An extra charge paid that is no longer needed is the customer's money: it goes back with the deposit. (An older booking that was
         # cancelled keeps what it has.)
         extra_credit = ZERO if cancelled else max(extra_in - overflow, ZERO)
-        deposit_refundable = max(deposit_paid - against, ZERO) + extra_credit
+        deposit_refundable = max(deposit_paid + change_held - against, ZERO) + extra_credit
         # Rental already paid for a gown that was cancelled since (the booking carries on) goes back at once; the deposit once every gown is back.
-        rental_excess = max(core_in - deposit_due - rental, ZERO) if (dropped > 0 and not cancelled) else ZERO
+        if changed:
+            rental_excess = give_now + rental_returned
+        else:
+            rental_excess = max(core_in - deposit_due - rental, ZERO) if (dropped > 0 and not cancelled) else ZERO
         refundable_total = deposit_refundable + rental_excess
         deposit_given = max(refunded - rental_returned, ZERO)
         if tracked and not cancelled:
@@ -479,6 +498,8 @@ def statement(reservation, today=None, pending_charge=ZERO):
         total_deduction=late_fee + deductions_total,                 # everything that comes out of the deposit: the date fees and the deductions
         deductions_total=deductions_total, deposit_used=min(deposit_paid, against), overflow=overflow, extra_received=extra_in, extra_credit=extra_credit,
         covered_when_paid=covered_when_paid,          # booked days that come out of a deposit not paid yet, so they are not "extra"
+        change_held=change_held,                      # held from a gown change: it goes back with the deposit, less what the fees use
+        held_used=min(max(against - deposit_paid, ZERO), change_held),      # ... of it, what the fees and deductions took
         extra_owed=extra_owed, over_with_deposit=over_with_deposit, refundable_total=refundable_total, refund_available=refund_available,
         pays_over_deposit=reservation.pays_over_deposit,
         all_returned=all_returned, balance_core=balance_core, balance_due=balance_due,

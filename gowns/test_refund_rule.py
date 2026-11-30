@@ -99,15 +99,11 @@ class CancelledBookingRefundTests(RefundBase):
         self.assertTrue(AuditLog.objects.filter(action="payment.return_deposit").exists())
         self.assertEqual(self.give_back(reservation, "1").status_code, 409)
 
-    def test_only_the_owner_or_allowed_staff_can_hand_money_back(self):
+    def test_any_staff_can_hand_back_a_cancelled_bookings_money(self):
         reservation = self.full()
         self.customer_cancels(reservation)
-        for method in ("Cash", "PayMongo", "GCash"):
-            refused = self.give_back(reservation, "100", method, who=self.staff, reference="1234567890123")
-            self.assertEqual(refused.status_code, 403, method)
-            self.assertIn("return money to customers", refused.json()["error"])
-        self.assertFalse(Payment.objects.filter(direction="Out").exists())
-        self.assertFalse(self.detail(reservation, self.staff)["canReturnMoney"])
+        self.assertTrue(self.detail(reservation, self.staff)["canReturnMoney"])
+        self.assertEqual(self.give_back(reservation, "100", who=self.staff).status_code, 200)
         self.assertEqual(self.give_back(reservation, "100", who=self.owner).status_code, 200)
         self.assertEqual(self.give_back(reservation, "100", who=self.cashier).status_code, 200)
 
@@ -123,14 +119,12 @@ class CancelledBookingRefundTests(RefundBase):
                          [(Payment.Method.GCASH, "1234567890123", D("500")), (Payment.Method.CASH, "", rental - D("500"))])
         self.assertEqual(self.statement(reservation).refund_available, D("0"))
 
-    def test_the_owner_may_give_the_deposit_back_too(self):
+    def test_staff_may_give_the_deposit_back_too(self):
         reservation = self.full()
         self.customer_cancels(reservation)
         total = reservation.rental_subtotal + reservation.security_deposit
         url_body = {"give": True, "reason": "The gown was damaged at the shop"}
-        for who in (self.staff, self.cashier):
-            self.assertEqual(self.post("deposit_exception", reservation.pk, body=url_body, client=self.client_of(who)).status_code, 403)
-        owner = self.client_of(self.owner)
+        owner = self.client_of(self.staff)                      # any staff account decides
         self.assertEqual(self.post("deposit_exception", reservation.pk, body={"give": True, "reason": ""}, client=owner).status_code, 400)
         self.assertEqual(self.post("deposit_exception", reservation.pk, body=url_body, client=owner).status_code, 200)
         s = self.statement(reservation)

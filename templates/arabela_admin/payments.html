@@ -1902,8 +1902,7 @@
                     <div class="pm-form pm-asked" x-show="d.cancelInfo && d.cancelInfo.waiting">
                       <p class="pm-asked-title">Deposit request: waiting for an answer</p>
                       <p class="pm-hint" x-text="d.cancelInfo ? d.cancelInfo.request : ''"></p>
-                      <div class="pm-btns" x-show="d.isOwner && d.canDecide"><button type="button" class="pm-b pm-b--main" @click="goStep(2)">Answer the request</button></div>
-                      <p class="pm-hint" x-show="!d.isOwner">Only the owner can answer it. Please tell the owner.</p>
+                      <div class="pm-btns" x-show="d.canDecide"><button type="button" class="pm-b pm-b--main" @click="goStep(2)">Answer the request</button></div>
                     </div>
                     <div x-show="d.s.cancelled && d.cancelInfo">
                       <p class="pm-sec">Why it was cancelled</p>
@@ -1920,6 +1919,15 @@
                         </template>
                         <div class="pm-l" x-show="!d.money.length"><span>Nothing was paid on this booking.</span></div>
                         <div class="pm-l is-total"><span>The shop keeps</span><b x-text="peso(d.peso.kept)"></b></div>
+                      </div>
+                    </div>
+
+                    <div x-show="d.slips && d.slips.length">
+                      <p class="pm-sec">Gown changes</p>
+                      <div class="pm-lines">
+                        <template x-for="c in (d.slips || [])" :key="c.number">
+                          <div class="pm-l"><span><span x-text="c.from + ' → ' + c.to"></span><small x-text="c.number + ' · ' + c.when + ' · ' + c.by"></small></span><a class="pm-b pm-b--small" :href="c.url" target="_blank" rel="noopener">Slip</a></div>
+                        </template>
                       </div>
                     </div>
 
@@ -1941,7 +1949,8 @@
                         </template>
                         <div class="pm-l pm-minus" x-show="d.s.total_deduction !== '0.00'"><span>Total deduction<small>taken from the security deposit</small></span><b x-text="'-' + peso(d.peso.total_deduction)"></b></div>
                         <div class="pm-l" x-show="d.s.extra_credit !== '0.00' && !d.s.cancelled"><span>Extra charge paid before<small>the fees no longer need it, so it goes back with the deposit</small></span><b x-text="'+' + peso(d.peso.extra_received)"></b></div>
-                        <div class="pm-l is-total" x-show="d.s.deposit_paid !== '0.00' && !d.s.cancelled"><span>Deposit to hand back<small x-text="d.s.all_returned ? (d.s.deposit_given !== '0.00' ? peso(d.peso.deposit_given) + ' already handed back' : 'every gown is back') : 'once every gown is back'"></small></span><b x-text="peso(d.s.all_returned ? d.peso.deposit_available : d.peso.deposit_refundable)"></b></div>
+                        <div class="pm-l" x-show="d.s.change_held !== '0.00' && !d.s.cancelled"><span>Held from a gown change<small>paid over the new rental: it goes back with the deposit</small></span><b x-text="'+' + peso(d.peso.change_held)"></b></div>
+                        <div class="pm-l is-total" x-show="d.s.deposit_paid !== '0.00' && !d.s.cancelled"><span><span x-text="d.s.change_held !== '0.00' ? 'To hand back' : 'Deposit to hand back'">Deposit to hand back</span><small x-text="d.s.all_returned ? (d.s.deposit_given !== '0.00' ? peso(d.peso.deposit_given) + ' already handed back' : 'every gown is back') : 'once every gown is back'"></small></span><b x-text="peso(d.s.all_returned ? d.peso.deposit_available : d.peso.deposit_refundable)"></b></div>
                         <div class="pm-l pm-minus" x-show="d.s.extra_owed !== '0.00'"><span>Still owed beyond the deposit<small>the fees and deductions are more than the deposit</small></span><b x-text="peso(d.peso.extra_owed)"></b></div>
                       </div>
                     </div>
@@ -1952,7 +1961,7 @@
                     </div>
 
                     <!-- Step 2: what can be done now -- receive money, hand money back, and the owner's extras. -->
-                    <div class="pm-panel2" x-show="step === 2" x-cloak :class="{ 'only-pay': payCol() && !retCol(), 'only-ret': retCol() && !payCol(), 'is-asked': !!(d && d.isOwner && d.cancelInfo && d.cancelInfo.waiting) }">
+                    <div class="pm-panel2" x-show="step === 2" x-cloak :class="{ 'only-pay': payCol() && !retCol(), 'only-ret': retCol() && !payCol(), 'is-asked': !!(d && d.cancelInfo && d.cancelInfo.waiting) }">
                     <div class="pm-s2pay" x-show="payCol()">
                     <!-- "Pay online": the customer scans this and pays on their phone; the window only shows what the server reads back from {{ payment_provider }}. -->
                     <template x-if="pay">
@@ -2014,6 +2023,7 @@
                       <!-- The working, so staff (and the customer standing there) can see why it is this amount: the deposit, what comes off it, and what goes back. -->
                       <div class="pm-lines" aria-label="How the amount to hand back is worked out">
                         <div class="pm-l" x-show="!d.s.cancelled && d.s.all_returned"><span>Security deposit paid</span><b x-text="peso(d.peso.deposit_paid)"></b></div>
+                        <div class="pm-l" x-show="d.s.change_held !== '0.00' && !d.s.cancelled && d.s.all_returned"><span>Held from a gown change</span><b x-text="'+' + peso(d.peso.change_held)"></b></div>
                         <div class="pm-l" x-show="d.s.extra_credit !== '0.00' && !d.s.cancelled && d.s.all_returned"><span>Extra charge paid before<small>the fees no longer need it</small></span><b x-text="'+' + peso(d.peso.extra_received)"></b></div>
                         <div class="pm-l" x-show="d.s.cancelled && !d.s.refunds_rental"><span>Paid over the deposit<small>the deposit itself is not refunded (cancelled booking)</small></span><b x-text="peso(d.peso.extra_received)"></b></div>
                         <div class="pm-l" x-show="d.s.cancelled && d.s.refunds_rental"><span>Everything paid</span><b x-text="peso(d.peso.received)"></b></div>
@@ -2051,8 +2061,8 @@
                     </div>
                     </div>
                     <div class="pm-s2extra" x-show="hasOther()">
-                    <!-- Owner only, a cancelled booking: give back all of the security deposit, part of it, or keep it. The customer is told. -->
-                    <template x-if="d.isOwner && d.canDecide">
+                    <!-- A cancelled booking: any staff gives back all of the security deposit, part of it, or keeps it. The customer is told. -->
+                    <template x-if="d.canDecide">
                       <details class="pm-form pm-depx" :class="d.cancelInfo && d.cancelInfo.waiting ? 'pm-asked' : ''" :open="d.cancelInfo && d.cancelInfo.waiting">
                         <summary class="pm-summary" x-text="decTitle()">Security deposit: give it back or keep it</summary>
                         <div style="display: grid; gap: .7rem; margin-top: .7rem;">
@@ -2145,7 +2155,7 @@
         // "Pay online": the open QR code of the booking in the window (what the server last said about it) and its clock.
         pay: null, payError: '', payBusy: false, payLeft: 0, payEndsAt: 0, payTicks: 0, payTimer: null, payAsking: false,
         ded: { amount: '', reason: '', rid: '' },
-        dec: { choice: '', amount: '', message: '' },      // the owner's decision about a cancelled booking's deposit
+        dec: { choice: '', amount: '', message: '' },      // the decision about a cancelled booking's deposit
 
         peso: function (v) { return '₱' + v; },
         fmt: function (v) { return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
@@ -2473,15 +2483,15 @@
         hasOther: function () {
           var d = this.d;
           if (!d) { return false; }
-          return !!((d.canVoid && d.canDeduct) || (d.isOwner && d.canDecide));
+          return !!((d.canVoid && d.canDeduct) || d.canDecide);
         },
         // The second step's name, from what this booking can have done to it; '' when there is nothing (then there is only the summary).
         stepLabel: function () {
           var d = this.d;
           if (!d) { return ''; }
           var pay = this.payCol(), back = this.retCol();
-          if (d.isOwner && d.canDecide && d.cancelInfo && d.cancelInfo.waiting) { return back ? 'Refund and deposit request' : 'Answer deposit request'; }
-          if (!pay && !back && d.isOwner && d.canDecide) { return 'Security deposit'; }
+          if (d.canDecide && d.cancelInfo && d.cancelInfo.waiting) { return back ? 'Refund and deposit request' : 'Answer deposit request'; }
+          if (!pay && !back && d.canDecide) { return 'Security deposit'; }
           if (this.pay && !back) { return 'Pay online'; }
           if (pay && back) { return 'Payment and refund'; }
           if (pay) { return 'Record payment'; }
@@ -2552,7 +2562,7 @@
           if (!s.all_returned) { return 'Give back the cancelled gown\u2019s rental'; }
           return s.rental_to_return !== '0.00' ? 'Hand money back' : 'Hand the security deposit back';
         },
-        // The owner's decision about a cancelled booking's deposit: all of it, part of it, or keep it.
+        // The decision about a cancelled booking's deposit: all of it, part of it, or keep it.
         decTitle: function () {
           var d = this.d;
           if (!d) { return ''; }
@@ -2607,6 +2617,7 @@
           if (!s.all_returned) { return ' That is the rental of the cancelled gown.'; }
           if (s.rental_to_return !== '0.00') { return ' That is the deposit left after any fees, and the rental of the cancelled gown.'; }
           var extra = s.extra_credit !== '0.00' ? ' and the ' + this.peso(d.peso.extra_received) + ' extra charge paid before' : '';
+          if (s.change_held !== '0.00') { extra += ' and the ' + this.peso(d.peso.change_held) + ' held from the gown change'; }
           if (s.late_fee === '0.00' && s.deductions_total === '0.00') { return ' That is the whole deposit' + extra + ': no fees and no deductions.'; }
           if (s.early_fee && s.early_fee !== '0.00') { parts.push(this.peso(d.peso.early_fee) + ' early pick-up fee'); }
           if (s.later_fee && s.later_fee !== '0.00') { parts.push(this.peso(d.peso.later_fee) + ' later return fee'); }

@@ -235,7 +235,8 @@ def _detail(reservation, request):
                                                        "early_fee", "later_fee", "change_fee", "overdue_fee", "deductions_total", "total_deduction",
                                                        "refundable_total", "refund_available", "balance_due", "extra_owed", "extra_received",
                                                        "rental_dropped", "rental_returned", "rental_to_return", "kept",
-                                                       "deposit_given", "deposit_available", "deposit_refundable", "paid_net", "deposit_return")}
+                                                       "deposit_given", "deposit_available", "deposit_refundable", "paid_net", "deposit_return",
+                                                       "change_held", "held_used")}
         | {"deposit_stays": f"{max(s.deposit_paid - s.deposit_return, ledger.ZERO):,.2f}"},     # a cancelled booking: the part the shop keeps
         # what happened to the money of a cancelled booking (or cancelled gown), in words the window shows
         "money": cancellation.money_story(reservation, s),
@@ -248,6 +249,10 @@ def _detail(reservation, request):
         "choices": payments.choices(s),
         "onlineRefund": payments.online_refund_choice(reservation, s),
         "payments": rows,
+        "slips": [{"number": c.slip_number, "from": c.old_gown_name, "to": c.new_gown_name, "by": c.changed_by_name,
+                   "when": f"{timezone.localtime(c.created_at):%b} {timezone.localtime(c.created_at).day}",
+                   "url": reverse("arabela_admin:payment_gown_slip", args=[c.pk])} for c in reservation.gown_changes.all()]
+        if reservation.gown_changed else [],
         "deductions": [{"id": d.pk, "amount": f"{ledger.money(d.amount):,.2f}", "reason": d.reason, "by": d.recorded_by_name, "void": d.is_void,
                         "voidReason": d.void_reason, "when": timezone.localtime(d.created_at).strftime("%b %d, %Y").replace(" 0", " ")}
                        for d in reservation.deductions.all()],
@@ -287,7 +292,8 @@ def _detail_for(reservation_id, request):
         return None
     data = _detail(booking, request)
     data["canVoid"] = _can(request, "void_receipts")
-    data["canReturnMoney"] = _can(request, "return_money")      # the owner, or staff the owner allowed (the server refuses anyone else)
+    # Any staff may hand back a cancelled booking's money; after a rental it is the owner, or staff the owner allowed (the server checks).
+    data["canReturnMoney"] = booking.status == Reservation.Status.CANCELLED or _can(request, "return_money")
     data["isOwner"] = _is_owner(request)
     return data
 
@@ -338,10 +344,14 @@ def payment_record_view(request, pk):
 @require_http_methods(["POST"])
 @audited("payment.return_deposit", "Payments", audit_describe.deposit_return, sensitive=True)
 def deposit_return_view(request, pk):
-    """Money handed back to a customer (the deposit, or the refund of a cancelled booking or gown): the owner, or staff the owner allowed."""
-    refused = _permission_error(request, "return_money")
-    if refused:
-        return refused
+    """Money handed back to a customer: a CANCELLED booking's money by any staff; the deposit or a cancelled gown's rental of a running
+    booking by the owner, or staff the owner allowed."""
+    if not _is_admin_staff(request):
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+    if Reservation.objects.filter(pk=pk).values_list("status", flat=True).first() != Reservation.Status.CANCELLED:
+        refused = _permission_error(request, "return_money")
+        if refused:
+            return refused
     data = _body(request)
     if data is None:
         return JsonResponse({"error": "Invalid request."}, status=400)
@@ -367,12 +377,10 @@ def deposit_return_view(request, pk):
 @require_http_methods(["POST"])
 @audited("payment.deposit_exception", "Payments", audit_describe.deposit_exception, sensitive=True)
 def deposit_exception_view(request, pk):
-    """The OWNER decides about a cancelled booking's security deposit: {"choice": "all" | "part" | "keep", "amount", "message"}
+    """Any staff decides about a cancelled booking's security deposit: {"choice": "all" | "part" | "keep", "amount", "message"}
     (reservations/payments.py decide_deposit). The older form {"give", "reason"} still works: all of it, or keep it again."""
     if not _is_admin_staff(request):
         return JsonResponse({"error": "Unauthorized"}, status=401)
-    if not _is_owner(request):
-        return JsonResponse({"error": "Only the owner can give back a cancelled booking's security deposit."}, status=403)
     data = _body(request)
     if data is None:
         return JsonResponse({"error": "Invalid request."}, status=400)
@@ -588,6 +596,17 @@ def _receipt_item(payment):
     }
 
 
+def _slip_item(change):
+    """A Gown Change Slip as one line of the Receipt window (a negative id: it can never be mistaken for a payment's)."""
+    address = reverse("arabela_admin:payment_gown_slip", args=[change.pk])
+    return {
+        "id": -change.pk, "number": change.slip_number, "label": "Gown change", "direction": "Slip", "signed": "", "amount": "0.00",
+        "method": "No money moved", "when": timezone.localtime(change.created_at).strftime("%b %d, %Y %I:%M %p").replace(" 0", " "),
+        "by": change.changed_by_name, "byWord": "Changed by", "void": False, "pill": {"kind": "paid", "text": "Slip"},
+        "lookUrl": address + "?embed=1", "printUrl": address + "?embed=1",
+    }
+
+
 @require_http_methods(["GET"])
 def receipt_list_view(request, pk):
     """The receipts of one booking, newest first, for the Receipt preview window (any admin account that can open the page it is pressed on)."""
@@ -596,7 +615,10 @@ def receipt_list_view(request, pk):
     reservation = Reservation.objects.select_related("customer__profile").prefetch_related("payments").filter(pk=pk).first()
     if reservation is None:
         return JsonResponse({"error": "That booking was not found."}, status=404)
-    receipts = [_receipt_item(p) for p in reversed(payments.printable_receipts(reservation))]
+    dated = [(p.paid_at, _receipt_item(p)) for p in payments.printable_receipts(reservation)]
+    if reservation.gown_changed:                      # the Gown Change Slips sit among the receipts (no money moved on them)
+        dated += [(c.created_at, _slip_item(c)) for c in reservation.gown_changes.all()]
+    receipts = [item for _when, item in sorted(dated, key=lambda pair: (pair[0], pair[1]["id"]), reverse=True)]
     return JsonResponse({"booking": {"id": reservation.pk, "code": reservation.reference_code, "customer": reservation.display_customer_name}, "receipts": receipts})
 
 

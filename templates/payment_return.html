@@ -77,7 +77,7 @@
       <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">Confirming your payment.</h1>
       <h2 class="font-headline text-[0.7rem] md:text-[0.8rem] tracking-[0.3em] uppercase text-secondary/60 font-medium">Please keep this page open</h2>
       <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">
-        This only takes a moment. {% if date_change_url %}Your new dates are saved{% else %}Your booking is made{% endif %} as soon as {{ payment_provider_label }} confirms the payment. You will not be charged twice.
+        This only takes a moment. {% if balance_url %}Your payment is saved{% elif date_change_url %}Your new dates are saved{% else %}Your booking is made{% endif %} as soon as {{ payment_provider_label }} confirms the payment. You will not be charged twice.
       </p>
     </div>
 
@@ -97,6 +97,26 @@
       <div class="flex flex-col items-center gap-8 mt-12">
         <a href="{{ date_change_url }}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">View My Booking</a>
         <a data-pay-field="change_receipt_link" href="#" hidden class="font-label text-[0.6rem] uppercase tracking-[0.3em] text-secondary hover:text-primary transition-colors border-b border-transparent hover:border-primary/20 pb-1">View Receipt</a>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if balance_url %}
+    <!-- Paid what the booking owed, from its own page -->
+    <div data-pay-state="balance_paid" hidden>
+      <div class="inline-flex items-center justify-center w-20 h-20 rounded-full mb-8 animate-success-pop opacity-0" style="background-color: #22c55e;">
+        <span class="material-symbols-outlined text-4xl" style="color: #ffffff; font-weight: 500;">check</span>
+      </div>
+      <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">Payment received.</h1>
+      <h2 class="font-headline text-[0.7rem] md:text-[0.8rem] tracking-[0.3em] uppercase text-secondary/60 font-medium">Booking <span data-pay-field="balance_reference"></span></h2>
+      <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">
+        We received <b data-pay-field="balance_amount"></b>. <span data-pay-field="balance_left"></span>
+        Your receipt <span data-pay-field="balance_receipt"></span> is saved with your booking.
+      </p>
+      <p data-pay-field="balance_testnote" hidden class="font-body text-[0.8rem] leading-relaxed text-secondary mt-4">This was a test payment. No real money was charged.</p>
+      <div class="flex flex-col items-center gap-8 mt-12">
+        <a href="{{ balance_url }}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">View My Booking</a>
+        <a data-pay-field="balance_receipt_link" href="#" hidden class="font-label text-[0.6rem] uppercase tracking-[0.3em] text-secondary hover:text-primary transition-colors border-b border-transparent hover:border-primary/20 pb-1">View Receipt</a>
       </div>
     </div>
     {% endif %}
@@ -158,10 +178,10 @@
       <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">Still waiting for {{ payment_provider_label }}.</h1>
       <h2 class="font-headline text-[0.7rem] md:text-[0.8rem] tracking-[0.3em] uppercase text-secondary/60 font-medium">Do not pay again</h2>
       <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">
-        If you already paid, {% if date_change_url %}your new dates will be saved{% else %}your booking will be made{% endif %} on its own as soon as {{ payment_provider_label }} confirms it, and we will message you. If you did not finish paying, you can go back and try again.
+        If you already paid, {% if balance_url %}your payment will be saved{% elif date_change_url %}your new dates will be saved{% else %}your booking will be made{% endif %} on its own as soon as {{ payment_provider_label }} confirms it, and we will message you. If you did not finish paying, you can go back and try again.
       </p>
       <div class="flex flex-col items-center gap-8 mt-12">
-        <a href="{% if date_change_url %}{{ date_change_url }}{% else %}{{ orders_url }}{% endif %}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">View My Orders</a>
+        <a href="{% if balance_url %}{{ balance_url }}{% elif date_change_url %}{{ date_change_url }}{% else %}{{ orders_url }}{% endif %}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">View My Orders</a>
         <button type="button" data-pay-retry class="font-label text-[0.6rem] uppercase tracking-[0.3em] text-secondary hover:text-primary transition-colors border-b border-transparent hover:border-primary/20 pb-1">Check again</button>
       </div>
     </div>
@@ -171,12 +191,12 @@
       <div class="inline-flex items-center justify-center w-20 h-20 rounded-full border mb-8 border-black/10">
         <span class="material-symbols-outlined text-4xl font-light text-secondary">undo</span>
       </div>
-      <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">{% if date_change_url %}Your dates were not changed.{% else %}We could not reserve it.{% endif %}</h1>
+      <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">{% if balance_url %}Your payment was not needed.{% elif date_change_url %}Your dates were not changed.{% else %}We could not reserve it.{% endif %}</h1>
       <h2 class="font-headline text-[0.7rem] md:text-[0.8rem] tracking-[0.3em] uppercase text-secondary/60 font-medium">Your payment is going back to you</h2>
       <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto" data-pay-field="refund_message"></p>
       <p class="font-body text-[0.8rem] leading-relaxed text-secondary mt-4">The full <b data-pay-field="refund_amount"></b> is being sent back to the account you paid with, usually within a day.</p>
       <div class="flex flex-col items-center gap-8 mt-12">
-        <a href="{% if date_change_url %}{{ date_change_url }}{% else %}{{ checkout_url }}{% endif %}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">{% if date_change_url %}Back to My Booking{% else %}Choose Another Date{% endif %}</a>
+        <a href="{% if balance_url %}{{ balance_url }}{% elif date_change_url %}{{ date_change_url }}{% else %}{{ checkout_url }}{% endif %}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">{% if balance_url or date_change_url %}Back to My Booking{% else %}Choose Another Date{% endif %}</a>
         <a class="font-label text-[0.6rem] uppercase tracking-[0.3em] text-secondary hover:text-primary transition-colors border-b border-transparent hover:border-primary/20 pb-1" href="{% url 'gowns:homepage' %}">Back to Home</a>
       </div>
     </div>
@@ -189,7 +209,7 @@
       <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">The shop will check this.</h1>
       <h2 class="font-headline text-[0.7rem] md:text-[0.8rem] tracking-[0.3em] uppercase text-secondary/60 font-medium">Do not pay again</h2>
       <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">
-        Your payment went through, but we need to check one thing before {% if date_change_url %}your new dates are saved{% else %}your booking is made{% endif %}. The shop has been told and will message you shortly. You will not be charged again.
+        Your payment went through, but we need to check one thing before {% if balance_url %}your payment is saved{% elif date_change_url %}your new dates are saved{% else %}your booking is made{% endif %}. The shop has been told and will message you shortly. You will not be charged again.
       </p>
       <div class="flex flex-col items-center gap-8 mt-12">
         <a href="{{ orders_url }}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">View My Orders</a>
@@ -218,9 +238,9 @@
       </div>
       <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">Payment not completed.</h1>
       <h2 class="font-headline text-[0.7rem] md:text-[0.8rem] tracking-[0.3em] uppercase text-secondary/60 font-medium">Nothing was charged</h2>
-      <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">{% if date_change_url %}Your dates stay as they are. You can pay from your booking while the request is open.{% else %}Your selection is still saved. You can go back and pay when you are ready.{% endif %}</p>
+      <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">{% if balance_url %}Your booking stays as it is. You can pay from your booking page, or at the shop.{% elif date_change_url %}Your dates stay as they are. You can pay from your booking while the request is open.{% else %}Your selection is still saved. You can go back and pay when you are ready.{% endif %}</p>
       <div class="flex flex-col items-center gap-8 mt-12">
-        <a href="{% if date_change_url %}{{ date_change_url }}{% else %}{{ checkout_url }}{% endif %}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">{% if date_change_url %}Back to My Booking{% else %}Back to Checkout{% endif %}</a>
+        <a href="{% if balance_url %}{{ balance_url }}{% elif date_change_url %}{{ date_change_url }}{% else %}{{ checkout_url }}{% endif %}" class="w-full md:w-64 px-10 py-5 bg-primary text-white text-[0.65rem] uppercase tracking-[0.3em] font-medium hover:bg-secondary transition-all duration-500 rounded-[6px] flex items-center justify-center no-underline text-center">{% if balance_url or date_change_url %}Back to My Booking{% else %}Back to Checkout{% endif %}</a>
       </div>
     </div>
   </div>
@@ -344,8 +364,18 @@
         show('dates_changed');
         return true;
       }
-      // A payment for new dates never touches the bag or the checkout's countdown: those belong to another booking.
-      var isChange = !!data.date_change;
+      if (data.state === 'balance_paid') {
+        setText('balance_reference', data.reference_code || '');
+        setText('balance_amount', '\u20b1' + (data.amount || ''));
+        setText('balance_left', data.left ? '\u20b1' + data.left + ' is still to pay.' : 'Nothing more is left to pay.');
+        setText('balance_receipt', data.receipt_number || '');
+        var bl = field('balance_receipt_link'); if (bl && data.receipt_url) { bl.setAttribute('href', data.receipt_url); bl.hidden = false; }
+        var bt = field('balance_testnote'); if (bt) bt.hidden = !data.test;
+        show('balance_paid');
+        return true;
+      }
+      // A payment for an existing booking (new dates, or what it owed) never touches the bag or the checkout's countdown.
+      var isChange = !!(data.date_change || data.balance);
       if (data.state === 'booked') {
         setText('reference', data.reference_code || '');
         setText('amount', '₱' + (data.amount || ''));
@@ -362,7 +392,7 @@
         return true;
       }
       if (data.state === 'refunded') {
-        setText('refund_message', data.message || (isChange ? 'The new dates could not be saved.' : 'The gown you chose could not be reserved.'));
+        setText('refund_message', data.message || (data.balance ? 'This booking no longer needed the payment.' : isChange ? 'The new dates could not be saved.' : 'The gown you chose could not be reserved.'));
         setText('refund_amount', '₱' + (data.amount || ''));
         if (!isChange) { cleanUpTheBag(); endTheHoldBar(); }
         show('refunded');

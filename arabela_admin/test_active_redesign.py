@@ -140,7 +140,7 @@ class RedesignedPageTests(ActiveDropdownBase):
     def test_every_gown_action_is_an_icon_with_its_words_a_tooltip_and_a_label(self):
         icons = re.findall(r'<button\b[^>]*class="(?:resv-[a-z-]+-btn )?ar-ib[^"]*"[^>]*>.*?</button>', self.card, flags=re.S)
         self.assertGreaterEqual(len(icons), 10)
-        allowed = {"Mark as picked up", "Mark as returned", "Change dates", "Set new event date", "More", "Send reminder", "Undo pick-up", "Customer", "Timeline", "Receipt"}
+        allowed = {"Mark as picked up", "Mark as returned", "Change dates", "Change gown", "Set new event date", "More", "Send reminder", "Undo pick-up", "Customer", "Timeline", "Receipt"}
         for tag in icons:
             with self.subTest(tag=tag[:90]):
                 self.assertRegex(tag, r"title=")

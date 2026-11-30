@@ -223,7 +223,7 @@ class FiltersAndSearchTests(DepositsBase):
         _, html = self.page()
         self.assertIn("presetSearchParams.get('search')", html)
         self.assertIn("presetSearchParams.get('status')", html)
-        self.assertIn("['Held', 'Return due', 'Returned'].includes(presetStatus)", html)
+        self.assertIn("['Held', 'Return due', 'Returned', 'Cancelled'].includes(presetStatus)", html)
         self.assertIn("$watch('search', syncFilterParamsToUrl);", html)
         self.assertIn("$watch('statusFilter', syncFilterParamsToUrl);", html)
         self.assertIn("sdSetupBookings($data, $watch);", html)

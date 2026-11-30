@@ -81,7 +81,7 @@ def money_needed(item, plan, today=None):
     after = ledger.statement(booking, today)
     if after.late_fee <= before.late_fee:
         return ZERO
-    return max(after.late_fee + after.deductions_total - after.deposit - after.extra_received, ZERO)
+    return max(after.late_fee + after.deductions_total - after.deposit - after.extra_received - after.change_held, ZERO)
 
 
 # ---------------------------------------------------------------- reading

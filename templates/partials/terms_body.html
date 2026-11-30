@@ -68,7 +68,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <ul class="terms-list">
     <li>Booked extra days over the deposit are paid when you book.</li>
     <li>A change of dates that goes over the deposit is paid before the new dates apply (see Changing Your Dates).</li>
-    <li>Late return fees and damage over the deposit are paid at the shop when the gown is returned. We also message you when late fees pass your deposit.</li>
+    <li>Late return fees and damage over the deposit are paid when the gown is returned, at the shop{% if paymongo_enabled %} or online from your booking page{% endif %}. We also message you when late fees pass your deposit.</li>
   </ul>
   <div class="terms-example">
     <p class="terms-example-title">Example: one gown, event on the 15th</p>
@@ -82,7 +82,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
 </article>
 
 <article id="terms-changes" class="terms-sec{% if reveal %} terms-reveal{% endif %}">
-  <h2 class="terms-h"><span class="terms-n">04</span>Changing Your Dates</h2>
+  <h2 class="terms-h"><span class="terms-n">04</span>Changing Your Dates or Gown</h2>
   <p>Booked dates cannot be changed on the website. To change your pick-up, return or event date, call Arabela{% if site_phone %} at <span class="terms-strong">{{ site_phone }}</span>{% endif %} with the booking number on your receipt.</p>
   <ul class="terms-list">
     <li>Our staff can change your dates only if the gown is free on the new days, including its five (5) cleaning days after the return.</li>
@@ -90,6 +90,14 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
     <li>The free days stay the ones around the event you first booked.</li>
     <li>When the new dates cost <span class="terms-strong">more than your deposit covers</span>, the shop sends you a payment request for the difference. Pay it online from your booking page, or at the shop, within <span class="terms-strong">24 hours</span> (and before the new pick-up day ends). The new days are held for you meanwhile, and your dates change once it is paid.</li>
     <li>A request that is not paid in time, or that the shop cancels, changes nothing: your dates stay as they were.</li>
+  </ul>
+  <p class="terms-sub">Changing your gown</p>
+  <p>Before pick-up you can change your gown on your booking page, up to <span class="terms-strong">two (2) times for each gown</span> and until <span class="terms-strong">three (3) days before the pick-up</span>. After that, call the shop; our staff can change it too.</p>
+  <ul class="terms-list">
+    <li>Only gowns that are free on your dates can be chosen. Your dates and your security deposit stay the same.</li>
+    <li>For a more expensive gown you pay the difference in rental before pick-up{% if paymongo_enabled %}, online from your booking page or at the shop{% else %}, at the shop{% endif %}.</li>
+    <li>For a cheaper gown when you have already paid its rental, the difference is <span class="terms-strong">held and returned with your security deposit</span> after the gown is back. Fees and damage charges come out of the deposit first, then out of the held amount.</li>
+    <li>You get a Gown Change Slip. Your earlier receipts stay valid.</li>
   </ul>
 </article>
 
@@ -106,7 +114,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <p>Upon return, do not wash, dry clean, or attempt to clean the gown yourself. Arabela Gown Rental handles all cleaning and laundering after every rental. Simply return the gown as is after your event and our team will take care of the rest.</p>
   <ul class="terms-list">
     <li>If the gown is returned with stains, tears, or any form of damage beyond normal wear, our staff will check it. <span class="terms-strong">The charge depends on how bad the damage is</span>: it is what the repair costs.</li>
-    <li>The charge is deducted from your security deposit, and your receipt and booking page show the amount and the reason. If it is <span class="terms-strong">more than your deposit</span>, you pay the difference at the shop.</li>
+    <li>The charge is deducted from your security deposit, and your receipt and booking page show the amount and the reason. If it is <span class="terms-strong">more than your deposit</span>, you pay the difference at the shop{% if paymongo_enabled %} or online from your booking page{% endif %}.</li>
     <li>If the gown is lost, the amount to be deducted depends on the gown and will be agreed with you at the shop.</li>
     <li>Always return the gown regardless of its condition so we can determine whether it can be repaired. You are liable for all repair and replacement costs.</li>
   </ul>
@@ -114,13 +122,13 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
 
 <article id="terms-cancel" class="terms-sec{% if reveal %} terms-reveal{% endif %}">
   <h2 class="terms-h"><span class="terms-n">07</span>Rental Fee and Cancellation</h2>
-  {% if paymongo_enabled %}<p>The rental fee can be paid in full online when you book, or at the shop on the day of pickup in cash or by scanning the shop's QR code (GCash, Maya or QR Ph).</p>{% else %}<p>Upon confirming a reservation, the full rental fee is to be paid separately on the day of pickup either at the shop in person or via GCash.</p>{% endif %}
+  {% if paymongo_enabled %}<p>The rental fee can be paid in full online when you book, online from your booking page any time before pick-up, or at the shop on the day of pickup in cash or by scanning the shop's QR code (GCash, Maya or QR Ph).</p>{% else %}<p>Upon confirming a reservation, the full rental fee is to be paid separately on the day of pickup either at the shop in person or via GCash.</p>{% endif %}
   <p class="terms-sub">Cancellations</p>
-  <p>You may cancel your reservation through the website at any time before pick-up, including a reservation that has already been confirmed and paid for. Cancellation attempts are recorded on your account. Once a reservation is confirmed, its <span class="terms-strong">security deposit is not refunded</span> if the reservation is cancelled, whether you cancel it or Arabela cancels it because the gown was not picked up. The extra days fee is not charged on top of it, and <span class="terms-strong">everything else you paid</span> (the rental fee, extra days, or a change of dates) is returned to you: to your GCash or Maya account when you paid that way, otherwise at the shop. When you cancel on the website, you are asked why.</p>
+  <p>You may cancel your reservation through the website at any time before pick-up, including a reservation that has already been confirmed and paid for. Cancellation attempts are recorded on your account. Once a reservation is confirmed, its <span class="terms-strong">security deposit is not refunded</span> if the reservation is cancelled, whether you cancel it or Arabela cancels it because the gown was not picked up. The extra days fee is not charged on top of it, and <span class="terms-strong">everything else you paid</span> (the rental fee, extra days, or a change of dates) is returned to you: to your GCash or Maya account when you paid that way, otherwise at the shop. When you cancel on the website, you are asked why. You can cancel <span class="terms-strong">up to five (5) bookings online in one day</span>; after that, cancel the next day or call the shop. To get a different gown you do not need to cancel: change it instead.</p>
   <p class="terms-sub">Asking for your deposit back</p>
   <ul class="terms-list">
     <li>You may ask the shop to consider returning your security deposit, <span class="terms-strong">while you cancel on the website or within three (3) days after</span>. You can ask once for each booking.</li>
-    <li>Asking is <span class="terms-strong">not a promise</span>. The owner decides to return all of it, part of it, or none of it, and you are told the answer and why.</li>
+    <li>Asking is <span class="terms-strong">not a promise</span>. The shop decides to return all of it, part of it, or none of it, and you are told the answer and why.</li>
     <li>The shop may also return it without being asked, for example when the cancellation is the shop's fault.</li>
   </ul>
   <p>If only one gown of your booking is cancelled, its rental fee is no longer charged and any rental you paid for it is returned to you. Your security deposit stays with the booking. A cancelled reservation stays on record at the shop, so please contact Arabela if you would like to book again.</p>

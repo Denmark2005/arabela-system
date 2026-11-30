@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+{% comment %}
+  The customer's "Change gown": only the gowns free on their dates, what each would cost, one confirmation, then the Gown Change Slip and --
+  when money is due -- Pay online now or Pay at the shop. Every rule and amount is the server's (gowns/gown_change_views.py). Text from the
+  server is written as text, never as markup. Self-contained CSS, class prefix gk-.
+{% endcomment %}
+{% block title %}ARABELA | Change gown{% endblock %}
+
+{% block extra_head %}
+<style>
+  .gk { max-width: 72rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; font-family: 'Poppins', sans-serif; color: #1b1c1c; animation: gk-up .5s cubic-bezier(.16,1,.3,1) backwards; }
+  @keyframes gk-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  .gk-back { display: inline-flex; align-items: center; gap: .4rem; margin-bottom: 1.5rem; font-size: .75rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #615e57; text-decoration: none; }
+  .gk-back:hover { color: #1b1c1c; }
+  .gk-eyebrow { margin: 0 0 .35rem; font-size: .6875rem; font-weight: 600; letter-spacing: .15em; text-transform: uppercase; color: #77736b; }
+  .gk-title { margin: 0 0 1.5rem; font-family: 'Epilogue', sans-serif; font-size: clamp(1.6rem, 4vw, 2.25rem); font-weight: 800; letter-spacing: -.02em; }
+  .gk-now { display: flex; gap: 1.1rem; align-items: center; padding: 1rem; border: 1px solid rgba(11,12,12,.1); border-radius: 10px; background: #fcfcfc; }
+  .gk-now img, .gk-now .gk-nophoto { width: 5rem; height: 6.5rem; flex: none; object-fit: contain; border-radius: 6px; background: #f1efec; }
+  .gk-now h2 { margin: 0; font-size: 1.05rem; font-weight: 600; }
+  .gk-now p { margin: .2rem 0 0; font-size: .8125rem; color: #615e57; }
+  .gk-left { display: inline-block; margin-top: .5rem; padding: .2rem .65rem; border-radius: 999px; background: #f1efec; font-size: .75rem; font-weight: 600; color: #45423c; }
+  .gk-stop { margin-top: 1.5rem; padding: 1.25rem; border-left: 3px solid #f59e0b; border-radius: 6px; background: #fffbeb; font-size: .9rem; line-height: 1.6; }
+  .gk-tools { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1.75rem 0 .75rem; }
+  .gk-tools select, .gk-tools input { min-height: 2.85rem; padding: 0 .9rem; border: 1px solid rgba(11,12,12,.18); border-radius: 7px; background: #fff; color: #1b1c1c; font: inherit; font-size: .875rem; }
+  .gk-tools select { padding-right: 2.25rem; min-width: 11rem; } .gk-tools input { flex: 1 1 14rem; min-width: 0; }
+  .gk-tools select:focus, .gk-tools input:focus { outline: none; border-color: #1b1c1c; box-shadow: 0 0 0 1px #1b1c1c; }
+  .gk-count { margin: 0 0 .85rem; font-size: .8125rem; color: #615e57; }
+  .gk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: 1rem; }
+  .gk-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(11,12,12,.1); border-radius: 10px; background: #fff; transition: transform .25s cubic-bezier(.16,1,.3,1), box-shadow .25s ease; animation: gk-up .4s cubic-bezier(.16,1,.3,1) both; }
+  .gk-card:hover { transform: translateY(-3px); box-shadow: 0 14px 30px -18px rgba(27,28,28,.45); }
+  .gk-pic { aspect-ratio: 3 / 4; width: 100%; object-fit: contain; background: #f5f4f1; }
+  .gk-info { display: flex; flex: 1; flex-direction: column; gap: .25rem; padding: .75rem .85rem .85rem; }
+  .gk-info h3 { margin: 0; font-size: .9rem; font-weight: 600; line-height: 1.35; }
+  .gk-info p { margin: 0; font-size: .8rem; color: #615e57; }
+  .gk-diff { align-self: flex-start; margin-top: .25rem; padding: .15rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+  .gk-diff--more { background: #fef2f2; color: #b91c1c; } .gk-diff--less { background: #ecfdf5; color: #047857; } .gk-diff--same { background: #f1efec; color: #45423c; }
+  .gk-btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.85rem; padding: 0 1.25rem; border: 1px solid #1b1c1c; border-radius: 7px; background: #fff; color: #1b1c1c; font: inherit; font-size: .8125rem; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color .2s ease, opacity .2s ease, transform .15s ease; }
+  .gk-btn:hover:not(:disabled) { background: #f5f4f1; } .gk-btn:active:not(:disabled) { transform: scale(.97); } .gk-btn:disabled { opacity: .5; cursor: default; }
+  .gk-btn:focus-visible, .gk-card button:focus-visible { outline: 2px solid #1b1c1c; outline-offset: 3px; }
+  .gk-btn--main { background: #1b1c1c; color: #fff; } .gk-btn--main:hover:not(:disabled) { background: #333; }
+  .gk-info .gk-btn { margin-top: auto; width: 100%; }
+  .gk-msg { padding: 2.5rem 1rem; border: 1px dashed rgba(11,12,12,.18); border-radius: 10px; text-align: center; font-size: .875rem; color: #615e57; }
+  .gk-more { display: flex; justify-content: center; margin-top: 1.5rem; }
+  .gk-win { font-family: 'Poppins', sans-serif; color: #1b1c1c; position: fixed; inset: 0; z-index: 118; display: flex; align-items: center; justify-content: center; padding: 1rem; visibility: hidden; pointer-events: none; transition: visibility 0s linear .28s; }
+  .gk-win.is-open { visibility: visible; pointer-events: auto; transition: none; }
+  .gk-back-drop { position: absolute; inset: 0; background: rgba(27,28,28,.42); opacity: 0; transition: opacity .24s ease; }
+  .gk-win.is-open .gk-back-drop { opacity: 1; }
+  .gk-box { position: relative; box-sizing: border-box; width: 100%; max-width: 440px; max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 1.6rem 1.5rem 1.35rem; border-radius: 10px; background: #fff; box-shadow: 0 18px 48px -16px rgba(27,28,28,.28); opacity: 0; transform: translateY(14px) scale(.98); transition: opacity .22s ease, transform .3s cubic-bezier(.16,1,.3,1); }
+  .gk-win.is-open .gk-box { opacity: 1; transform: none; }
+  .gk-box h2 { margin: 0; font-size: 1.25rem; font-weight: 600; text-align: center; }
+  .gk-swap { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: .6rem; margin: 1.1rem 0 .4rem; text-align: center; font-size: .78rem; color: #615e57; }
+  .gk-swap img, .gk-swap .gk-nophoto { display: block; width: 100%; max-width: 7rem; height: 8.5rem; margin: 0 auto .35rem; object-fit: contain; border-radius: 6px; background: #f1efec; }
+  .gk-swap b { display: block; color: #1b1c1c; font-weight: 600; line-height: 1.35; }
+  .gk-arrow { align-self: center; font-size: 1.4rem; color: #77736b; }
+  .gk-rows { margin: .8rem 0 0; padding: .3rem 0 0; border-top: 1px solid rgba(11,12,12,.08); }
+  .gk-row { display: flex; justify-content: space-between; gap: 1rem; margin: .5rem 0 0; font-size: .875rem; }
+  .gk-row b { white-space: nowrap; font-weight: 600; } .gk-row--pay b { color: #b91c1c; } .gk-row--back b { color: #047857; }
+  .gk-row--total { font-size: .95rem; font-weight: 600; }
+  .gk-note { margin: .8rem 0 0; font-size: .78rem; line-height: 1.55; color: #615e57; text-align: center; }
+  .gk-error { margin: .8rem 0 0; padding: .6rem .75rem; border-radius: 7px; background: #fef2f2; color: #991b1b; font-size: .8125rem; line-height: 1.5; } .gk-error[hidden] { display: none; }
+  .gk-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; margin-top: 1.15rem; }
+  .gk-done { display: flex; width: 3.5rem; height: 3.5rem; margin: 0 auto .9rem; align-items: center; justify-content: center; border-radius: 999px; background: #22c55e; color: #fff; font-size: 1.8rem; animation: gk-pop .45s cubic-bezier(.34,1.56,.64,1) both; }
+  @keyframes gk-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+  .gk-links { display: flex; justify-content: center; gap: 1.25rem; margin-top: 1rem; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+  .gk-links a { color: #615e57; text-underline-offset: 4px; text-decoration: underline; }
+  @media (max-width: 520px) {
+    .gk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+    .gk-info { padding: .6rem; } .gk-info h3 { font-size: .8rem; }
+    .gk-tools select { flex: 1 1 8rem; min-width: 0; }
+    .gk-actions .gk-btn { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { .gk, .gk-card, .gk-done { animation: none; } .gk-card, .gk-win, .gk-box, .gk-back-drop, .gk-btn { transition: none; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="gk" id="gk" data-options-url="{% url 'gowns:change_gown_options' item.id %}" data-confirm-url="{% url 'gowns:change_gown_confirm' item.id %}"
+     data-booking-url="{{ back_url }}" data-current-name="{{ item.gown_name }}" data-current-size="{{ item.size }}" data-current-photo="{{ photo }}" data-current-price="{{ item.rental_price|floatformat:"2g" }}" data-left="{{ offer.left }}">
+  <a class="gk-back" href="{{ back_url }}">&larr; Back to my reservation</a>
+  <p class="gk-eyebrow">Booking {{ reservation.reference_code }}</p>
+  <h1 class="gk-title">Change your gown</h1>
+
+  <div class="gk-now">
+    {% if photo %}<img src="{{ photo }}" alt="{{ item.gown_name }}">{% else %}<span class="gk-nophoto"></span>{% endif %}
+    <div>
+      <p class="gk-eyebrow" style="margin: 0 0 .15rem;">Your gown now</p>
+      <h2>{{ item.gown_name }}</h2>
+      <p>{% if item.size %}Size {{ item.size }} &middot; {% endif %}PHP {{ item.rental_price|floatformat:"2g" }}</p>
+      <p>Pick-up {{ item.rental_date|date:"M j" }} &middot; Event {{ item.effective_event_date|date:"M j" }} &middot; Return {{ item.return_date|date:"M j, Y" }}</p>
+      {% if offer.allowed %}<span class="gk-left">{{ offer.left }} of {{ offer.limit }} changes left &middot; until {{ offer.until|date:"M j" }}</span>{% endif %}
+    </div>
+  </div>
+
+  {% if not offer.allowed %}
+    <div class="gk-stop" role="status">{{ offer.why }}{% if site_phone %} Call Arabela at <a href="{{ site_phone_tel }}" class="underline underline-offset-4">{{ site_phone }}</a>.{% endif %}</div>
+  {% else %}
+    <div class="gk-tools">
+      <select id="gk-category" aria-label="Category">
+        <option value="">All categories</option>
+        {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+      </select>
+      <select id="gk-size" aria-label="Size">
+        <option value="">All sizes</option>
+        {% for s in sizes %}<option value="{{ s }}"{% if s == item.size %} selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select>
+      <input id="gk-q" type="search" placeholder="Search by gown name" aria-label="Search by gown name" autocomplete="off" maxlength="60">
+    </div>
+    <p class="gk-count" id="gk-count" aria-live="polite">Only gowns free on your dates are shown. Your dates stay the same.</p>
+    <div class="gk-grid" id="gk-grid"></div>
+    <div id="gk-state"></div>
+    <div class="gk-more"><button type="button" class="gk-btn" id="gk-more" hidden>Show more gowns</button></div>
+
+    <div class="gk-win" id="gk-win" aria-hidden="true">
+      <div class="gk-back-drop" data-gk-close></div>
+      <div class="gk-box" role="dialog" aria-modal="true" aria-labelledby="gk-win-title">
+        <div id="gk-ask">
+          <h2 id="gk-win-title">Change your gown?</h2>
+          <div class="gk-swap" id="gk-swap"></div>
+          <div class="gk-rows" id="gk-rows"></div>
+          <p class="gk-note">Your dates and your security deposit stay the same. Your earlier receipts stay valid.</p>
+          <p class="gk-error" id="gk-error" role="alert" hidden></p>
+          <div class="gk-actions">
+            <button type="button" class="gk-btn" id="gk-no" data-gk-close>Go back</button>
+            <button type="button" class="gk-btn gk-btn--main" id="gk-yes">Confirm change</button>
+          </div>
+        </div>
+        <div id="gk-after" hidden>
+          <span class="gk-done" aria-hidden="true">&#10003;</span>
+          <h2>Your gown was changed</h2>
+          <p class="gk-note" id="gk-words"></p>
+          <div class="gk-actions" id="gk-next"></div>
+          <div class="gk-links" id="gk-links"></div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    var root = document.getElementById('gk');
+    if (!root || !document.getElementById('gk-grid')) return;
+    function el(id) { return document.getElementById(id); }
+    var grid = el('gk-grid'), state = el('gk-state'), more = el('gk-more'), win = el('gk-win');
+    var shown = [], ticket = 0, timer = null, chosen = null, busy = false, done = false, requestId = '', opener = null;
+    document.body.appendChild(win);        // the pop-up belongs to the screen, not to the page's moving parts (they would pull it off centre)
+
+    function make(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+    function csrf() { var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; }
+    function signIn(data) { window.location.href = (data.login_url || '/accounts/login/') + '?next=' + encodeURIComponent(window.location.pathname); }
+    function picture(src, name) { if (!src) return make('span', 'gk-nophoto'); var img = make('img'); img.src = src; img.alt = name; img.loading = 'lazy'; return img; }
+
+    function card(g, index) {
+      var box = make('article', 'gk-card');
+      box.style.animationDelay = Math.min(index % 24, 11) * 35 + 'ms';
+      var pic = g.photo ? make('img', 'gk-pic') : make('div', 'gk-pic');
+      if (g.photo) { pic.src = g.photo; pic.alt = g.name; pic.loading = 'lazy'; }
+      box.appendChild(pic);
+      var info = make('div', 'gk-info');
+      info.appendChild(make('h3', '', g.name));
+      info.appendChild(make('p', '', (g.size ? 'Size ' + g.size + ' · ' : '') + 'PHP ' + g.price));
+      info.appendChild(make('span', 'gk-diff gk-diff--' + g.difference.kind, g.difference.text));
+      var pick = make('button', 'gk-btn', 'Choose');
+      pick.type = 'button';
+      pick.setAttribute('aria-label', 'Choose ' + g.name);
+      pick.addEventListener('click', function () { ask(g, pick); });
+      info.appendChild(pick);
+      box.appendChild(info);
+      return box;
+    }
+
+    function say(words, retry) {
+      state.textContent = '';
+      if (!words) return;
+      var p = make('div', 'gk-msg', words);
+      if (retry) { var again = make('button', 'gk-btn', 'Try again'); again.type = 'button'; again.style.marginLeft = '.75rem'; again.addEventListener('click', function () { load(false); }); p.appendChild(again); }
+      state.appendChild(p);
+    }
+
+    function load(append) {
+      var mine = ++ticket;
+      more.hidden = true;
+      if (!append) { grid.textContent = ''; shown = []; }
+      say('Looking for gowns that are free on your dates...');
+      var url = root.dataset.optionsUrl + '?category=' + encodeURIComponent(el('gk-category').value) + '&size=' + encodeURIComponent(el('gk-size').value) +
+        '&q=' + encodeURIComponent(el('gk-q').value.trim()) + '&offset=' + shown.length;
+      fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+        .then(function (result) {
+          if (mine !== ticket) return;
+          if (result.data.signed_out) { signIn(result.data); return; }
+          if (!result.ok) { say(result.data.error || 'The gowns could not be loaded.', true); return; }
+          result.data.results.forEach(function (g, i) { grid.appendChild(card(g, i)); shown.push(g); });
+          say(shown.length ? '' : 'No gown matches that is free on your dates. Try another category or size.');
+          el('gk-count').textContent = result.data.total + (result.data.total === 1 ? ' gown is' : ' gowns are') + ' free on your dates. Your dates stay the same.';
+          more.hidden = !result.data.hasMore;
+        })
+        .catch(function () { if (mine === ticket) say('The gowns could not be loaded. Check your connection.', true); });
+    }
+
+    function row(label, value, cls) { var p = make('p', 'gk-row' + (cls ? ' ' + cls : '')); p.appendChild(make('span', '', label)); p.appendChild(make('b', '', value)); el('gk-rows').appendChild(p); }
+    function side(src, name, line) { var box = make('div'); box.appendChild(picture(src, name)); box.appendChild(make('b', '', name)); box.appendChild(make('span', '', line)); return box; }
+
+    function ask(g, from) {
+      if (busy) return;
+      chosen = g; opener = from; done = false;
+      requestId = 'gk-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+      var swap = el('gk-swap');
+      swap.textContent = '';
+      swap.appendChild(side(root.dataset.currentPhoto, root.dataset.currentName, (root.dataset.currentSize ? root.dataset.currentSize + ' · ' : '') + 'PHP ' + root.dataset.currentPrice));
+      swap.appendChild(make('span', 'gk-arrow', '→'));
+      swap.appendChild(side(g.photo, g.name, (g.size ? g.size + ' · ' : '') + 'PHP ' + g.price));
+      el('gk-rows').textContent = '';
+      row('New gown rental', 'PHP ' + g.rental);
+      row('Price difference', g.difference.text);
+      if (g.pay) row('You still pay', 'PHP ' + g.pay, 'gk-row--pay gk-row--total');
+      if (g.held) row('Held for you, returned with your deposit', 'PHP ' + g.held, 'gk-row--back gk-row--total');
+      if (g.giveBack) row('The shop gives back', 'PHP ' + g.giveBack, 'gk-row--back');
+      if (!g.pay && !g.held && !g.giveBack) row('You still pay', 'PHP 0', 'gk-row--total');
+      el('gk-error').hidden = true;
+      el('gk-ask').hidden = false;
+      el('gk-after').hidden = true;
+      el('gk-yes').disabled = false;
+      el('gk-yes').textContent = 'Confirm change';
+      el('gk-no').disabled = false;
+      win.classList.add('is-open');
+      win.setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+      window.setTimeout(function () { el('gk-no').focus({ preventScroll: true }); }, 60);
+    }
+
+    function close() {
+      if (busy) return;
+      if (done) { window.location.href = root.dataset.bookingUrl; return; }
+      win.classList.remove('is-open');
+      win.setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+      if (opener && document.contains(opener)) opener.focus();
+    }
+
+    function payOnline(button, url, label) {
+      button.disabled = true;
+      button.textContent = 'Opening the payment page...';
+      fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': csrf() } })
+        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+        .then(function (result) {
+          if (result.ok && result.data.success) { window.location.href = result.data.checkout_url; return; }
+          if (result.data.signed_out) { signIn(result.data); return; }
+          button.disabled = false; button.textContent = label;
+          window.arabelaAlert({ title: "Can't open the payment page", message: result.data.error || 'Please try again in a moment.', danger: true });
+        })
+        .catch(function () { button.disabled = false; button.textContent = label; window.arabelaAlert({ title: "Can't open the payment page", message: 'Check your connection and try again. Nothing was charged.', danger: true }); });
+    }
+
+    function after(data) {
+      done = true;
+      el('gk-ask').hidden = true;
+      el('gk-after').hidden = false;
+      el('gk-words').textContent = data.new + ' is now on your booking. ' + data.words + ' Gown Change Slip ' + data.slip + '.' + (data.payWhy ? ' ' + data.payWhy : '');
+      var next = el('gk-next'), links = el('gk-links');
+      next.textContent = ''; links.textContent = '';
+      var first;
+      if (data.payAmount) {
+        var label = 'Pay online PHP ' + data.payAmount;
+        first = make('button', 'gk-btn gk-btn--main', label);
+        first.type = 'button';
+        first.addEventListener('click', function () { payOnline(first, data.payUrl, label); });
+        next.appendChild(first);
+        var shop = make('a', 'gk-btn', 'Pay at the shop');
+        shop.href = data.bookingUrl;
+        next.appendChild(shop);
+      } else {
+        first = make('a', 'gk-btn gk-btn--main', 'Back to my reservation');
+        first.href = data.bookingUrl;
+        next.appendChild(first);
+      }
+      var view = make('a', '', 'View slip'); view.href = data.viewUrl; view.target = '_blank'; view.rel = 'noopener';
+      var down = make('a', '', 'Download slip (PDF)'); down.href = data.downloadUrl; down.setAttribute('download', '');
+      links.appendChild(view); links.appendChild(down);
+      window.setTimeout(function () { first.focus({ preventScroll: true }); }, 60);
+    }
+
+    el('gk-yes').addEventListener('click', function () {
+      if (busy || !chosen) return;
+      busy = true;
+      el('gk-error').hidden = true;
+      el('gk-yes').disabled = true;
+      el('gk-yes').textContent = 'Changing...';
+      el('gk-no').disabled = true;
+      function failed(words, reload) {
+        busy = false;
+        el('gk-yes').disabled = !!reload;
+        el('gk-yes').textContent = 'Confirm change';
+        el('gk-no').disabled = false;
+        el('gk-error').textContent = words;
+        el('gk-error').hidden = false;
+        if (reload) load(false);
+      }
+      fetch(root.dataset.confirmUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+        body: JSON.stringify({ gown: chosen.id, expected_price: chosen.priceExact, request_id: requestId }) })
+        .then(function (res) { return res.json().then(function (data) { return { status: res.status, ok: res.ok, data: data }; }); })
+        .then(function (result) {
+          if (result.data.signed_out) { signIn(result.data); return; }
+          if (!result.ok || !result.data.success) { failed(result.data.error || 'Something went wrong. Please try again.', result.status === 409); return; }
+          busy = false;
+          after(result.data);
+        })
+        .catch(function () { failed("Couldn't save it. Check your connection, then press Confirm again: it will not change twice."); });
+    });
+
+    Array.prototype.forEach.call(win.querySelectorAll('[data-gk-close]'), function (b) { b.addEventListener('click', close); });
+    document.addEventListener('keydown', function (e) {
+      if (!win.classList.contains('is-open') || document.querySelector('#ara-dialog.is-open')) return;
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key !== 'Tab') return;
+      var items = Array.prototype.filter.call(win.querySelectorAll('button, a[href]'), function (i) { return !i.disabled && i.offsetParent !== null; });
+      if (!items.length) return;
+      var at = items.indexOf(document.activeElement), firstItem = items[0], last = items[items.length - 1];
+      if (e.shiftKey && at <= 0) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (at === -1 || at === items.length - 1)) { e.preventDefault(); firstItem.focus(); }
+    });
+    el('gk-category').addEventListener('change', function () { load(false); });
+    el('gk-size').addEventListener('change', function () { load(false); });
+    el('gk-q').addEventListener('input', function () { window.clearTimeout(timer); timer = window.setTimeout(function () { load(false); }, 300); });
+    more.addEventListener('click', function () { load(true); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) { window.location.reload(); } });
+    load(false);
+  })();
+</script>
+{% endblock %}

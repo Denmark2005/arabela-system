@@ -1665,7 +1665,7 @@ class LiveNotificationFeedTests(TestCase):
         # 18: one more than before for the "pick-ups today with a balance" check, one for the online payments that need a look, one for
         # deposit refunds PayMongo could not send, one for date change requests paid or not paid and one for money to give back to a
         # cancelled booking, and one for customers cancellations and deposit requests (each a single query however many bookings there are)
-        self.assertLessEqual(len(queries), 18, [q["sql"][:80] for q in queries])
+        self.assertLessEqual(len(queries), 19, [q["sql"][:80] for q in queries])      # + the gowns customers changed
 
     # ---- the page ---------------------------------------------------------------------------------
     def test_every_admin_page_carries_what_the_bell_script_needs(self):

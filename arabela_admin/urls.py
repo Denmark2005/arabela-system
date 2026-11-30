@@ -46,6 +46,7 @@ from .identity_views import (
     id_photo_view,
     id_setting_update_view,
 )
+from .gown_change_views import gown_change_calendar_view, gown_change_options_view, gown_change_view, payment_gown_slip_view
 from .payments_views import (
     deduction_add_view,
     deduction_void_view,
@@ -218,6 +219,10 @@ urlpatterns = [
     path("api/reservations/<int:pk>/reject/", reservation_reject_view, name="reservation_reject"),
     path("api/reservation-items/<int:item_id>/mark-returned/", reservation_item_mark_returned_view, name="reservation_item_mark_returned"),
     path("api/reservation-items/<int:item_id>/return-preview/", reservation_item_return_preview_view, name="reservation_item_return_preview"),
+    path("api/reservation-items/<int:item_id>/gown-options/", gown_change_options_view, name="gown_change_options"),
+    path("api/reservation-items/<int:item_id>/gown-calendar/", gown_change_calendar_view, name="gown_change_calendar"),
+    path("api/reservation-items/<int:item_id>/change-gown/", gown_change_view, name="gown_change"),
+    path("payments/gown-change/<int:pk>/", payment_gown_slip_view, name="payment_gown_slip"),
     path("api/reservation-items/<int:item_id>/mark-picked-up/", reservation_item_mark_picked_up_view, name="reservation_item_mark_picked_up"),
     path("api/reservation-items/<int:item_id>/change-pickup/", reservation_item_change_pickup_view, name="reservation_item_change_pickup"),
     path("api/reservation-items/<int:item_id>/change-return/", reservation_item_change_return_view, name="reservation_item_change_return"),

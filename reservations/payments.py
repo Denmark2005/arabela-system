@@ -179,6 +179,8 @@ def _return_reason(before, after):
     late, taken = after.late_fee, after.deductions_total
     # An extra charge paid before that the fees no longer ask for goes back too (ledger.extra_credit).
     extra = f" and the {peso(after.extra_received)} extra charge paid before" if after.extra_credit > 0 else ""
+    if after.change_held > 0:
+        extra += f" and the {peso(after.change_held)} held from the gown change"
     if late <= 0 and taken <= 0:
         if extra:
             return f"No fees and no deductions: the whole {peso(after.deposit_paid)} security deposit{extra} go back to the customer."
@@ -282,6 +284,7 @@ def _snapshot(reservation, payment, before, after, *, served_by):
                if money(payment.rental_part) > 0 else {}),
             "deposit_paid": f"{after.deposit_paid:.2f}",
             "extra_paid": f"{after.extra_received if after.extra_credit > 0 else ZERO:.2f}",     # an extra charge paid before that goes back too
+            **({"change_held": f"{after.change_held:.2f}"} if after.change_held > 0 else {}),     # held from a gown change: goes back too
             **_working(reservation, after),
             "returned_before": f"{before.refunded - before.rental_returned:.2f}",       # the deposit handed back before (not a gown's rental)
             "returned_now": f"{money(payment.amount):.2f}",
@@ -298,10 +301,17 @@ def _snapshot(reservation, payment, before, after, *, served_by):
         work = _working(reservation, after)
         snap["deduct"] = {
             "fee_lines": work["fee_lines"], "deductions": work["deductions"], "total": f"{after.total_deduction:.2f}",
-            "back": f"{max(after.deposit + after.extra_received - after.total_deduction, ZERO):.2f}",
-            "over": f"{max(after.total_deduction - after.deposit - after.extra_received, ZERO):.2f}",
+            "back": f"{max(after.deposit + after.extra_received + after.change_held - after.total_deduction, ZERO):.2f}",
+            "over": f"{max(after.total_deduction - after.deposit - after.extra_received - after.change_held, ZERO):.2f}",
             "paid_over": f"{after.extra_received:.2f}" if after.extra_received > 0 else "",
         }
+    if payment.direction == Payment.Direction.IN:
+        if after.change_held > 0:
+            snap["change_held"] = f"{after.change_held:.2f}"
+        if reservation.gown_changed:
+            snap["gown_change"] = ", ".join(change.slip_number for change in reservation.gown_changes.all())
+        if reservation.customer_id is not None and gateway.enabled():
+            snap["pay_online"] = True            # the balance can be paid from the customer's booking page too
     if payment.direction == Payment.Direction.IN and money(before.rental_dropped) > 0:
         snap["charges"] = {**snap["charges"], "dropped": f"{before.rental_dropped:.2f}", "dropped_gowns": _cancelled_names(reservation)}
     if payment.direction == Payment.Direction.IN and money(payment.extra_part) > 0:
@@ -335,9 +345,11 @@ def deposit_statement(reservation, after):
         "gowns": _gown_lines(reservation), "late_rate": f"{after.late_rate:.0f}",
         "return": {
             "deposit_paid": f"{after.deposit_paid:.2f}", "extra_paid": f"{after.extra_received:.2f}", **_working(reservation, after),
+            **({"change_held": f"{after.change_held:.2f}"} if after.change_held > 0 else {}),
             "returned_before": "0.00", "returned_now": "0.00", "still_to_return": "0.00", "gowns": _return_gowns(reservation),
             "why": (f"The fees and charges used the {peso(after.deposit_paid)} security deposit"
                     + (f" and the {peso(after.extra_received)} paid over it" if after.extra_received > 0 else "")
+                    + (f" and the {peso(after.change_held)} held from the gown change" if after.change_held > 0 else "")
                     + ", so there is nothing to give back."),
         },
     }
@@ -384,7 +396,8 @@ def printable_receipts(reservation):
 
 
 def has_receipt(reservation):
-    return any(p.receipt_number and not p.is_legacy for p in reservation.payments.all())
+    """Whether the Receipt window has anything to show: a numbered receipt, or a Gown Change Slip."""
+    return reservation.gown_changed or any(p.receipt_number and not p.is_legacy for p in reservation.payments.all())
 
 
 def notify_user(user, text, *, subject, heading):
@@ -491,16 +504,22 @@ def _notice_text(payment):
             parts = fees + ([f"{peso(taken)} of deductions"] if taken > 0 else [])
             more = money(gone.get("extra_paid") or 0)
             also = f" and the {peso(more)} extra charge you paid before" if more > 0 else ""
-            working = (f" Your {peso(paid)} deposit{also} less {_listed(parts)} comes to {peso(max(paid + more - late - taken, money(0)))}."
+            held = money(gone.get("change_held") or 0)
+            also += f" and the {peso(held)} held from your gown change" if held > 0 else ""
+            working = (f" Your {peso(paid)} deposit{also} less {_listed(parts)} comes to {peso(max(paid + more + held - late - taken, money(0)))}."
                        " The receipt shows the details.")
         rental = money(payment.rental_part)
         if rental > 0:          # one payment that also gave back the rental of a cancelled gown
             return (f"{peso(payment.amount)} for {code} was returned ({how}): your security deposit and {peso(rental)} rental of "
                     f"{gone.get('gowns_cancelled', 'a cancelled gown')}. Receipt {payment.receipt_number}.{later}")
-        return f"Your security deposit of {peso(payment.amount)} for {code} was returned ({how}). Receipt {payment.receipt_number}.{working}{later}"
+        what = "Your security deposit"
+        if money(gone.get("change_held") or 0) > 0:
+            what = "Your security deposit and the money held from your gown change,"
+        return f"{what} of {peso(payment.amount)} for {code} was returned ({how}). Receipt {payment.receipt_number}.{working}{later}"
     snapshot = payment.snapshot or {}
     balance = snapshot.get("balance_after")
-    tail = f" Balance still to pay at the shop: {peso(balance)}." if balance and money(balance) > 0 else " Nothing is left to pay."
+    where = " Balance still to pay (on your booking page or at the shop): " if snapshot.get("pay_online") else " Balance still to pay at the shop: "
+    tail = f"{where}{peso(balance)}." if balance and money(balance) > 0 else " Nothing is left to pay."
     deduct = snapshot.get("deduct") or {}
     if deduct and money(deduct.get("total") or 0) > 0:
         if money(deduct.get("paid_over") or 0) > 0:
@@ -916,7 +935,7 @@ def _deposit_sources(reservation):
         if reservation.refunds_rental:
             return extras + balances + full + deposit_only
         return extras + [p for p in deposits if money(p.extra_part) > 0] if reservation.pays_over_deposit else deposits
-    if _has_dropped_gown(reservation):
+    if _has_dropped_gown(reservation) or reservation.gown_changed:
         return balances + full + deposit_only + extras
     if not reservation.pays_over_deposit:
         return deposits
@@ -994,7 +1013,7 @@ def _why_not(reservation, source, sources, amount, now):
 def _online_part(reservation, amount, now):
     """For money that came in SEPARATE online payments (a booking that pays amounts over the deposit right away, a cancelled booking or
     gown), when no single one can take all of `amount`: the most that one of them can take now, so it goes back in parts. 0 when none can."""
-    if not (reservation.pays_over_deposit or reservation.refunds_rental or _has_dropped_gown(reservation)):
+    if not (reservation.pays_over_deposit or reservation.refunds_rental or reservation.gown_changed or _has_dropped_gown(reservation)):
         return Decimal("0")
     sources = _deposit_sources(reservation)
     for source in sources:
@@ -1169,9 +1188,10 @@ def add_deduction(*, reservation_id, amount, reason, user=None, request_id="", n
                                "(an online return can't be cancelled).", status=409)
         _event(reservation, DEDUCTION_EVENT, f"{peso(amount)} was taken off the security deposit: {reason}.")
         more = f" {peso(after.extra_owed)} more than the deposit is to be paid at the shop." if after.extra_owed > 0 else ""
+        back = "To get back (your deposit and the money held from your gown change)" if after.change_held > 0 else "Deposit to get back"
         _notify(reservation, None,
                 f"{peso(amount)} was taken off the security deposit of {reservation.reference_code}: {reason}. "
-                f"Deposit to get back: {peso(after.deposit_refundable)}.{more}",
+                f"{back}: {peso(after.deposit_refundable)}.{more}",
                 subject=f"A deduction on your security deposit - {reservation.reference_code}", heading="A deduction on your security deposit")
         sync_settled(reservation.pk, quiet=True, reopens=True)
     return deduction
