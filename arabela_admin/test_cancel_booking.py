@@ -254,7 +254,7 @@ class CancelBellTests(Base):
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["level"], "warning")
         self.assertIn("Cancel Gown 1 and 2 more", entries[0]["title"])
-        days = 1 + (timezone.localtime().hour >= 17)                    # after 5 PM today's pick-up time is missed too
+        days = 1 + (timezone.localtime().hour >= 19)                    # after 7 PM today's pick-up time is missed too
         self.assertIn(f"are {days} day{'' if days == 1 else 's'} late for pick-up", entries[0]["title"])
 
     def test_after_the_event_date_it_turns_critical_and_asks_for_a_decision(self):

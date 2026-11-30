@@ -1,16 +1,15 @@
-"""Active Reservations' missed pick-up and overdue actions: Mark as no-show, Log call, Report as not returned, Gown came back. The rules and the
+"""Active Reservations' missed pick-up and overdue actions: Mark as no-show, Report as not returned, Gown came back. The rules and the
 money are in reservations/pickup_rules.py, cancellation.py and not_returned.py; these only check who asks and answer the page."""
 import json
 
 from django.http import JsonResponse
-from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from accounts.audit import audited
 from accounts.roles import permission_message, staff_display_name
 from arabela_admin import audit_describe
 from reservations import cancellation, ledger, not_returned, pickup_rules
-from reservations.models import CallLog, Reservation, ReservationItem, ReservationStatusEvent
+from reservations.models import Reservation, ReservationItem
 
 SCHEDULED = (Reservation.Status.CONFIRMED, Reservation.Status.ACTIVE, Reservation.Status.OVERDUE)
 NOTE_MAX = 150
@@ -43,21 +42,10 @@ def _day(value):
     return f"{value:%b} {value.day}"
 
 
-def call_summary(calls):
-    """{"count", "words"} of a booking's calls: "3 calls, last Nov 26 (no answer)"."""
-    calls = list(calls)
-    if not calls:
-        return {"count": 0, "words": "No call logged"}
-    last = calls[-1]
-    when = timezone.localtime(last.created_at)
-    return {"count": len(calls), "words": (f"{len(calls)} call{'' if len(calls) == 1 else 's'}, last {_day(when)} "
-                                           f"({'answered' if last.answered else 'no answer'})")}
-
-
 # ---------------------------------------------------------------- no-show
 def _no_show_facts(reservation_id):
     """(the booking freshly read, its gowns whose pick-up was missed) or (None, a JsonResponse)."""
-    booking = (Reservation.objects.select_related("customer__profile").prefetch_related("items", "payments", "deductions", "receipt_records", "calls")
+    booking = (Reservation.objects.select_related("customer__profile").prefetch_related("items", "payments", "deductions", "receipt_records")
                .filter(pk=reservation_id).first())
     if booking is None:
         return None, JsonResponse({"error": "Reservation not found."}, status=404)
@@ -95,7 +83,6 @@ def no_show_preview(booking, missed):
         "whole": whole, "why": why, "depositPaid": _amount(statement.deposit_paid), "keep": _amount(keep),
         "depositBack": _amount(deposit_back), "rentalBack": _amount(rental_back),
         "totalBack": _amount(deposit_back + rental_back) if whole else _amount(rental_back),
-        "calls": call_summary(booking.calls.all())["words"],
     }
 
 
@@ -128,34 +115,6 @@ def reservation_no_show_view(request, pk):
                          "paymentsWaiting": float(preview["totalBack"].replace(",", "")) > 0})
 
 
-# ---------------------------------------------------------------- calls
-@require_http_methods(["POST"])
-@audited("booking.call", "Bookings", audit_describe.booking_call)
-def reservation_call_view(request, pk):
-    """"Log call" {"answered": true/false, "note", "request_id"}: any admin, on an approved booking."""
-    refused = _refused(request)
-    if refused:
-        return refused
-    data = _body(request)
-    if data is None or not isinstance(data.get("answered"), bool):
-        return JsonResponse({"error": "Choose Answered or No answer."}, status=400)
-    booking = Reservation.objects.filter(pk=pk).first()
-    if booking is None:
-        return JsonResponse({"error": "Reservation not found."}, status=404)
-    if booking.status not in SCHEDULED:
-        return JsonResponse({"error": "This booking just changed. Please refresh the page.", "changed": True}, status=409)
-    note = " ".join(str(data.get("note") or "").split())[:NOTE_MAX]
-    request_id = str(data.get("request_id") or "")[:40] or None
-    if request_id and CallLog.objects.filter(request_id=request_id).exists():
-        return JsonResponse({"success": True, **call_summary(booking.calls.all())})
-    name = staff_display_name(request.user)
-    CallLog.objects.create(reservation=booking, answered=data["answered"], note=note, by=request.user, by_name=name, request_id=request_id)
-    said = "answered" if data["answered"] else "no answer"
-    ReservationStatusEvent.record(booking, "Customer called", detail=f"{name}: {said}." + (f" {note}" if note else ""),
-                                  actor=ReservationStatusEvent.Actor.STAFF, staff_only=True)
-    return JsonResponse({"success": True, **call_summary(booking.calls.all())})
-
-
 # ---------------------------------------------------------------- not returned
 def _item_or_404(item_id):
     return ReservationItem.objects.select_related("reservation__customer__profile", "gown").filter(pk=item_id).first()
@@ -183,7 +142,7 @@ def item_not_returned_view(request, item_id):
         facts = not_returned.preview(item, value)
         money = {key: _amount(facts[key]) for key in ("deposit", "late", "value", "used", "owes", "back", "left", "other") if key in facts}
         return JsonResponse({"success": True, "days": facts["days"], "due": facts["due"], "allBack": facts.get("all_back", False),
-                             "calls": call_summary(item.reservation.calls.all())["words"], **money})
+                             "phone": item.reservation.phone or "", **money})
     data = _body(request)
     if data is None:
         return JsonResponse({"error": "Invalid request."}, status=400)

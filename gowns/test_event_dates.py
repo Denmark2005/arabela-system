@@ -1,5 +1,5 @@
 """The event-date rules: the customer picks an EVENT date, the gown comes back 2 days later and rests 5 days; the pick-up is the earliest
-free day up to 2 days before the event, or the event day itself (1 PM - 5 PM only) when those days are taken. One planner
+free day up to 2 days before the event, or the event day itself (1 PM - 7 PM only) when those days are taken. One planner
 (gowns.availability) answers for the gown page, checkout and the admin's "release blocked dates" reminder -- these tests pin
 the rules themselves, prove the page and checkout agree, and cover the staff reminder."""
 import json
@@ -68,12 +68,12 @@ class PlannerRulesTests(SimpleTestCase):
         self.assertEqual(availability.rental_days_needed(), 8)       # the event day + 2 return days + 5 cleaning days
 
     def test_the_shop_closes_for_pickups_at_five(self):
-        self.assertEqual(availability.earliest_pickup_day(at(self.today, 16, 59)), self.today)
-        self.assertEqual(availability.earliest_pickup_day(at(self.today, 17, 0)), self.today + D(days=1))
+        self.assertEqual(availability.earliest_pickup_day(at(self.today, 18, 59)), self.today)
+        self.assertEqual(availability.earliest_pickup_day(at(self.today, 19, 0)), self.today + D(days=1))
         self.assertEqual(availability.earliest_pickup_day(at(self.today, 23, 59)), self.today + D(days=1))
 
     def test_why_a_date_can_never_be_booked(self):
-        morning, evening = at(self.today, 10), at(self.today, 17, 0)
+        morning, evening = at(self.today, 10), at(self.today, 19, 0)
         self.assertEqual(availability.day_problem(self.today - D(days=1), morning), "past")
         self.assertIsNone(availability.day_problem(self.today, morning))
         self.assertEqual(availability.day_problem(self.today, evening), "closed")
@@ -86,7 +86,7 @@ class PlannerRulesTests(SimpleTestCase):
     def test_pickup_never_starts_before_today(self):
         self.assertEqual(self.plan(self.today), (self.today, None))                       # event today: pick up today
         self.assertEqual(self.plan(self.today + D(days=1)), (self.today, None))           # event tomorrow: today is allowed
-        evening = at(self.today, 18)
+        evening = at(self.today, 20)
         self.assertEqual(self.plan(self.today + D(days=1), now=evening), (self.today + D(days=1), None))
 
     def test_taken_days_before_the_event_push_the_pickup_later_up_to_the_event_day(self):
@@ -136,8 +136,8 @@ class PlannerRulesTests(SimpleTestCase):
 
     def test_today_is_open_until_five_and_closed_after(self):
         unit = make_unit_stub(1, "")
-        before = availability.plan_calendar([unit], {}, {}, at(self.today, 16, 59), 3, lambda u: "")
-        after = availability.plan_calendar([unit], {}, {}, at(self.today, 17, 0), 3, lambda u: "")
+        before = availability.plan_calendar([unit], {}, {}, at(self.today, 18, 59), 3, lambda u: "")
+        after = availability.plan_calendar([unit], {}, {}, at(self.today, 19, 0), 3, lambda u: "")
         today, tomorrow = self.today.isoformat(), (self.today + D(days=1)).isoformat()
         self.assertEqual(before["*"][today][:2], [today, 1])
         self.assertEqual(after["*"][today], "closed")
@@ -249,21 +249,21 @@ class CheckoutPlanTests(TestCase):
         self.assertFalse(Reservation.objects.exists())
 
     def test_today_can_be_booked_until_five_and_is_refused_from_five(self):
-        with clock(at(self.today, 16, 59)):
+        with clock(at(self.today, 18, 59)):
             item = self.saved(self.submit(self.today))
         self.assertEqual(item.rental_date, self.today)                                    # picked up today, same-day
-        with clock(at(self.today, 17, 0)):
+        with clock(at(self.today, 19, 0)):
             response = self.submit(self.today, user=self.other)
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Today's pick-up closed at 5:00 PM", response.json()["error"])
+        self.assertIn("Today's pick-up closed at 7:00 PM", response.json()["error"])
 
-    def test_after_five_tomorrow_is_still_open_with_a_same_day_pickup(self):
+    def test_after_seven_tomorrow_is_still_open_with_a_same_day_pickup(self):
         tomorrow = self.today + D(days=1)
-        with clock(at(self.today, 18)):
+        with clock(at(self.today, 20)):
             item = self.saved(self.submit(tomorrow))
         self.assertEqual(item.rental_date, tomorrow)
 
-    def test_before_five_an_event_tomorrow_is_picked_up_today_not_yesterday(self):
+    def test_before_seven_an_event_tomorrow_is_picked_up_today_not_yesterday(self):
         with clock(at(self.today, 10)):
             item = self.saved(self.submit(self.today + D(days=1)))
         self.assertEqual(item.rental_date, self.today)
@@ -312,7 +312,7 @@ class PlannerMatchesCheckoutTests(TestCase):
         self.assertEqual(self.compare(at(self.today, 10), ["M", "L"], 36), 74)
 
     def test_every_event_date_and_size_agree_after_closing_time(self):
-        self.assertEqual(self.compare(at(self.today, 17, 0), ["M", "L"], 12), 26)
+        self.assertEqual(self.compare(at(self.today, 19, 0), ["M", "L"], 12), 26)
 
     def test_the_any_size_calendar_agrees_for_a_gown_with_one_size(self):
         self.large.delete()
@@ -342,13 +342,13 @@ class GownPageCalendarDataTests(TestCase):
         data = response.context["calendar_data"]
         self.assertContains(response, 'id="product-calendar-data"')
         self.assertEqual(data["today"], self.today.isoformat())
-        self.assertEqual((data["hours"], data["closing"], data["restDays"]), ("1:00 PM to 5:00 PM", "5:00 PM", 5))
+        self.assertEqual((data["hours"], data["closing"], data["restDays"]), ("1:00 PM to 7:00 PM", "7:00 PM", 5))
         self.assertEqual(data["seconds"], 10 * 3600)
-        self.assertEqual(data["closes"], 17 * 3600)
+        self.assertEqual(data["closes"], 19 * 3600)
         in_ten = (self.today + D(days=10)).isoformat()
         self.assertEqual(data["plans"]["M"][in_ten][:2], [(self.today + D(days=8)).isoformat(), 1])
 
-    def test_before_five_the_page_also_knows_what_today_and_tomorrow_become_at_five(self):
+    def test_before_seven_the_page_also_knows_what_today_and_tomorrow_become_at_seven(self):
         data = self.page(at(self.today, 10)).context["calendar_data"]
         tomorrow = (self.today + D(days=1)).isoformat()
         self.assertIsInstance(data["plans"]["*"][self.today.isoformat()], list)
@@ -358,10 +358,10 @@ class GownPageCalendarDataTests(TestCase):
         in_two = (self.today + D(days=2)).isoformat()
         self.assertEqual(data["plans"]["*"][in_two][:2], [self.today.isoformat(), 1])
         self.assertEqual(data["late"]["*"][in_two][:2], [tomorrow, 1])
-        self.assertNotIn((self.today + D(days=3)).isoformat(), data["late"]["*"])      # later events don't change at 5 PM
+        self.assertNotIn((self.today + D(days=3)).isoformat(), data["late"]["*"])      # later events don't change at 7 PM
 
     def test_after_five_today_is_already_closed_and_nothing_more_is_needed(self):
-        data = self.page(at(self.today, 17, 30)).context["calendar_data"]
+        data = self.page(at(self.today, 19, 30)).context["calendar_data"]
         self.assertEqual(data["plans"]["*"][self.today.isoformat()], "closed")
         self.assertEqual(data["late"], {})
 

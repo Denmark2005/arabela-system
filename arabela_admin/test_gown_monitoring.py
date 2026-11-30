@@ -310,7 +310,7 @@ class ReadyMarkTests(Base):
         self.assertIsNotNone(item.ready_at)
         self.assertTrue(item.is_ready_for_pickup)
         [message] = CustomerMessage.objects.filter(recipient=self.customer)
-        self.assertEqual(message.body, f"Good news! {item.gown.name} is ready for pick-up at Arabela on {long_day(self.day(1))} (1:00 PM to 5:00 PM only). "
+        self.assertEqual(message.body, f"Good news! {item.gown.name} is ready for pick-up at Arabela on {long_day(self.day(1))} (1:00 PM to 7:00 PM only). "
                                        f"Reference: {item.reservation.reference_code}.")
         self.assertEqual((message.category, message.is_read), (CustomerMessage.Category.GENERAL, False))
         again = self.ready(item)
@@ -610,11 +610,11 @@ class CustomerSideTests(Base):
     def test_the_pick_up_day_reminder_no_longer_claims_the_gown_is_ready(self):
         one = self.book(0, 3)
         body = reminders._body_for(reminders.PICKUP_TODAY, one, self.today)
-        self.assertIn(f"Please pick up your gown at Arabela today, until 5:00 PM.", body)
+        self.assertIn(f"Please pick up your gown at Arabela today, until 7:00 PM.", body)
         self.assertNotIn("ready", body.lower())
         booking = make_booking(pickup=0, ret=3, gowns=2)
         grouped = reminders._group_body_for(reminders.PICKUP_TODAY, list(booking.items.all()), self.today)
-        self.assertIn("Please pick up your gowns at Arabela today, until 5:00 PM.", grouped)
+        self.assertIn("Please pick up your gowns at Arabela today, until 7:00 PM.", grouped)
         self.assertNotIn("ready", grouped.lower())
 
     def test_the_problem_check_asks_nothing_for_gowns_that_are_not_in_the_catalog(self):

@@ -218,7 +218,7 @@ def _content(kind, data, shop):
             preheader="We're checking your GCash payment. You'll get another email once it's approved.",
             paragraphs=["Thanks for booking with Arabela. We're now checking your GCash payment, and you'll get "
                         "another email as soon as your reservation is approved.",
-                        "Pick-up is at the shop, 1:00 PM to 5:00 PM only."],
+                        "Pick-up is at the shop, 1:00 PM to 7:00 PM only."],
             summary=True, money=True,
         )
     elif kind == APPROVED:
@@ -227,7 +227,7 @@ def _content(kind, data, shop):
             heading="Your reservation is approved",
             preheader="Your payment was verified and your booking is confirmed.",
             paragraphs=["Good news — your payment was verified and your booking is confirmed.",
-                        "We'll send you a reminder before your pick-up date. Pick-up is at the shop, 1:00 PM to 5:00 PM only."],
+                        "We'll send you a reminder before your pick-up date. Pick-up is at the shop, 1:00 PM to 7:00 PM only."],
             summary=True, money=True,
         )
     elif kind == REJECTED:
@@ -759,7 +759,7 @@ def sample_data(kind):
         ACCOUNT_UNFLAGGED: "Your account is no longer flagged.",
         PAYMENT_NOTICE: "Payment received ₱2,000.00 for RSV-2026-0054 (Deposit, Cash). Receipt PR-2026-000123. "
                         "Balance still to pay at the shop: ₱3,500.00.",
-        GOWN_READY: "Good news! Wedding Gown 17 is ready for pick-up at Arabela on Tuesday, October 13, 2026 (1:00 PM to 5:00 PM only). "
+        GOWN_READY: "Good news! Wedding Gown 17 is ready for pick-up at Arabela on Tuesday, October 13, 2026 (1:00 PM to 7:00 PM only). "
                     "Reference: RSV-2026-0054.",
     }.get(kind, "")
     if kind == PAYMENT_NOTICE:

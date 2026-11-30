@@ -74,7 +74,7 @@ def _words(status, item, today, late_days):
         if days > 0:
             return f"Pick-up in {_days(days)}", "", f"Pick-up in {_days(days)} · {_weekday(item.rental_date, today)}"
         if days == 0:
-            return "Pick up today", "warn", "Pick up today, 1:00 PM to 5:00 PM"
+            return "Pick up today", "warn", "Pick up today, 1:00 PM to 7:00 PM"
         late = _days(pickup_rules.days_late(item, today))
         return f"{late} late for pick-up", "bad", f"{late} late for pick-up · was due {_weekday(item.rental_date, today)}"
     if status == OUT_NOW:

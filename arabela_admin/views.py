@@ -76,7 +76,6 @@ from reservations import reminders as reservation_reminders
 from reservations import timeline as reservation_timeline
 from reservations import marks as reservation_marks
 from reservations import not_returned, pickup_rules
-from arabela_admin import pickup_views
 from reservations.models import DateChangeRequest, Deduction, Payment, ProofRejection, Reservation, ReceiptRecord, ReservationItem, ReservationStatusEvent
 
 User = get_user_model()
@@ -1853,7 +1852,7 @@ def active_reservations_view(request):
     reservations = reservation_timeline.attach_to_reservations(
         Reservation.objects.filter(status__in=_SCHEDULED_STATUSES)
         .select_related("customer__profile", "identity_check")
-        .prefetch_related("items__gown", "payments", "deductions", "receipt_records", "calls")
+        .prefetch_related("items__gown", "payments", "deductions", "receipt_records")
     )
 
     # The wording staff see pre-filled in the Send Reminder dialog. Computed here rather
@@ -1992,7 +1991,7 @@ def active_reservations_view(request):
             gown_item.fee_others = reservation.late_fee_planned - gown_item.late_fee_planned + money.deductions_total   # what the rest of the booking already takes from the deposit
         reservation.has_receipt = reservation_payments.has_receipt(reservation)       # the Receipt button is shown only when there is a receipt to show
         reservation.id_chip = _id_badge(reservation, owner)                            # the "Valid ID" chip in the opened booking
-        # Missed pick-up: a gown still here after its pick-up time ended (5 PM). What may be done about it, and about a gown long overdue.
+        # Missed pick-up: a gown still here after its pick-up time ended (7 PM). What may be done about it, and about a gown long overdue.
         for gown_item in booking_items:
             gown_item.missed = pickup_rules.missed_days(gown_item) if gown_item.stage == ReservationItem.Stage.PICKUP else 0
             gown_item.late_pickup = None
@@ -2007,8 +2006,6 @@ def active_reservations_view(request):
         reservation.missed_days = max((i.missed for i in missed_gowns), default=0)
         reservation.missed_event_passed = bool(missed_gowns) and min(i.effective_event_date for i in missed_gowns) < today
         reservation.report_due = any(i.can_report for i in live_items)
-        calls = list(reservation.calls.all())
-        reservation.call_words = pickup_views.call_summary(calls)["words"] if calls else ""
         if reservation.has_overdue_item:
             reservation.state = "overdue"
         elif missed_gowns:

@@ -10,7 +10,7 @@ The rules (Philippine time, see TIME_ZONE):
   * The customer may also choose an earlier pick-up or a later return (unit_window): each day outside the free days costs the
     shop's fee per day (reservations/ledger.py). A return 1 day after the event may be chosen too; returning any day up to 2 days
     after it is free, so the gown stays booked until then (kept_until).
-  * Pick-up is only 1:00 PM - 5:00 PM. Today can be chosen until 5:00 PM; from then the earliest pick-up is tomorrow.
+  * Pick-up is only 1:00 PM - 7:00 PM. Today can be chosen until 7:00 PM; from then the earliest pick-up is tomorrow.
   * The rental (pick-up .. the day the gown is kept until) must not touch ANY booking or block of that unit. The rest days after
     it must not run into a later customer's booking (they may overlap a staff block: the gown is being cleaned anyway).
 The planning functions work on plain dates and never touch the database; only bookable_units / load_busy_ranges at the
@@ -26,10 +26,10 @@ from reservations.date_changes import held_requests
 from reservations.models import DateChangeRequest, Reservation, ReservationItem
 
 PICKUP_OPENS = time(13, 0)       # 1:00 PM
-PICKUP_CLOSES = time(17, 0)      # 5:00 PM
+PICKUP_CLOSES = time(19, 0)      # 7:00 PM, when the shop closes
 RETURN_DAYS = 2                  # the gown is due back this many days after the event
 EARLY_PICKUP_DAYS = 2            # ... and can be collected up to this many days before it
-PICKUP_HOURS_TEXT = "1:00 PM to 5:00 PM"
+PICKUP_HOURS_TEXT = "1:00 PM to 7:00 PM"
 HORIZON_DAYS = 120               # how far ahead the calendar is planned (about four months)
 LONGEST_RETURN_DAYS = 365        # how far from today a return day can be chosen: the same one-year limit staff have when they move one
 
@@ -75,13 +75,13 @@ def now_local():
 
 
 def earliest_pickup_day(now) -> date:
-    """The first day a gown can still be collected: today until the shop closes at 5 PM, tomorrow after that."""
+    """The first day a gown can still be collected: today until the shop closes at 7 PM, tomorrow after that."""
     today = now.date()
     return today if now.time() < PICKUP_CLOSES else today + timedelta(days=1)
 
 
 def day_problem(event: date, now):
-    """Why this event date can never be booked right now, whatever the gown: 'past', 'closed' (today, after 5 PM), or None."""
+    """Why this event date can never be booked right now, whatever the gown: 'past', 'closed' (today, after 7 PM), or None."""
     if event < now.date():
         return "past"
     if event < earliest_pickup_day(now):
@@ -255,7 +255,7 @@ def open_event_dates(units, bookings_by_unit, blocks_by_unit, now, horizon_days)
 
 # --- ONE physical gown on ONE event date: the admin's "Check availability" and bookings staff record (walk-in, Facebook,
 # phone). Same rules as the gown page and checkout -- plan_unit above -- so the answer can never disagree with them; the only
-# extra is the walk-in who takes the gown at the counter (a fixed pick-up day, the shop's 5 PM pick-up time doesn't apply to a
+# extra is the walk-in who takes the gown at the counter (a fixed pick-up day, the shop's 7 PM pick-up time doesn't apply to a
 # customer who is standing there).
 OWNER_BACKDATE_DAYS = 30         # the owner may record a booking up to this many days back (a missed walk-in, a correction)
 

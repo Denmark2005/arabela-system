@@ -188,10 +188,10 @@ class ResolveItemDatesTests(TestCase):
 
     def test_a_pick_up_chosen_for_today_is_refused_from_five(self):
         self.event = self.today + D(days=5)
-        problem, _ = self.resolve(pickup=self.today, now=at(self.today, 16, 59))
+        problem, _ = self.resolve(pickup=self.today, now=at(self.today, 18, 59))
         self.assertIsNone(problem)
-        problem, _ = self.resolve(pickup=self.today, now=at(self.today, 17, 0))
-        self.assertIn("Today's pick-up closed at 5:00 PM", problem[0])
+        problem, _ = self.resolve(pickup=self.today, now=at(self.today, 19, 0))
+        self.assertIn("Today's pick-up closed at 7:00 PM", problem[0])
 
     def test_a_bag_line_without_an_event_is_booked_the_old_way_only_when_its_days_look_old(self):
         problem, item = self.resolve(event=None, pickup=self.event - D(days=1), ret=self.event + D(days=2))
@@ -295,10 +295,10 @@ class OnlineCheckoutKeepsTheChosenDaysTests(XenditBase):
         self.event = today + timedelta(days=5)
         item = self.item()
         item.update(event_date=self.event.isoformat(), rental_date=today.isoformat(), return_date=(self.event + timedelta(days=2)).isoformat())
-        with clock(at(today, 16, 55)):
+        with clock(at(today, 18, 55)):
             attempt, _ = self.started(items=[item])
-        PaymentAttempt.objects.filter(pk=attempt.pk).update(payload={**attempt.payload, "started_at": at(today, 16, 55).isoformat()})
-        with clock(at(today, 17, 5)):
+        PaymentAttempt.objects.filter(pk=attempt.pk).update(payload={**attempt.payload, "started_at": at(today, 18, 55).isoformat()})
+        with clock(at(today, 19, 5)):
             data = self.pay_and_confirm(attempt)
         self.assertEqual(data["state"], "booked", data)
         self.assertEqual(ReservationItem.objects.get().rental_date, today)

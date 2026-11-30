@@ -327,7 +327,7 @@ def build_items(user):
     #   * the event date has passed and nothing in the booking was picked up -> critical, "mark as no-show": the gown can no
     #     longer be used, and Active Reservations has the Mark as no-show button for exactly this.
     # A booking that also has a gown already out can't be cancelled whole, so it stays a plain warning.
-    # Today's pick-ups count too once their pick-up time has ended (5 PM): the same count of missed days Active Reservations shows.
+    # Today's pick-ups count too once their pick-up time has ended (7 PM): the same count of missed days Active Reservations shows.
     late_pickup_items = [
         it for it in ReservationItem.objects.filter(
             stage=ReservationItem.Stage.PICKUP,

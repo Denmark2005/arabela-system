@@ -3,7 +3,6 @@
     .ns-open    "Mark as no-show": a window with the money worked out by the server, then it is saved (or sent to the owner as a request).
     .nr-open    "Report as not returned": the replacement value, what it means for the money (worked out by the server as it is typed),
                 whether the customer is only flagged or blocked, and a note.
-    .call-open  "Log call": Answered / No answer, then a note.
     .back-open  "Gown came back": good or needing repair.      .allow-open  "Allow bookings again" (owner).
   Self-contained styles (prefix pw-). The page's "Saving..." cover and list redraw are used when it has them (Active Reservations).
 {% endcomment %}
@@ -19,6 +18,7 @@
   .pw-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 0 0 .9rem; }
   .pw-stat { border: 1px solid #e4e7ec; border-radius: .75rem; padding: .55rem .7rem; font-size: .8125rem; color: #667085; }
   .pw-stat b { display: block; margin-top: .15rem; color: #101828; font-size: .875rem; overflow-wrap: anywhere; } .pw-stat b.is-late { color: #b42318; }
+  .pw-stat a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   .dark .pw-stat { border-color: #344054; color: #98a2b3; } .dark .pw-stat b { color: #f2f4f7; } .dark .pw-stat b.is-late { color: #fda29b; }
   .pw-money { margin: 0 0 .9rem; padding: .7rem .85rem; border: 1px solid #e4e7ec; border-radius: .75rem; font-size: .875rem; }
   .pw-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin: 0; padding: .2rem 0; color: #667085; }
@@ -73,7 +73,7 @@
     <div class="pw-stats">
       <div class="pw-stat">Return was<b id="nr-due">&mdash;</b></div>
       <div class="pw-stat">Overdue<b id="nr-days" class="is-late">&mdash;</b></div>
-      <div class="pw-stat">Contact<b id="nr-calls">&mdash;</b></div>
+      <div class="pw-stat">Contact<b id="nr-phone">&mdash;</b></div>
     </div>
     <label class="pw-label" for="nr-value">Gown replacement value (&#8369;)</label>
     <input class="pw-field" id="nr-value" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 15000">
@@ -158,7 +158,6 @@
         var box = el('ns-money');
         box.textContent = '';
         data.gowns.forEach(function (gown) { row(box, gown.name, gown.days + (gown.days === 1 ? ' day' : ' days') + ' missed'); });
-        row(box, 'Calls', data.calls);
         row(box, 'Security deposit paid', peso(data.depositPaid));
         row(box, 'Shop keeps', peso(data.keep));
         row(box, data.whole ? 'Deposit to give back' : 'Deposit stays with the booking', peso(data.depositBack));
@@ -218,7 +217,7 @@
       el('nr-value').value = '';
       el('nr-note').value = '';
       document.querySelector('input[name="nr-flag"][value="warn"]').checked = true;
-      ['nr-due', 'nr-days', 'nr-calls'].forEach(function (id) { el(id).textContent = '—'; });
+      ['nr-due', 'nr-days', 'nr-phone'].forEach(function (id) { el(id).textContent = '—'; });
       el('nr-money').textContent = 'Type the replacement value to see what the customer owes.';
       el('nr-go').disabled = true;
       problem('nr-error', '');
@@ -237,7 +236,9 @@
         if (nr !== current || ticket !== current.ticket) { return; }
         el('nr-due').textContent = data.due;
         el('nr-days').textContent = data.days + ' days';
-        el('nr-calls').textContent = data.calls;
+        var contact = el('nr-phone');                       // the customer's cellphone number, to tap and call
+        contact.textContent = data.phone ? '' : 'No number';
+        if (data.phone) { var tel = document.createElement('a'); tel.href = 'tel:' + data.phone.replace(/\s+/g, ''); tel.textContent = data.phone; contact.appendChild(tel); }
         var box = el('nr-money');
         box.textContent = '';
         if (!value) { box.textContent = 'Type the replacement value to see what the customer owes.'; return; }
@@ -295,21 +296,8 @@
       });
     }
 
-    // ---------------------------------------------------------------- calls, came back, allow
+    // ---------------------------------------------------------------- came back, allow
     function failed(err) { cover(''); return window.adminAlert({ title: 'Not saved', message: err.message, danger: true }).then(again); }
-    function logCall(button) {
-      var d = button.dataset, key = newKey();
-      window.adminConfirm({ title: 'Log a call', message: (d.customer || '') + (d.phone ? ' · ' + d.phone : ''), confirmText: 'Answered', extraText: 'No answer', cancelText: 'Cancel' })
-        .then(function (choice) {
-          if (!choice) { return; }
-          return window.adminPrompt({ title: choice === 'extra' ? 'No answer' : 'Answered', message: 'Note (optional)', placeholder: 'e.g. Coming tomorrow', confirmText: 'Save call' })
-            .then(function (note) {
-              if (note === null) { return; }
-              cover('Saving…');
-              return ask(d.url, { answered: choice !== 'extra', note: note, request_id: key }).then(again).catch(failed);
-            });
-        });
-    }
     function cameBack(button) {
       var d = button.dataset;
       window.adminConfirm({ title: 'Gown came back', message: (d.gown || 'The gown') + ': the replacement charge is removed and the overdue fee counts instead.',
@@ -333,12 +321,11 @@
     }
 
     document.addEventListener('click', function (e) {
-      var t = e.target.closest ? e.target.closest('.ns-open, .nr-open, .call-open, .back-open, .allow-open') : null;
+      var t = e.target.closest ? e.target.closest('.ns-open, .nr-open, .back-open, .allow-open') : null;
       if (!t) { return; }
       e.preventDefault();
       if (t.classList.contains('ns-open')) { openNoShow(t); if (ns) { ns.bookingId = t.dataset.booking; } }
       else if (t.classList.contains('nr-open')) { openReport(t); }
-      else if (t.classList.contains('call-open')) { logCall(t); }
       else if (t.classList.contains('back-open')) { cameBack(t); }
       else { allow(t); }
     });

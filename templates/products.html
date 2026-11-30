@@ -597,7 +597,7 @@
       <div>
         <label class="font-label text-[0.6875rem] tracking-widest uppercase font-bold">Select Rental Dates</label>
         <p class="mt-1.5 text-[0.75rem] leading-relaxed text-secondary">
-          Choose your <span class="font-semibold text-on-surface">event date</span> first. Pick-up and return are set for you: 2 days before and 2 days after it, free of charge. Pick-up is 1:00 PM to 5:00 PM only.
+          Choose your <span class="font-semibold text-on-surface">event date</span> first. Pick-up and return are set for you: 2 days before and 2 days after it, free of charge. Pick-up is 1:00 PM to 7:00 PM only.
         </p>
       </div>
       <div class="relative bg-white p-5 sm:p-6 rounded-lg border border-outline-variant/15 shadow-none" id="product-date-card">
@@ -799,7 +799,7 @@
           <p><strong>3. Use AI Recommends.</strong> Not sure what to pick? Use the AI Recommends feature — just tell it your event type and preferences, and it will suggest the most suitable gowns available in the collection for you.</p>
           <p><strong>4. Submit your reservation.</strong> Once you have chosen a gown, submit your reservation directly through the platform. No walk-in or Facebook message required.</p>
           {% if paymongo_enabled %}<p><strong>5. Pay online.</strong> You pay on {{ payment_provider_label }}'s secure payment page with GCash, Maya or QR Ph: the {{ site_deposit_php }} security deposit, or everything now. Your booking is confirmed as soon as the payment is received.</p>{% else %}<p><strong>5. Pay the security deposit.</strong> After submitting, you will be directed to the payment page to pay the {{ site_deposit_php }} security deposit via GCash. This confirms your booking once the shop checks it.</p>{% endif %}
-          <p><strong>6. Pick up your gown.</strong> Your pick-up day is set for you two days before your event (on the event day itself when the days before are taken), or the earlier day you chose. Pick up the gown at the shop during business hours (1:00 PM – 5:00 PM).</p>
+          <p><strong>6. Pick up your gown.</strong> Your pick-up day is set for you two days before your event (on the event day itself when the days before are taken), or the earlier day you chose. Pick up the gown at the shop during business hours (1:00 PM – 7:00 PM).</p>
           <p><strong>7. Return the gown.</strong> Return it to the shop by your return date (up to two days after your event is free). Your security deposit is then refunded to you, less any extra days, late return or damage charges.</p>
           {% if paymongo_enabled %}<p>Open the reservation from your Reservations page — the Order Summary &amp; Receipt panel there shows the gown, rental dates and amounts, and every payment has a numbered receipt. That is your official record of the transaction.</p>{% else %}<p>Once your payment is verified, open the reservation from your Reservations page — the Order Summary &amp; Receipt panel there shows the gown, rental dates, amount breakdown, and the payment proof you uploaded, all tied to your reference number. That is your official record of the transaction.</p>{% endif %}
         </div>
@@ -856,7 +856,7 @@
       </div>
       <div class="max-h-0 overflow-hidden transition-[max-height] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]" data-faq-panel>
         <p class="pt-6 text-[0.95rem] leading-7 text-on-surface-variant font-body">
-          Your rental is set to 5 free days: two (2) days before your event, the event day, and two (2) days after it. Pick-up is on the first free day (or on the event day itself when the days before are taken), and you may return the gown one or two days after the event. You may also choose an earlier pick-up or a later return when the gown is free: each extra day costs {{ site_late_fee_php }} per gown, taken from your security deposit, even if you do not use it. To change your dates after booking, call the shop with your booking number. All pickups and returns must be done in person at the shop during business hours (1:00 PM – 5:00 PM). The system does not offer delivery or courier service.
+          Your rental is set to 5 free days: two (2) days before your event, the event day, and two (2) days after it. Pick-up is on the first free day (or on the event day itself when the days before are taken), and you may return the gown one or two days after the event. You may also choose an earlier pick-up or a later return when the gown is free: each extra day costs {{ site_late_fee_php }} per gown, taken from your security deposit, even if you do not use it. To change your dates after booking, call the shop with your booking number. All pickups and returns must be done in person at the shop during business hours (1:00 PM – 7:00 PM). The system does not offer delivery or courier service.
         </p>
       </div>
     </div>
@@ -1421,8 +1421,8 @@
     // booked ('booked', 'rest', 'closed'). windows: one [lowest pick-up, highest return] per free gown, in days from the event. The same
     // rules checkout applies (gowns/availability.py unit_window), so this page can never offer what checkout would refuse.
     const sizeCodes = sizeButtons.map(function (btn) { return btn.dataset.productSize || ''; });
-    const PICKUP_HOURS = (calData && calData.hours) || '1:00 PM to 5:00 PM';
-    const CLOSING_TEXT = (calData && calData.closing) || '5:00 PM';
+    const PICKUP_HOURS = (calData && calData.hours) || '1:00 PM to 7:00 PM';
+    const CLOSING_TEXT = (calData && calData.closing) || '7:00 PM';
     const REST_DAYS = (calData && calData.restDays) || 5;
     const FREE_BEFORE = (calData && Number(calData.freeBefore)) || 2;      // the free days: 2 before the event and 2 after it
     const FREE_AFTER = (calData && Number(calData.freeAfter)) || 2;
@@ -1439,7 +1439,7 @@
     }
 
     // The free gowns' windows for the chosen event (and size), as [lowest pick-up, highest return] in days from the event. On a page left
-    // open past 5 PM today can no longer be a pick-up day, so every window starts tomorrow at the earliest.
+    // open past 7 PM today can no longer be a pick-up day, so every window starts tomorrow at the earliest.
     function windowsFor(eventDate) {
       if (!eventDate) return [];
       const plan = planForSelection(eventDate);
@@ -1756,7 +1756,7 @@
       }
       afterDatesChanged();
     }
-    // After a size is chosen, or the shop's 5 PM pick-up cut-off: days that no longer fit together go back to the free days, with a word.
+    // After a size is chosen, or the shop's 7 PM pick-up cut-off: days that no longer fit together go back to the free days, with a word.
     function keepChosenDaysPossible(why) {
       if (!center || !chosenPickup || !chosenReturn || !planForSelection(center).ok) return;
       if (daysFitTogether(chosenPickup, chosenReturn)) return;

@@ -82,7 +82,7 @@ class AgreementRecordTests(TestCase):
         self.assertEqual(UserProfile.objects.get(user=user).terms_accepted_at, first)
 
     def test_the_version_label_is_a_readable_date(self):
-        self.assertEqual(terms.label(), "Nov 30, 2026")
+        self.assertEqual(terms.label(), "Dec 1, 2026")
 
 
 class AcceptEndpointTests(TestCase):

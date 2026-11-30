@@ -1,6 +1,6 @@
 """Late pick-up, no-show and cancelling: what the shop keeps of the SECURITY DEPOSIT (the shop's rules of 2026-11-30).
 
-  * A day is MISSED when pick-up time ends (5:00 PM) on a pick-up day of a gown that is still in the shop.
+  * A day is MISSED when pick-up time ends (7:00 PM) on a pick-up day of a gown that is still in the shop.
   * LATE PICK-UP -- the customer comes on a later day: the booking's fee per day for every pick-up day that passed before the day they take the
     gown, per gown, never more than that gown's share of the deposit. A day already charged as a booked extra day is not charged again.
   * CANCELLING (the rental and everything else paid always goes back):
@@ -58,7 +58,7 @@ def missed_days(item, now=None):
 
 
 def days_late(item, today):
-    """How late the pick-up of a waiting gown is, as the lists word it. Today: the missed days (today counts once 5 PM passed), the same
+    """How late the pick-up of a waiting gown is, as the lists word it. Today: the missed days (today counts once 7 PM passed), the same
     number the money is worked out from; for another day, the days between."""
     return missed_days(item) if today == timezone.localdate() else max((today - item.rental_date).days, 0)
 

@@ -1759,7 +1759,8 @@ def _delete_photo_file(sender, instance, **kwargs):
 
 
 class CallLog(models.Model):
-    """A phone call staff made to a customer about a booking (a missed pick-up, an overdue gown): the shop's proof that it tried to reach them."""
+    """A phone call staff made to a customer about a booking. No longer written: the "Log call" button was removed (2026-11-30); the table stays so
+    no database change is needed."""
 
     reservation = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name='calls')
     answered = models.BooleanField()

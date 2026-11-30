@@ -118,13 +118,6 @@ def booking_no_show(ctx):
                                                                 **_keep(ctx.body, "note")}, "sensitive": True}
 
 
-def booking_call(ctx):
-    reservation = _reservation(ctx.kwargs.get("pk"))
-    said = "answered" if ctx.body.get("answered") else "no answer"
-    return {"summary": f"logged a call ({said}) about {_booking_text(reservation)}", "target": _booking_target(reservation),
-            "details": _keep(ctx.body, "note")}
-
-
 def item_not_returned(ctx):
     item = _item(ctx.kwargs.get("item_id"))
     value = ctx.data.get("value") or ""

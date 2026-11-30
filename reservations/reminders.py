@@ -131,13 +131,13 @@ def _body_for(kind, item, today):
     if kind == PICKUP_TOMORROW:
         return (
             f"Reminder: your rental of {gown} starts tomorrow, "
-            f"{item.rental_date:%B %d, %Y}. Please visit Arabela to pick up your gown (1:00 PM to 5:00 PM only). "
+            f"{item.rental_date:%B %d, %Y}. Please visit Arabela to pick up your gown (1:00 PM to 7:00 PM only). "
             f"Reference: {code}."
         )
     if kind == PICKUP_TODAY:
         return (
             f"Reminder: your rental of {gown} starts today, "
-            f"{item.rental_date:%B %d, %Y}. Please pick up your gown at Arabela today, until 5:00 PM. "
+            f"{item.rental_date:%B %d, %Y}. Please pick up your gown at Arabela today, until 7:00 PM. "
             f"Reference: {code}."
         )
     if kind == RETURN_TOMORROW:
@@ -193,13 +193,13 @@ def _group_body_for(kind, items, today):
     if kind == PICKUP_TOMORROW:
         return (
             f"Reminder: your rental of {gowns} starts tomorrow, "
-            f"{first.rental_date:%B %d, %Y}. Please visit Arabela to pick up your gowns (1:00 PM to 5:00 PM only). "
+            f"{first.rental_date:%B %d, %Y}. Please visit Arabela to pick up your gowns (1:00 PM to 7:00 PM only). "
             f"Reference: {code}."
         )
     if kind == PICKUP_TODAY:
         return (
             f"Reminder: your rental of {gowns} starts today, "
-            f"{first.rental_date:%B %d, %Y}. Please pick up your gowns at Arabela today, until 5:00 PM. "
+            f"{first.rental_date:%B %d, %Y}. Please pick up your gowns at Arabela today, until 7:00 PM. "
             f"Reference: {code}."
         )
     if kind == RETURN_TOMORROW:

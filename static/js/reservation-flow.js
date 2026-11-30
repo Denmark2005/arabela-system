@@ -800,7 +800,7 @@
             });
             if (!first) { box.hidden = true; return; }
             var lead = dayNumber(first) - dayNumber(new Date());
-            var free = 'Free within 24 hours of booking, while your pick-up time (1:00\u20135:00 PM) has not ended.';
+            var free = 'Free within 24 hours of booking, while your pick-up time (1:00\u20137:00 PM) has not ended.';
             var text = lead >= 10
                 ? free + ' After that the security deposit is not refunded, because you are booking ' + lead + ' days before your pick-up.'
                 : free + ' Cancel before your pick-up day (' + shortDay(first) + ') and your security deposit is refunded. On the pick-up day or later, '
@@ -869,11 +869,11 @@
                     + '<span class="material-symbols-outlined" style="font-size: 0.9rem;">event</span>'
                     + (editUrl ? 'Set rental date &rarr;' : 'Rental date needed')
                     + '</span>';
-            // The event, and the day the gown is collected (the first date of the window; only 1 PM - 5 PM).
+            // The event, and the day the gown is collected (the first date of the window; only 1 PM - 7 PM).
             var pickupLine = dated
                 ? '<p class="mt-0.5 text-[0.6875rem] text-secondary/80">'
                     + (info.event ? 'Event ' + escapeHtml(shortDay(info.event)) + ' &middot; ' : '')
-                    + 'Pick-up ' + escapeHtml(info.pickup ? shortDay(info.pickup) : String(it.rental).split(' - ')[0]) + ', 1:00 PM to 5:00 PM only</p>'
+                    + 'Pick-up ' + escapeHtml(info.pickup ? shortDay(info.pickup) : String(it.rental).split(' - ')[0]) + ', 1:00 PM to 7:00 PM only</p>'
                 : '';
             // Days outside the free days: what this gown takes out of the deposit when it is returned (never added to what is paid now).
             var deduction = dated ? window.arabelaDeductionText(it, it.qty, listOver) : '';

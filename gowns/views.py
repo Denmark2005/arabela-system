@@ -498,7 +498,7 @@ _UNIT_OUT_OF_STOCK = "out_of_stock"   # the slug/name IS a real gown, but every 
 # message that sends the customer back to the gown page to choose one of its real sizes.
 _UNIT_SIZE_NOT_OFFERED = "size_not_offered"
 _UNIT_SIZE_REQUIRED = "size_required"
-# An event date already gone, and today once the shop is closed for pick-ups (5:00 PM) -- see gowns.availability.
+# An event date already gone, and today once the shop is closed for pick-ups (7:00 PM) -- see gowns.availability.
 _UNIT_DATE_PASSED = "date_passed"
 _UNIT_TODAY_CLOSED = "today_closed"
 
@@ -687,7 +687,7 @@ def _plan_pickup(gown_name, event_date, *, gown_slug="", size="", already_taken=
 
     The return is 2 days after the event and the gown then rests COOLDOWN_DAYS days. The pick-up is the earliest free day up to 2
     days before the event -- when those days are taken it is the event day itself -- and never a day the shop can no longer be
-    visited (today after 5:00 PM). The same rules gowns.availability applies to the gown page calendar, here checked against the
+    visited (today after 7:00 PM). The same rules gowns.availability applies to the gown page calendar, here checked against the
     locked rows (MUST run inside transaction.atomic(), like _find_available_unit)."""
     now = now or availability.now_local()
     problem = availability.day_problem(event_date, now)
@@ -973,8 +973,8 @@ def product_detail(request, collection: str, slug: str):
         horizon = availability.planned_days(bookings, blocks, now.date(), _AVAILABILITY_HORIZON_DAYS)
         plans = availability.plan_calendar(units, bookings, blocks, now, horizon, code_of)
         # What the next three event days (today, tomorrow and the day after, the only ones whose plan changes) turn into at
-        # 5:00 PM, so a page left open past closing time updates itself without asking the server again (once it is already
-        # past 5 PM the plans above are the late ones and nothing is needed).
+        # 7:00 PM, so a page left open past closing time updates itself without asking the server again (once it is already
+        # past 7 PM the plans above are the late ones and nothing is needed).
         late = {}
         if now.time() < availability.PICKUP_CLOSES:
             closing = now.replace(hour=availability.PICKUP_CLOSES.hour, minute=0, second=0, microsecond=0)

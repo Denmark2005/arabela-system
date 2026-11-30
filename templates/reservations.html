@@ -475,7 +475,7 @@
                       {% elif late_days %}
                         <span class="text-red-600"><span class="font-medium">Was due:</span> {{ item.return_date|date:"M d, Y" }} &middot; {{ late_days }} day{{ late_days|pluralize }} overdue</span>
                       {% elif missed %}
-                        <span class="text-red-600"><span class="font-medium">Pick-up was:</span> {{ item.rental_date|date:"M d, Y" }} &middot; come between 1:00 and 5:00 PM</span>
+                        <span class="text-red-600"><span class="font-medium">Pick-up was:</span> {{ item.rental_date|date:"M d, Y" }} &middot; come between 1:00 and 7:00 PM</span>
                       {% elif item.stage == "Reserved" or item.stage == "Return" or item.stage == "Overdue" %}
                         <span><span class="font-medium text-secondary">Return by:</span> {{ item.return_date|date:"M d, Y" }}</span>
                       {% else %}

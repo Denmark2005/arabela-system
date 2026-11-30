@@ -358,7 +358,7 @@ class ConfirmTests(Base):
         self.assertContains(page, 'data-pay-field="receipt_link"')
         self.assertContains(page, 'id="continue-links"')
         self.assertContains(page, reverse("gowns:collection_all"))
-        self.assertContains(page, "1:00 PM to 5:00 PM")
+        self.assertContains(page, "1:00 PM to 7:00 PM")
         self.assertNotIn("PAYMENT RECEIPT", page.content.decode())
 
     def test_a_paid_in_full_booking_has_nothing_left_to_pay(self):

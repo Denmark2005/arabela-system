@@ -37,7 +37,7 @@ NEXT_DAYS = 3                  # "Next 3 days" = today and the two days after it
 READY_AHEAD_DAYS = 2           # a gown can be marked ready on its pick-up day or up to 2 days before (earlier it could still go out to someone else)
 MAX_DAYS_AHEAD = 366 * 3       # a date typed or linked further ahead than this shows today instead
 THUMB_WIDTH = 200
-PICKUP_HOURS = "1:00 PM to 5:00 PM only"
+PICKUP_HOURS = "1:00 PM to 7:00 PM only"
 PREPARE, PROBLEM, READY = "prepare", "problem", "ready"
 LATE, DUE, CLEANING = "late", "due", "cleaning"
 STATUS_WORDS = {PREPARE: "To prepare", PROBLEM: "Problem", READY: "Ready", LATE: "Overdue", DUE: "Due", CLEANING: "Cleaning"}

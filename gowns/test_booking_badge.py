@@ -59,8 +59,8 @@ class BadgeRulesTests(SimpleTestCase):
         result = self.badge([busy, free], {1: [(self.today - D(days=1), self.today + D(days=10))]})
         self.assertEqual(result["state"], "now")
 
-    def test_after_five_today_is_closed_but_tomorrow_still_counts_as_now(self):
-        result = self.badge([make_unit_stub(1, "")], now=at(self.today, 17, 30))
+    def test_after_seven_today_is_closed_but_tomorrow_still_counts_as_now(self):
+        result = self.badge([make_unit_stub(1, "")], now=at(self.today, 19, 30))
         self.assertEqual((result["state"], result["date"], result["text"]), ("now", self.today + D(days=1), ""))
 
     def test_free_from_the_day_after_tomorrow_shows_that_date(self):
@@ -88,7 +88,7 @@ class BadgeRulesTests(SimpleTestCase):
             ({}, {1: [(t, t + D(days=40))], 2: [(t, t + D(days=33))]}),
         ]
         for bookings, blocks in scenarios:
-            for now in (at(t, 10), at(t, 17, 0)):
+            for now in (at(t, 10), at(t, 19, 0)):
                 with self.subTest(bookings=bookings, blocks=blocks, now=now):
                     calendar = availability.plan_calendar(units, bookings, blocks, now, availability.HORIZON_DAYS, lambda u: "")
                     first = next((date.fromisoformat(day) for day, value in sorted(calendar["*"].items()) if isinstance(value, list)), None)

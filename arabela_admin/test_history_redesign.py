@@ -124,7 +124,7 @@ class StatusTests(HistoryBase):
         expected = {
             items[PENDING]: ("Waiting for approval", f"Waiting for approval · pick-up {self.weekday(self.offset(3))}"),
             items[WAITING]: ("Pick-up in 2 days", f"Pick-up in 2 days · {self.weekday(self.offset(2))}"),
-            today_pickup: ("Pick up today", "Pick up today, 1:00 PM to 5:00 PM"),
+            today_pickup: ("Pick up today", "Pick up today, 1:00 PM to 7:00 PM"),
             late_pickup: ("1 day late for pick-up", f"1 day late for pick-up · was due {self.weekday(self.offset(-1))}"),
             items[OUT]: ("Return in 3 days", f"Due back in 3 days · {self.weekday(self.offset(3))}"),
             due_today: ("Return due today", "Due back today"),

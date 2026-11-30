@@ -47,8 +47,7 @@ from .identity_views import (
     id_setting_update_view,
 )
 from .gown_change_views import gown_change_calendar_view, gown_change_options_view, gown_change_view, payment_gown_slip_view
-from .pickup_views import (item_came_back_view, item_not_returned_view, not_returned_unblock_view, reservation_call_view,
-                           reservation_no_show_view)
+from .pickup_views import item_came_back_view, item_not_returned_view, not_returned_unblock_view, reservation_no_show_view
 from .payments_views import (
     deduction_add_view,
     deduction_void_view,
@@ -214,7 +213,6 @@ urlpatterns = [
     path("api/reservations/<int:pk>/approve/", reservation_approve_view, name="reservation_approve"),
     path("api/reservations/<int:pk>/cancel/", reservation_cancel_view, name="reservation_cancel"),
     path("api/reservations/<int:pk>/no-show/", reservation_no_show_view, name="reservation_no_show"),
-    path("api/reservations/<int:pk>/calls/", reservation_call_view, name="reservation_call"),
     path("api/reservation-items/<int:item_id>/not-returned/", item_not_returned_view, name="item_not_returned"),
     path("api/reservation-items/<int:item_id>/came-back/", item_came_back_view, name="item_came_back"),
     path("api/not-returned/<int:report_id>/allow/", not_returned_unblock_view, name="not_returned_allow"),

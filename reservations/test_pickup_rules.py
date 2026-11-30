@@ -16,7 +16,7 @@ from arabela_admin import rental_history
 from arabela_admin.notifications import build_items
 from gowns.models import Gown
 from reservations import ledger, marks, not_returned, payments, pickup_rules
-from reservations.models import CallLog, Deduction, Payment, Reservation, ReservationItem
+from reservations.models import Deduction, Payment, Reservation, ReservationItem
 
 User = get_user_model()
 Stage = ReservationItem.Stage
@@ -80,12 +80,13 @@ class Base(TestCase):
 
 
 class RuleArithmeticTests(Base):
-    def test_a_day_is_missed_only_once_pick_up_time_ends_at_five(self):
+    def test_a_day_is_missed_only_once_pick_up_time_ends_at_seven(self):
         _, [item] = self.booking(paid=False)
-        self.assertEqual(pickup_rules.missed_days(item, at(self.today, 16, 59)), 0)
-        self.assertEqual(pickup_rules.missed_days(item, at(self.today, 17, 0)), 1)
+        self.assertEqual(pickup_rules.missed_days(item, at(self.today, 17, 1)), 0)                   # 5:01 PM is still on time
+        self.assertEqual(pickup_rules.missed_days(item, at(self.today, 18, 59)), 0)
+        self.assertEqual(pickup_rules.missed_days(item, at(self.today, 19, 0)), 1)
         self.assertEqual(pickup_rules.missed_days(item, at(self.today + timedelta(days=1), 9)), 1)
-        self.assertEqual(pickup_rules.missed_days(item, at(self.today + timedelta(days=1), 18)), 2)
+        self.assertEqual(pickup_rules.missed_days(item, at(self.today + timedelta(days=1), 20)), 2)
 
     def outcome(self, reservation, items, now, reason="customer_asked"):
         result = pickup_rules.cancel_outcome(reservation, items, items, reason=reason, available=Decimal("2000"), now=now)
@@ -107,8 +108,8 @@ class RuleArithmeticTests(Base):
     def test_short_notice_from_the_pick_up_day_keeps_the_fee_for_each_day(self):
         reservation, items = self.booking(pickup=0, booked_before=5, paid=False)
         self.assertEqual(self.outcome(reservation, items, at(self.today, 10)), ("daily", Decimal("200"), Decimal("1800")))
-        self.assertEqual(self.outcome(reservation, items, at(self.today + timedelta(days=2), 18)), ("daily", Decimal("600"), Decimal("1400")))
-        self.assertEqual(self.outcome(reservation, items, at(self.today + timedelta(days=30), 18))[1], Decimal("2000"))      # never above the deposit
+        self.assertEqual(self.outcome(reservation, items, at(self.today + timedelta(days=2), 20)), ("daily", Decimal("600"), Decimal("1400")))
+        self.assertEqual(self.outcome(reservation, items, at(self.today + timedelta(days=30), 20))[1], Decimal("2000"))      # never above the deposit
         self.assertEqual(self.outcome(reservation, items, at(self.today, 10), reason="shop"), ("shop", Decimal("0"), Decimal("2000")))
 
     def test_a_late_pick_up_costs_the_passed_days_and_never_a_day_already_charged(self):
@@ -185,13 +186,6 @@ class CancelAndNoShowTests(Base):
         self.assertEqual(self.post("arabela_admin:reservation_item_undo_pickup", [item.pk]).status_code, 200)
         self.assertEqual(ledger.statement(self.fresh(reservation)).deductions_total, Decimal("0"))
 
-    def test_a_call_is_logged_once_for_one_press(self):
-        reservation, _ = self.booking(pickup=-1)
-        for _ in range(2):
-            self.assertEqual(self.post("arabela_admin:reservation_call", [reservation.pk],
-                                       {"answered": False, "note": "Rang", "request_id": "call-1"}).status_code, 200)
-        self.assertEqual(CallLog.objects.filter(reservation=reservation).count(), 1)
-
 
 class NotReturnedTests(Base):
     def overdue(self, days=10):
@@ -214,6 +208,12 @@ class NotReturnedTests(Base):
         UserProfile.objects.filter(pk=profile.pk).update(permissions="report_not_returned")
         response = self.post("arabela_admin:item_not_returned", [item.pk], body)
         self.assertEqual(response.status_code, 200, response.content)
+
+    def test_the_report_window_shows_the_cellphone_number_to_call(self):
+        _, item = self.overdue(days=9)
+        self.client.force_login(self.owner)
+        facts = self.client.get(reverse("arabela_admin:item_not_returned", args=[item.pk]), {"value": "9000"}).json()
+        self.assertEqual((facts["phone"], "calls" in facts), ("09171234567", False))
 
     def test_the_replacement_takes_the_place_of_the_late_fee_and_comes_off_when_the_gown_returns(self):
         reservation, item = self.overdue(days=10)
@@ -283,8 +283,9 @@ class PageTests(Base):
         absent, [noshow] = self.booking(pickup=-4)
         self.assertEqual(self.post("arabela_admin:reservation_no_show", [absent.pk], {"items": [noshow.pk]}).status_code, 200)
         html = self.page("arabela_admin:active_reservations")
-        for words in ("Missed pick-up", "Mark as no-show", "Log call"):
+        for words in ("Missed pick-up", "Mark as no-show"):
             self.assertIn(words, html)
+        self.assertNotIn("Log call", html)
         self.client.force_login(self.owner)
         history = self.page("arabela_admin:rental_history")
         for words in ("No-show", "Not returned", "Gown came back", "Allow bookings again"):
@@ -305,7 +306,7 @@ class PageTests(Base):
     def test_the_agreement_says_the_rules_and_downloads_as_a_pdf(self):
         self.client.logout()
         html = self.page("gowns:terms_and_conditions")
-        for words in ("1:00 PM to 5:00 PM", "Booked 10 days or more", "Booked 9 days or fewer", "Within 24 hours of booking", "no-show",
+        for words in ("1:00 PM to 7:00 PM", "Booked 10 days or more", "Booked 9 days or fewer", "Within 24 hours of booking", "no-show",
                       "seven (7) or more days overdue", reverse("gowns:terms_and_conditions_pdf"), "Download PDF"):
             self.assertIn(words, html)
         response = self.client.get(reverse("gowns:terms_and_conditions_pdf"))

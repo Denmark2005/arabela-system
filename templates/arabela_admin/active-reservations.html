@@ -1721,13 +1721,12 @@
                       </div>
                       {% endif %}
 
-                      {% if r.missed_days or r.report_due or r.customer_marks or r.call_words %}
-                      <!-- What needs doing about this booking: a missed pick-up, a gown long overdue, this customer's history and the calls made. -->
+                      {% if r.missed_days or r.report_due or r.customer_marks %}
+                      <!-- What needs doing about this booking: a missed pick-up, a gown long overdue, and this customer's history. -->
                       <div class="ar-alerts">
                         {% if r.missed_days %}<p class="ar-alert ar-alert--missed"><b>Pick-up missed: {{ r.missed_days }} day{{ r.missed_days|pluralize }}</b>{% if r.missed_event_passed %} &middot; Event passed{% endif %}</p>{% endif %}
                         {% if r.report_due %}<p class="ar-alert ar-alert--late"><b>7 or more days overdue.</b> Call the customer, or report the gown as not returned (More).</p>{% endif %}
                         {% for mark in r.customer_marks %}<p class="ar-alert ar-alert--mark">{{ mark }}</p>{% endfor %}
-                        {% if r.call_words %}<p class="ar-alert ar-alert--call">{{ r.call_words }}</p>{% endif %}
                       </div>
                       {% endif %}
 
@@ -1870,10 +1869,6 @@
                               data-rest="{% if item.has_rest %}1{% else %}0{% endif %}" data-deposit-paid="{{ r.fee_deposit_paid|floatformat:'2u' }}" data-deposit="{{ r.fee_deposit_basis|floatformat:'2u' }}" data-fee-others="{{ item.fee_others|floatformat:'2u' }}"
                               data-rate="{{ r.late_fee_per_day }}" data-free-pickup="{{ item.free_pickup_date|date:'Y-m-d' }}" data-free-return="{{ item.free_return_date|date:'Y-m-d' }}" data-return-floor="{{ item.return_floor|date:'Y-m-d' }}" data-rental="{{ item.rental_date|date:'Y-m-d' }}" data-return="{{ item.return_date|date:'Y-m-d' }}"
                               data-orig-pickup="{{ item.scheduled_pickup|date:'Y-m-d' }}" data-orig-return="{{ item.scheduled_return|date:'Y-m-d' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 13.5v3M12 19h.01"/></svg>Set new event date</button>
-                            {% endif %}
-                            {% if item.missed or item.effective_stage == "Overdue" %}
-                            <button type="button" class="call-open ar-ib ar-lb" title="Log call" aria-label="Log a call to {{ r.display_customer_name }}" data-url="{% url 'arabela_admin:reservation_call' r.id %}"
-                              data-customer="{{ r.display_customer_name }}" data-phone="{{ r.phone }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Log call</button>
                             {% endif %}
                             {% include "arabela_admin/partials/ar_booking_buttons.html" with part="receipt" %}
                             <span class="ar-sp"></span>

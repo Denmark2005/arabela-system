@@ -159,10 +159,10 @@ class CheckUnitTests(Base):
         gone = make_gown(6, status=Gown.Status.OUT_OF_STOCK)
         self.assertEqual(availability.check_unit(gone, self.event)["reason"], availability.OUT_OF_STOCK)
 
-    def test_past_dates_and_the_five_pm_rule(self):
+    def test_past_dates_and_the_seven_pm_rule(self):
         gown = make_gown(7)
         self.assertEqual(availability.check_unit(gown, self.today - timedelta(days=1))["reason"], availability.PAST)
-        evening = timezone.localtime().replace(hour=18, minute=0)
+        evening = timezone.localtime().replace(hour=20, minute=0)
         self.assertEqual(availability.check_unit(gown, self.today, now=evening)["reason"], availability.CLOSED)
         # ...but a customer standing at the counter can take it now, whatever the hour.
         taken = availability.check_unit(gown, self.today, picked_up_on=self.today, now=evening)
@@ -558,7 +558,7 @@ class EverywhereElseTests(Base):
         self.assertFalse(CustomerMessage.objects.exists())
 
     def test_mark_picked_up_on_the_day(self):
-        # Booked in the morning (before the shop's 5 PM pick-up cut-off), so the pick-up is planned for today.
+        # Booked in the morning (before the shop's 7 PM pick-up cut-off), so the pick-up is planned for today.
         morning = timezone.localtime().replace(hour=10, minute=0, second=0, microsecond=0)
         with patch("gowns.availability.now_local", return_value=morning):
             reservation, _ = self.walk_in(event=self.today + timedelta(days=2))
@@ -868,15 +868,15 @@ class EventDateCalendarTests(Base):
         clean = make_gown(310)
         self.assertIn("free", self.assert_same_as_check(clean, now=morning, takes_now=True, picked_up_on=self.today))
 
-    def test_the_same_after_five_pm_and_taking_it_now_then(self):
+    def test_the_same_after_seven_pm_and_taking_it_now_then(self):
         gown = self.busy_gown(302)
-        evening = timezone.localtime().replace(hour=18, minute=0, second=0, microsecond=0)
+        evening = timezone.localtime().replace(hour=20, minute=0, second=0, microsecond=0)
         self.assert_same_as_check(gown, now=evening)
         self.assert_same_as_check(gown, now=evening, takes_now=True, picked_up_on=self.today)
         with patch("gowns.availability.now_local", return_value=evening):
             days = self.client.get(self.url(gown, self.today.strftime("%Y-%m"))).json()["days"]
         self.assertEqual(days[self.today.isoformat()]["reason"], availability.CLOSED)
-        self.assertIn("5:00 PM", days[self.today.isoformat()]["why"])
+        self.assertIn("7:00 PM", days[self.today.isoformat()]["why"])
 
     def test_the_owner_may_look_back_and_record_an_earlier_pick_up(self):
         gown = self.busy_gown(303)
