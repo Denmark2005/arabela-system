@@ -134,8 +134,10 @@ class StartTests(Base):
         response = self.start(booking, P.BALANCE, "60000")
         self.assertEqual(response.status_code, 400)
         self.assertIn("At most ₱50,000.00", response.json()["error"])
-        self.assertIn("in parts", response.json()["error"])
-        self.assertEqual(self.start(booking, P.BALANCE, "50000").status_code, 200)
+        self.assertIn("Take cash for this one", response.json()["error"])
+        part = self.start(booking, P.BALANCE, "50000")                       # a rental balance is received in full, never in parts
+        self.assertEqual(part.status_code, 400)
+        self.assertIn("received in full: ₱60,000.00", part.json()["error"])
 
     def test_only_admin_accounts_and_only_while_online_payment_is_on(self):
         booking = self.booking()
@@ -219,17 +221,19 @@ class PaidTests(Base):
         online_checkout.confirm_attempt(attempt.pk, source="webhook")
         self.assertEqual(Payment.objects.filter(reservation=booking).count(), 1)
 
-    def test_the_balance_can_be_paid_in_parts(self):
+    def test_the_balance_is_paid_in_full(self):
         booking = self.booking()
         self.cash(booking, P.DEPOSIT, "2000")
-        attempt, _ = self.started(booking, P.BALANCE, "1000")
+        self.assertEqual(self.start(booking, P.BALANCE, "1000").status_code, 400)          # never a part of it
+        attempt, _ = self.started(booking, P.BALANCE, "3500")
         self.assertEqual(self.pay(attempt)["state"], "recorded")
-        self.assertEqual(self.stmt(booking).balance_due, D("2500"))
+        self.assertEqual(self.stmt(booking).balance_due, D("0"))
 
     def test_fees_beyond_the_deposit_can_be_paid_online(self):
         booking = self.booking(stage=ReservationItem.Stage.RETURNED, returned_on=-2, ret=-2, pickup=-6)
         self.cash(booking, P.FULL, "5500")
         payments.add_deduction(reservation_id=booking.pk, amount=D("2500"), reason="torn lace", user=self.staff)
+        self.assertEqual(self.start(booking, P.EXTRA, "100").status_code, 400)                 # never a part of it
         attempt, _ = self.started(booking, P.EXTRA, "500")
         self.assertEqual(self.pay(attempt)["state"], "recorded")
         self.assertEqual(self.stmt(booking).extra_owed, D("0"))

@@ -127,12 +127,13 @@ def start(*, request, staff, staff_name, reservation_id, purpose, amount, note="
             raise payments.PaymentError("That booking was not found. Please refresh the page.", status=404)
         if not ledger.counts_as_tracked(reservation) or reservation.status == Reservation.Status.CANCELLED:
             raise payments.PaymentError(f"This booking is {reservation.status.lower()}, so it can't take a payment.", status=409)
-        payments.check_amount(ledger.statement(Reservation.objects.get(pk=reservation.pk)), purpose, amount)
+        statement = ledger.statement(Reservation.objects.get(pk=reservation.pk))
+        payments.check_amount(statement, purpose, amount)
+        payments.check_in_full(statement, purpose, amount)
     if amount < 1:
         raise payments.PaymentError("The smallest online payment is ₱1.00. Take cash for this one.")
     if amount > max_amount():
-        parts = "Pay it in parts, or take cash." if purpose in (Payment.Purpose.BALANCE, Payment.Purpose.EXTRA) else "Take cash for this one."
-        raise payments.PaymentError(f"At most {peso(max_amount())} can be paid online at once. {parts}")
+        raise payments.PaymentError(f"At most {peso(max_amount())} can be paid online at once. Take cash for this one.")
 
     # An older payment page of this booking (a QR code, or the customer's own Pay online page) is closed first; one that turns out to be paid
     # is shown instead of opening another.

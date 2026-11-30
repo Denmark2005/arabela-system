@@ -337,7 +337,7 @@ def payment_record_view(request, pk):
     try:
         payment = payments.record_payment(
             reservation_id=pk, purpose=str(data.get("purpose") or ""), amount=amount, method=Payment.Method.CASH,
-            note=str(data.get("note") or ""), user=request.user, request_id=str(data.get("request_id") or ""))
+            note=str(data.get("note") or ""), user=request.user, request_id=str(data.get("request_id") or ""), in_full=True)
     except payments.PaymentError as exc:
         return _fail(exc)
     return _answer(pk, request, payment=_payment_json(payment, request))

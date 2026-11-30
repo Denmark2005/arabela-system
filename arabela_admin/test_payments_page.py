@@ -189,6 +189,33 @@ class RecordingTests(Base):
             self.assertEqual(self.post("payment_record", {"purpose": "Deposit", "amount": "2000", "method": "Cash", "request_id": "dbl"}, pk=booking.pk).status_code, 200)
         self.assertEqual(Payment.objects.count(), 1)
 
+    def test_the_rental_balance_is_received_in_full_never_in_parts(self):
+        booking = make_booking()
+        self.as_user(self.staff).post("payment_record", {"purpose": "Deposit", "amount": "2000", "method": "Cash"}, pk=booking.pk)
+        part = self.as_user(self.staff).post("payment_record", {"purpose": "Balance", "amount": "1000", "method": "Cash"}, pk=booking.pk)
+        self.assertEqual(part.status_code, 400, part.content)
+        self.assertIn("received in full: ₱3,500.00", part.json()["error"])
+        self.assertEqual(Payment.objects.count(), 1)
+        whole = self.as_user(self.staff).post("payment_record", {"purpose": "Balance", "amount": "3,500.00", "method": "Cash"}, pk=booking.pk)
+        self.assertEqual(whole.status_code, 200, whole.content)
+        page = self.as_user(self.staff).client.get(reverse("arabela_admin:payments")).content.decode()
+        self.assertNotIn("can be paid in parts", page)
+        self.assertNotIn("Pay the full balance", page)
+        self.assertNotIn("window.location.href = window.location.pathname", page)           # closing the window does not load the page again
+
+    def test_fees_over_the_deposit_are_received_in_full_too(self):
+        booking = make_booking(stage=ReservationItem.Stage.RETURNED, ret=-2, returned_on=-2, pickup=-6)
+        self.record(booking, P.FULL, "5500")
+        payments.add_deduction(reservation_id=booking.pk, amount=Decimal("2500"), reason="torn lace", user=self.staff)
+        part = self.as_user(self.staff).post("payment_record", {"purpose": "Extra", "amount": "100", "method": "Cash"}, pk=booking.pk)
+        self.assertEqual(part.status_code, 400, part.content)
+        self.assertIn("The extra charge is received in full: ₱500.00", part.json()["error"])
+        whole = self.as_user(self.staff).post("payment_record", {"purpose": "Extra", "amount": "500", "method": "Cash"}, pk=booking.pk)
+        self.assertEqual(whole.status_code, 200, whole.content)
+        page = self.as_user(self.staff).client.get(reverse("arabela_admin:payments")).content.decode()
+        self.assertNotIn("Receive all of it", page)
+        self.assertNotIn("in parts, or take cash", page)
+
     def test_a_half_deposit_is_refused_with_the_exact_amount_and_nothing_is_saved_or_audited(self):
         booking = make_booking()
         response = self.as_user(self.staff).post("payment_record", {"purpose": "Deposit", "amount": "1000", "method": "Cash"}, pk=booking.pk)

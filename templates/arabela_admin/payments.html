@@ -1581,7 +1581,7 @@
                   <svg class="ar-search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                   <input type="text" class="ar-search-input" x-model="search" placeholder="Search by customer, booking number or gown..." aria-label="Search payments">
                 </div>
-                <div class="ar-filters" role="group" aria-label="Show bookings by payment status">
+                <div class="ar-filters" role="group" aria-label="Show bookings by payment status" data-live-region="pay-filters">
                   <button type="button" class="ar-filter" :class="statusFilter === 'All' && !moneyPick ? 'is-on' : ''" :aria-pressed="statusFilter === 'All' && !moneyPick ? 'true' : 'false'" @click="chooseStatus('All')">All <span class="ar-n" x-text="count('All')">{{ counts.all }}</span></button>
                   <button type="button" class="ar-filter{% if counts.balance %} ar-filter--hot{% endif %}" :class="{ 'is-on': statusFilter === 'balance', 'ar-filter--hot': count('balance') > 0 }" :aria-pressed="statusFilter === 'balance' ? 'true' : 'false'" @click="chooseStatus('balance')" title="Something is still to pay"><span class="ar-dot pm-dot--balance"></span>Balance due <span class="ar-n" x-text="count('balance')">{{ counts.balance }}</span> <span class="pm-pillamt" x-text="pillAmount('balance')"></span></button>
                   <button type="button" class="ar-filter" :class="statusFilter === 'late' ? 'is-on' : ''" :aria-pressed="statusFilter === 'late' ? 'true' : 'false'" @click="chooseStatus('late')" title="A gown is past its return date: its overdue fee is growing each day"><span class="ar-dot ar-dot--overdue"></span>Overdue <span class="ar-n" x-text="count('late')">{{ counts.late }}</span></button>
@@ -1629,7 +1629,7 @@
               <div class="pm-total" x-show="totalWords() !== ''" x-cloak><span class="pm-total-words" x-text="totalWords()"></span><b class="pm-total-num" x-text="totalText()"></b></div>
               <div class="ar-count pm-countrow"><span id="ar-count" aria-live="polite"></span></div>
 
-              <div class="custom-scrollbar pm-list overflow-y-auto" style="max-height: 760px;" :class="moneyPick !== '' && 'is-money'" data-arpg=".pm-row" data-arpg-noun="bookings" data-arpg-top="off" data-arpg-count="#ar-count">
+              <div class="custom-scrollbar pm-list overflow-y-auto" style="max-height: 760px;" :class="moneyPick !== '' && 'is-money'" data-arpg=".pm-row" data-arpg-noun="bookings" data-arpg-top="off" data-arpg-count="#ar-count" data-live-region="pay-list">
                 <div class="pm-head">
                   <span>Customer</span>
                   <span>Booking no.</span>
@@ -2002,8 +2002,8 @@
                           <p class="pm-hint" style="margin-top: .45rem;">The deposit is received exactly, never in parts. Check the amount against what the customer handed over.</p>
                         </div>
                       </template>
-                      <p class="pm-hint" x-show="d.choices.kind === 'balance'">Rental balance: up to <b x-text="peso(fmt(d.choices.max))"></b>. It can be paid in parts. <button type="button" class="pm-b pm-b--small" @click="rec.amount = d.choices.max">Pay the full balance</button></p>
-                      <p class="pm-hint" x-show="d.choices.kind === 'extra'">The fees and deductions are more than the deposit. Still owed: up to <b x-text="peso(fmt(d.choices.max))"></b>. <button type="button" class="pm-b pm-b--small" @click="rec.amount = d.choices.max">Receive all of it</button></p>
+                      <p class="pm-hint" x-show="d.choices.kind === 'balance'">Rental balance: <b x-text="peso(fmt(d.choices.max))"></b></p>
+                      <p class="pm-hint" x-show="d.choices.kind === 'extra'">The fees and deductions are more than the deposit. Still owed: <b x-text="peso(fmt(d.choices.max))"></b></p>
                       <div><label for="pm-rec-amount" x-text="rec.method === 'Online' ? 'Amount to pay (pesos)' : 'Amount received (pesos)'">Amount received (pesos)</label><input id="pm-rec-amount" type="text" inputmode="decimal" class="pm-in" x-model="rec.amount" placeholder="0.00" autocomplete="off"></div>
                       <div>
                         <div class="pm-lblrow"><span class="pm-lbl">Paid by</span><details class="ht-tip"><summary aria-label="About the ways to pay" title="About the ways to pay">?</summary><div class="ht-tip-pop"><p><b>Cash:</b> type what the customer handed over, then Record payment.</p>{% if online_enabled %}<p><b>Pay online:</b> press Show payment QR. The customer scans it with their phone and pays with GCash, Maya or QR Ph; the payment and its receipt are saved by themselves.</p>{% endif %}</div></details></div>
@@ -2011,7 +2011,7 @@
                           <label :class="rec.method === 'Cash' ? 'is-on' : ''"><input type="radio" name="pm-rec-method" value="Cash" x-model="rec.method" @change="formError = ''" style="accent-color: #465fff;"> Cash</label>
                           {% if online_enabled %}<label :class="rec.method === 'Online' ? 'is-on' : ''"><input type="radio" name="pm-rec-method" value="Online" x-model="rec.method" @change="formError = ''" style="accent-color: #465fff;"> Pay online</label>{% endif %}
                         </div></div>
-                      {% if online_enabled %}<p class="pm-hint pm-warn" x-show="rec.method === 'Online' && Number(String(rec.amount).replace(/,/g, '')) > {{ online_max }}">At most &#8369;{{ online_max|floatformat:"0g" }} can be paid online at once. Pay it in parts, or take cash.</p>{% endif %}
+                      {% if online_enabled %}<p class="pm-hint pm-warn" x-show="rec.method === 'Online' && Number(String(rec.amount).replace(/,/g, '')) > {{ online_max }}">At most &#8369;{{ online_max|floatformat:"0g" }} can be paid online at once. Take cash for this one.</p>{% endif %}
                       <div><label for="pm-rec-note">Note (optional)</label><input id="pm-rec-note" type="text" class="pm-in" x-model="rec.note" maxlength="200"></div>
                     </div>
                     </div>
@@ -2148,7 +2148,7 @@
       return {
         page: 'payments', loaded: true, darkMode: false, stickyMenu: false, sidebarToggle: false, scrollTop: false,
         search: '', statusFilter: 'All', dateFrom: '', dateTo: '', datePick: 'any', dateKind: 'return', moneyPick: '',
-        openId: 0, step: 1, back: false, d: null, loading: false, loadError: '', changed: false, last: null,
+        openId: 0, step: 1, back: false, d: null, loading: false, loadError: '', changed: false, refreshSeq: 0, listTick: 0, last: null,
         busy: false, formError: '', formWhere: '', voiding: null,
         rec: { purpose: '', amount: '', method: 'Cash', note: '', rid: '' },
         ret: { amount: '', method: 'Cash', note: '', rid: '' },
@@ -2284,7 +2284,8 @@
         onDate: function (el, filter) {
           return arabelaMD.has(el, this.dateFrom, this.dateTo, this.dateKind, filter === 'late' ? 'late' : 'd');
         },
-        bookingRows: function () { return Array.prototype.slice.call(document.querySelectorAll('.pm-row')); },
+        // (listTick: the rows were drawn again, so every number added up from them is worked out again)
+        bookingRows: function () { void this.listTick; return Array.prototype.slice.call(document.querySelectorAll('.pm-row')); },
         // The number on a status button, for the chosen dates.
         count: function (filter) {
           var self = this;
@@ -2357,8 +2358,8 @@
           var c = data.choices || { kind: 'none' };
           this.rec = { purpose: '', amount: '', method: 'Cash', note: '', rid: pmUid() };
           if (c.kind === 'deposit') { this.rec.purpose = c.options[0].purpose; this.rec.amount = c.options[0].amount; }
-          else if (c.kind === 'balance') { this.rec.purpose = 'Balance'; }
-          else if (c.kind === 'extra') { this.rec.purpose = 'Extra'; }
+          else if (c.kind === 'balance') { this.rec.purpose = 'Balance'; this.rec.amount = c.max; }       // received in full
+          else if (c.kind === 'extra') { this.rec.purpose = 'Extra'; this.rec.amount = c.max; }          // received in full
           var online = data.onlineRefund && data.onlineRefund.available;
           this.ret = { amount: data.canReturn ? (online && data.onlineRefund.part ? data.onlineRefund.part : data.peso.refund_available.replace(/,/g, '')) : '', method: online ? 'PayMongo' : 'Cash', note: '', reference: '', rid: pmUid() };
           this.dec = { choice: '', amount: '', message: '' };
@@ -2375,17 +2376,36 @@
           var wasOpen = !!this.openId;
           this.openId = 0;
           if (wasOpen && this.changed) {
-            // The page reloads with the new numbers, on the same search, status and date. The hidden window keeps its data until then:
-            // emptying it after its numbers were refreshed made its parts read an empty booking (an error in the browser).
+            // No reload: the list behind was (or is now) drawn again by itself. The hidden window keeps its data until another booking is
+            // opened: emptying it after its numbers were refreshed made its parts read an empty booking (an error in the browser).
             this.payStop();
-            var keep = new URLSearchParams(window.location.search);
-            keep.delete('open'); keep.delete('pay');
-            var query = keep.toString();
-            window.location.href = window.location.pathname + (query ? '?' + query : '');
+            this.forgetOpened();
+            this.refreshList();
             return;
           }
+          if (wasOpen) { this.forgetOpened(); }
           this.d = null;          // (before the QR code is cleared: the window's own parts go away first, so nothing reads the empty booking)
           this.paySet(null);
+        },
+        // A page opened on one booking ("?open=") forgets it once the window is closed, so a later reload does not open it again.
+        forgetOpened: function () {
+          var keep = new URLSearchParams(window.location.search);
+          if (!keep.has('open') && !keep.has('pay')) { return; }
+          keep.delete('open'); keep.delete('pay');
+          var query = keep.toString();
+          window.history.replaceState(window.history.state, '', window.location.pathname + (query ? '?' + query : ''));
+        },
+        // Something was saved: the page behind the window gets the new numbers at once.
+        markChanged: function () { this.changed = true; this.refreshList(); },
+        // The list and the buttons are drawn again quietly (static/arabela_admin/live-regions.js), keeping the search, filters and page. Only if
+        // that fails once the window is closed does the page reload, so it never shows old numbers.
+        refreshList: function () {
+          var self = this, mine = ++this.refreshSeq, live = window.ArabelaLive;
+          (live ? live.refreshNow() : Promise.resolve(false)).then(function (ok) {
+            if (mine !== self.refreshSeq) { return; }                // a newer one is on its way
+            if (ok) { self.changed = false; return; }
+            if (!self.openId) { window.location.reload(); }
+          });
         },
 
         run: function (where, url, body, message) {
@@ -2393,7 +2413,7 @@
           this.busy = true; this.formError = ''; this.formWhere = where;
           var self = this;
           this.api(url, 'POST', body).then(function (data) {
-            self.busy = false; self.changed = true;
+            self.busy = false; self.markChanged();
             var printUrl = data.payment && data.payment.printUrl ? data.payment.printUrl : '';
             var shown = typeof message === 'function' ? message(data) : message;
             self.show(data.detail);
@@ -2410,7 +2430,7 @@
           if (!id) { return; }
           this.api(this.url(DETAIL, id), 'GET').then(function (data) {
             if (self.openId !== id) { return; }
-            self.show(data); self.changed = true; if (then) { then(); }
+            self.show(data); self.markChanged(); if (then) { then(); }
           }).catch(function (e) { self.formError = e.message; });
         },
         record: function () {
@@ -2451,12 +2471,12 @@
             if (!this.payTimer) { this.payTimer = window.setInterval(function () { self.payTick(); }, 1000); }
           } else {
             this.payStop();
-            this.changed = true;
+            this.markChanged();
           }
         },
         payRecorded: function (data) {
           this.payStop();
-          this.pay = null; this.changed = true;
+          this.pay = null; this.markChanged();
           if (data.detail) { this.show(data.detail); }
           this.last = { message: 'Payment received: ' + this.peso(data.amount) + ' with ' + data.paidWith + '. Receipt ' + data.receiptNumber + ' is ready to print.' + (data.test ? ' (A test payment: no real money moved.)' : ''),
             printUrl: data.paymentId ? 'receipt' : '', paymentId: data.paymentId };
@@ -2656,6 +2676,7 @@
           var self = this;
           // (a confirm pop-up on top handles its own Escape and marks it handled)
           window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && self.openId && !e.defaultPrevented) { self.close(); } });
+          window.addEventListener('arabela-region-updated', function () { self.listTick++; });
           if (OPEN_ID && /^[0-9]+$/.test(OPEN_ID)) { this.open(Number(OPEN_ID)); }
         }
       };

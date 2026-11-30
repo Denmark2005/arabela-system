@@ -109,6 +109,7 @@ ADMIN_PAGES = {
     "security_deposits": ["sd-list", "sd-filters", "sd-month"],
     "clients": ["cl-rows", "cl-filters"],
     "rental_history": ["history-summary", "history-list"],
+    "payments": ["pay-filters", "pay-list"],
 }
 
 

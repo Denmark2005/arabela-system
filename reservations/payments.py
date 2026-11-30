@@ -5,7 +5,8 @@ Everything that CHANGES the payment records goes through this module, so the rul
   * Every change runs in one transaction with the booking row LOCKED, so two staff acting on the same booking at the same moment queue
     up and the second one sees what the first one did.
   * The DEPOSIT is received exactly (the deposit the booking was made with) -- either on its own ("Deposit") or together with the rental
-    ("Paid in full"). A part of the deposit is refused. After that the rental balance may be paid in parts, never more than what is owed.
+    ("Paid in full"). A part of the deposit is refused. After that the rental balance, and fees or damage charges over the deposit, are received
+    IN FULL too, in cash or by the shop's QR code (check_in_full); never more than what is owed.
     Booked extra days that cost more than the deposit (a booking that pays those right away) come in the SAME payment, kept apart on it as
     Payment.extra_part.
   * A deposit return is never more than the system says is refundable, and only once every gown is back.
@@ -663,14 +664,30 @@ def check_amount(statement, purpose, amount):
         raise PaymentError("Choose what this payment is for. If this page has been open for a while, refresh it.")
 
 
+def check_in_full(statement, purpose, amount):
+    """What staff take from a customer (cash, or the shop's QR code) for the rental balance, or for fees and damage over the deposit, is all of
+    it: raises PaymentError for a part. Money that already arrived online is saved as it came (record_online_payment), whatever the booking owes
+    by then."""
+    if purpose == Payment.Purpose.BALANCE:
+        what, due = "The rental balance", statement.rental_unpaid
+    elif purpose == Payment.Purpose.EXTRA:
+        what, due = "The extra charge", statement.extra_owed
+    else:
+        return                                  # the deposit is checked exactly by check_amount
+    if amount != due:
+        raise PaymentError(f"{what} is received in full: {peso(due)}. A part of it can't be received.")
+
+
 def _over_part(before, purpose):
     """The part of a deposit (or paid-in-full) payment that pays booked extra days over the deposit."""
     return before.over_with_deposit if purpose in (Payment.Purpose.DEPOSIT, Payment.Purpose.FULL) else ZERO
 
 
-def record_payment(*, reservation_id, purpose, amount, method, reference="", note="", user=None, request_id="", now=None, tell=True):
+def record_payment(*, reservation_id, purpose, amount, method, reference="", note="", user=None, request_id="", now=None, tell=True,
+                   in_full=False):
     """Save a payment received at the shop. Returns the Payment (an earlier one when `request_id` was already used). `tell=False`: the caller
-    sends its own notice (a date change request tells the payment and the new dates together)."""
+    sends its own notice (a date change request tells the payment and the new dates together). `in_full`: staff typed it at the counter, so a
+    rental balance or an extra charge has to be the whole of it (check_in_full)."""
     now = now or timezone.now()
     request_id = (request_id or "")[:40] or None
     method, digits = _method_and_reference(method, reference)
@@ -691,6 +708,8 @@ def record_payment(*, reservation_id, purpose, amount, method, reference="", not
         ensure_rows(reservation)
         before = ledger.statement(_fresh(reservation.pk))
         check_amount(before, purpose, amount)
+        if in_full:
+            check_in_full(before, purpose, amount)
 
         if digits:
             used = _reference_in_use(digits, reservation)
