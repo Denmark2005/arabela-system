@@ -3,8 +3,8 @@
 What the shop decided:
   * The pick-up can move EARLIER or LATER (today up to 60 days ahead); a pick-up after the current return date needs the new return date in the same request, and both
     are saved together or not at all. The return can only move later.
-  * The customer's event day stays as they chose it, except when it is no longer between the pick-up and the return: a pick-up moved past it comes with the new
-    event day (in the same request), and a booking already like that can be given one on its own.
+  * Staff may change the customer's event day at any time until the gown is back, to a day between the pick-up and the return the change ends with: an event
+    outside the dates as they are comes with the new pick-up or return (in the same request), and a pick-up moved past the event day comes with the new one.
   * The late fee (₱200 per gown per day) always counts the days after the ORIGINAL return date. Neither the pick-up nor the event date changes it, and early pick-up is free.
   * Never a double booking: the new days must be free of every other booking and block, and when the RETURN moves, the gown's rest days after it (5) must stay clear of a
     later booking; the gown's rest block moves with the return unless an admin released it, which is respected.
@@ -24,7 +24,7 @@ from accounts.models import AuditLog
 from arabela_admin import views as views_module
 from gowns.models import COOLDOWN_DAYS, Gown, GownUnavailability
 from reservations import ledger
-from reservations.models import Payment, Reservation, ReservationItem, ReservationStatusEvent
+from reservations.models import DateChangeRequest, Payment, Reservation, ReservationItem, ReservationStatusEvent
 from reservations.test_ledger import pay
 
 User = get_user_model()
@@ -375,15 +375,36 @@ class EventDateTests(DateBase):
         self.assertEqual(self.change(it, self.day(16), self.day(18), event=self.day(19)).status_code, 400)
         self.assertEqual(self.change(it, self.day(16), self.day(18), event=self.day(18)).status_code, 200)
 
-    def test_an_event_day_inside_the_rental_stays_as_it_is(self):
+    def test_the_event_day_can_be_changed_on_its_own_inside_the_rental(self):
         it = self.item(10, 14, event_date=self.day(12))
-        for body in ({"event": self.day(13)}, {"pickup": self.day(11), "event": self.day(13)}):
-            with self.subTest(body=sorted(body)):
-                refused = self.change(it, body.get("pickup"), event=body["event"])
-                self.assertEqual(refused.status_code, 400)
-                self.assertIn("already between the pick-up and the return", refused.json()["error"])
+        response = self.change(it, event=self.day(13))
+        self.assertEqual(response.status_code, 200, response.content)
         it.refresh_from_db()
-        self.assertEqual((it.rental_date, it.event_date), (self.day(10), self.day(12)))
+        self.assertEqual((it.rental_date, it.return_date, it.event_date), (self.day(10), self.day(14), self.day(13)))
+        self.assertEqual((it.original_rental_date, it.original_return_date), (None, None))
+        self.assertEqual(self.events(it), [f"{it.gown_name} event date changed"])
+        self.assertEqual(AuditLog.objects.get(action="item.change_dates").details["event date"], [self.day(12).isoformat(), self.day(13).isoformat()])
+
+    def test_the_same_event_day_alone_is_nothing_to_save_and_beside_another_change_is_ignored(self):
+        it = self.item(10, 14, event_date=self.day(12))
+        refused = self.change(it, event=self.day(12))
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("The event is already on", refused.json()["error"])
+        self.assertEqual(self.change(it, self.day(11), event=self.day(12)).status_code, 200)
+        it.refresh_from_db()
+        self.assertEqual((it.rental_date, it.event_date), (self.day(11), self.day(12)))
+        self.assertEqual(self.events(it), [f"{it.gown_name} pick-up date changed"])
+
+    def test_an_event_day_outside_the_rental_needs_the_pick_up_or_the_return_with_it(self):
+        it = self.item(10, 14, event_date=self.day(12))
+        for outside in (8, 17):
+            with self.subTest(event=outside):
+                refused = self.change(it, event=self.day(outside))
+                self.assertEqual(refused.status_code, 400)
+                self.assertIn("The new event date must be between the pick-up", refused.json()["error"])
+        it.refresh_from_db()
+        self.assertEqual((it.rental_date, it.return_date, it.event_date), (self.day(10), self.day(14), self.day(12)))
+        self.assertEqual(self.events(it), [])
 
     def test_a_booking_already_like_that_can_be_given_a_new_event_day_on_its_own(self):
         it = self.item(16, 18, event_date=self.day(12))                      # the pick-up was moved past the event day before it moved with it
@@ -399,7 +420,7 @@ class EventDateTests(DateBase):
         self.assertEqual(self.events(it), [f"{it.gown_name} event date changed"])
         row = AuditLog.objects.get(action="item.change_dates")
         self.assertEqual(row.details["event date"], [self.day(12).isoformat(), self.day(17).isoformat()])
-        self.assertEqual(self.change(it, event=self.day(18)).status_code, 400)                          # it is inside now, so it stays
+        self.assertEqual(self.change(it, event=self.day(18)).status_code, 200)                          # inside now, and it can still be changed
 
     def test_a_gown_that_is_out_can_be_given_its_new_event_day(self):
         it = self.item(-3, 4, stage=STAGE.RESERVED, picked_up_on=self.day(-3), event_date=self.day(-5))
@@ -430,6 +451,101 @@ class EventDateTests(DateBase):
                 self.assertEqual(response.status_code, 400)
         it.refresh_from_db()
         self.assertEqual(it.event_date, self.day(12))
+
+
+class EventAnyTimeTests(DateBase):
+    """The shop's examples: booked pick-up day 11, event day 13, return day 15, so the free days are 11 to 15 and stay so whatever is changed."""
+
+    def booked(self, **extra):
+        extra.setdefault("event_date", self.day(13))
+        return self.item(11, 15, rest=True, free_pickup_date=self.day(11), free_return_date=self.day(15), original_rental_date=self.day(11),
+                         original_return_date=self.day(15), **extra)
+
+    def fee(self, item):
+        booking = Reservation.objects.prefetch_related("items", "payments", "deductions", "receipt_records").get(pk=item.reservation_id)
+        return ledger.statement(booking, self.today).late_fee
+
+    def test_each_example_costs_only_the_days_outside_the_free_days(self):
+        # (new pick-up, new event, new return, fee)
+        for pickup, event, ret, fee in ((None, 12, None, 0), (None, 15, None, 0), (8, 8, None, 600), (7, 8, None, 800), (None, 17, 19, 800),
+                                        (None, 17, 17, 400), (9, 10, 18, 1000)):
+            with self.subTest(pickup=pickup, event=event, ret=ret):
+                it = self.booked()
+                response = self.change(it, self.day(pickup) if pickup else None, self.day(ret) if ret else None, event=self.day(event))
+                self.assertEqual(response.status_code, 200, response.content)
+                it.refresh_from_db()
+                self.assertEqual((it.rental_date, it.event_date, it.return_date), (self.day(pickup or 11), self.day(event), self.day(ret or 15)))
+                self.assertEqual((it.free_pickup_date, it.free_return_date), (self.day(11), self.day(15)))
+                self.assertEqual(self.fee(it), D(fee))
+
+    def test_moving_everything_back_inside_takes_the_fee_away(self):
+        it = self.booked()
+        self.assertEqual(self.change(it, self.day(7), event=self.day(8)).status_code, 200)
+        self.assertEqual(self.fee(it), D(800))
+        self.assertEqual(self.change(it, self.day(12), event=self.day(13)).status_code, 200)
+        self.assertEqual(self.fee(it), D(0))
+        self.assertEqual(self.change(it, ret=self.day(19), event=self.day(17)).status_code, 200)
+        self.assertEqual(self.fee(it), D(800))
+        self.assertEqual(self.change(it, ret=self.day(15), event=self.day(13)).status_code, 200)
+        self.assertEqual(self.fee(it), D(0))
+        block = self.rest_block(it)
+        self.assertEqual((block.start_date, block.end_date), (self.day(16), self.day(15 + COOLDOWN_DAYS)))
+
+    def test_the_return_never_goes_before_the_last_free_day_even_with_a_new_event(self):
+        it = self.booked()
+        refused = self.change(it, ret=self.day(13), event=self.day(12))
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("returning by then is free", refused.json()["error"])
+        it.refresh_from_db()
+        self.assertEqual((it.return_date, it.event_date), (self.day(15), self.day(13)))
+
+    def test_another_booking_on_those_days_stops_the_whole_change(self):
+        gown = self.gown()
+        it = self.booked(gown=gown)
+        self.item(5, 7, gown=gown, name="Earlier Customer")
+        self.item(22, 24, gown=gown, name="Later Customer")
+        for body in ((self.day(7), None, self.day(8)), (None, self.day(18), self.day(17))):
+            with self.subTest(event=body[2]):
+                refused = self.change(it, body[0], body[1], event=body[2])
+                self.assertEqual(refused.status_code, 409, refused.content)
+        it.refresh_from_db()
+        self.assertEqual((it.rental_date, it.event_date, it.return_date), (self.day(11), self.day(13), self.day(15)))
+        self.assertEqual(self.change(it, event=self.day(12)).status_code, 200)               # the event alone holds no more days
+
+    def test_a_gown_that_is_out_can_move_its_event_and_return_but_not_go_before_its_pick_up(self):
+        it = self.item(-2, 4, stage=STAGE.RESERVED, picked_up_on=self.day(-2), event_date=self.day(1), free_pickup_date=self.day(-1),
+                       free_return_date=self.day(3))
+        self.assertEqual(self.change(it, event=self.day(-3)).status_code, 400)
+        self.assertEqual(self.change(it, ret=self.day(8), event=self.day(7)).status_code, 200)
+        it.refresh_from_db()
+        self.assertEqual((it.rental_date, it.event_date, it.return_date), (self.day(-2), self.day(7), self.day(8)))
+
+    def test_a_fee_over_the_deposit_asks_for_payment_and_saves_nothing(self):
+        it = self.booked()
+        Reservation.objects.filter(pk=it.reservation_id).update(pays_over_deposit=True)
+        pay(it.reservation, Payment.Purpose.DEPOSIT, "2000")
+        response = self.change(it, ret=self.day(30), event=self.day(28))                     # 15 days = 3,000, over the 2,000 deposit
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual((response.json()["needsPayment"], response.json()["amount"]), (True, "1,000.00"))
+        sent = self.client.post(reverse("arabela_admin:reservation_item_request_payment", args=[it.id]),
+                                data=json.dumps({"return": self.day(30).isoformat(), "event": self.day(28).isoformat()}), content_type="application/json")
+        self.assertEqual(sent.status_code, 200, sent.content)
+        it.refresh_from_db()
+        self.assertEqual((it.event_date, it.return_date), (self.day(13), self.day(15)))
+        row = DateChangeRequest.objects.get(item=it)
+        self.assertEqual((row.want_return, row.want_event), (self.day(30), self.day(28)))
+        self.assertEqual(self.change(it, event=self.day(14)).status_code, 200)               # an event change closes the waiting request
+        row.refresh_from_db()
+        self.assertEqual(row.status, DateChangeRequest.Status.CLOSED)
+
+    def test_the_window_opens_the_event_row_for_every_gown_that_is_not_back(self):
+        it = self.booked()
+        html = re.sub(r"\s+", " ", self.client.get(reverse("arabela_admin:active_reservations")).content.decode())
+        button = re.search(r'data-kind="pickup" data-item-id="%d".{0,400}?data-allow-event="(\d)"' % it.id, html)
+        self.assertEqual(button.group(1), "1")
+        for needle in ("function stillNeeded(", "resv-cal-pickup-next", "Change event date", "Choose the new pick-up date"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, html)
 
 
 # ---------------------------------------------------------------- what the page shows

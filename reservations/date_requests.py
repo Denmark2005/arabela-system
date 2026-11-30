@@ -238,7 +238,7 @@ def create(item_id, *, want_pickup, want_return, want_event=None, user=None):
         close(reservation.pk, status=S.REPLACED, note="Replaced by a newer request.", tell_customer=False)
         rest = COOLDOWN_DAYS if getattr(item, "auto_cooldown_block", None) is not None else 0
         request = DateChangeRequest.objects.create(
-            reservation=reservation, item=item, gown_id=item.gown_id, want_pickup=want_pickup, want_return=want_return, want_event=want_event,
+            reservation=reservation, item=item, gown_id=item.gown_id, want_pickup=want_pickup, want_return=want_return, want_event=plan["want_event"],
             from_pickup=item.rental_date, from_return=item.return_date, hold_start=plan["pickup"], hold_end=plan["return"] + timedelta(days=rest),
             amount=due, requested_by=user if getattr(user, "pk", None) else None,
             requested_by_name=staff_display_name(user) if user is not None else "", created_at=now, expires_at=expiry_for(plan, now))

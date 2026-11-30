@@ -235,9 +235,9 @@ class GownDatesTests(ListBase):
         _, html = self.page()
         self.assertEqual(html.count('title="Change dates"'), 2)
         buttons = re.findall(r'(?s)data-kind="(\w+)" data-item-id="(\d+)".*?data-allow-pickup="(\d)" data-allow-return="(\d)" data-allow-event="(\d)"', html)
-        self.assertEqual(buttons, [("return", str(items[1].id), "0", "1", "0"), ("pickup", str(items[0].id), "1", "1", "0")]
+        self.assertEqual(buttons, [("return", str(items[1].id), "0", "1", "1"), ("pickup", str(items[0].id), "1", "1", "1")]
                          if buttons and buttons[0][1] == str(items[1].id) else
-                         [("pickup", str(items[0].id), "1", "1", "0"), ("return", str(items[1].id), "0", "1", "0")])
+                         [("pickup", str(items[0].id), "1", "1", "1"), ("return", str(items[1].id), "0", "1", "1")])
 
     def test_odd_old_rows_never_break_the_page(self):
         empty = Reservation.objects.create(customer_name="No Gowns", status=Reservation.Status.CONFIRMED, payment_method="Cash",

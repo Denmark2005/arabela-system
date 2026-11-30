@@ -1808,10 +1808,10 @@
                               data-preview-url="{% url 'arabela_admin:reservation_item_return_preview' item.id %}" data-save-url="{% url 'arabela_admin:reservation_item_mark_returned' item.id %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Mark as returned</button>
                             {% endif %}
                             {% if item.may_change_pickup or item.may_change_return %}
-                            <!-- One window for the pick-up, the return and (when it has to move) the event day. -->
+                            <!-- One window for the pick-up, the event and the return. -->
                             <button type="button" class="resv-change-date-btn ar-ib ar-lb" title="Change dates" aria-label="Change the dates of {{ item.gown_name }}"
                               data-kind="{{ item.date_step }}" data-item-id="{{ item.id }}"{% if item.date_step == "return" %} data-out="{% if item.stage != 'Pick-up' %}1{% else %}0{% endif %}"{% endif %} data-event-day="{{ item.effective_event_date|date:'Y-m-d' }}"{% if item.date_step != "return" %} data-out="{% if item.stage != 'Pick-up' %}1{% else %}0{% endif %}"{% endif %}
-                              data-allow-pickup="{{ item.may_change_pickup|yesno:'1,0' }}" data-allow-return="{{ item.may_change_return|yesno:'1,0' }}" data-allow-event="{{ item.event_off|yesno:'1,0' }}"
+                              data-allow-pickup="{{ item.may_change_pickup|yesno:'1,0' }}" data-allow-return="{{ item.may_change_return|yesno:'1,0' }}" data-allow-event="{{ item.may_change_return|yesno:'1,0' }}"
                               data-gown="{{ item.gown_name }}" data-customer="{{ r.display_customer_name }}" data-ref="{{ r.reference_code }}"
                               data-orig-pickup="{{ item.scheduled_pickup|date:'Y-m-d' }}" data-orig-return="{{ item.scheduled_return|date:'Y-m-d' }}"
                               data-rest="{% if item.has_rest %}1{% else %}0{% endif %}" data-rate="{{ r.late_fee_per_day }}" data-free-pickup="{{ item.free_pickup_date|date:'Y-m-d' }}" data-free-return="{{ item.free_return_date|date:'Y-m-d' }}" data-return-floor="{{ item.return_floor|date:'Y-m-d' }}"
@@ -2268,24 +2268,20 @@
       rwReturnFocus = null;
     }
     function pickDateStep(step) {
-      var st = calState;
-      if (!st || !calButton || step === st.kind) return;
-      if (step === 'return' && st.kind === 'pickup' && st.chosen) { goToReturnStep(); return; }
-      if (step === 'pickup' && st.kind === 'return' && st.newPickup) { backToPickupStep(); return; }
-      openChangeCalendar(calButton, step);
+      if (!calState || !calButton || step === calState.kind) return;
+      goToStep(step);
     }
     function rwEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
     function paintDateWindow() {
       var st = calState;
       if (!st || !calButton || !dateWindowOpen()) return;
       var d = calButton.dataset;
-      var pick = st.kind === 'pickup' ? st.chosen : st.newPickup;
-      var back = st.kind === 'return' ? st.chosen : st.newReturn;
-      var day = st.kind === 'event' ? st.chosen : null;
+      var chosen = draftOf(st), need = stillNeeded(st);
+      var pick = chosen.pickup, back = chosen.back, day = chosen.event;
       var rows = [
-        { step: 'pickup', name: 'Pick-up', now: st.curPickup, next: pick, open: d.allowPickup === '1', need: false, closed: 'Gown is out' },
-        { step: 'event', name: 'Event', now: st.curEvent, next: day, open: d.allowEvent === '1' || st.kind === 'event', need: needsEvent(st, pick), closed: 'No change' },
-        { step: 'return', name: 'Return', now: st.curReturn, next: back, open: d.allowReturn === '1', need: !!pick && pick > st.curReturn, closed: 'No change' }
+        { step: 'pickup', name: 'Pick-up', now: st.curPickup, next: pick, open: d.allowPickup === '1', need: need === 'pickup', closed: 'Gown is out' },
+        { step: 'event', name: 'Event', now: st.curEvent, next: day, open: d.allowEvent === '1' || st.kind === 'event', need: need === 'event', closed: 'No change' },
+        { step: 'return', name: 'Return', now: st.curReturn, next: back, open: d.allowReturn === '1', need: need === 'return', closed: 'No change' }
       ];
       var table = document.getElementById('rw-table');
       table.textContent = '';
@@ -2299,9 +2295,9 @@
         line.disabled = !row.open;
         line.setAttribute('aria-pressed', row.step === st.kind ? 'true' : 'false');
         var words, tone;
-        if (row.next) { words = arShort(row.next); tone = 'is-set'; }
+        if (row.need && row.step !== st.kind) { words = 'Needs a new day'; tone = 'is-need'; }
+        else if (row.next) { words = arShort(row.next); tone = 'is-set'; }
         else if (row.step === st.kind) { words = 'Choose a day'; tone = 'is-need'; }
-        else if (row.need) { words = 'Needs a new day'; tone = 'is-need'; }
         else { words = row.open ? 'No change' : row.closed; tone = 'is-same'; }
         line.appendChild(rwEl('b', '', row.name));
         line.appendChild(rwEl('span', 'rw-now', row.now ? arShort(row.now) : '—'));
@@ -2527,14 +2523,14 @@
     }
 
     // ---- The change calendar ------------------------------------------------------------------
-    // Three steps share one calendar.
-    //   'pickup': the customer wants a different pick-up day -- EARLIER or LATER, any free day from today up to PICKUP_MAX_DAYS ahead. A day after the
-    //             current return date also needs a new return date, so the calendar goes on to the 'return' step and Save waits for it. A day after the
-    //             event date also needs a new event date: the 'event' step comes next, and Save waits for it.
+    // Three steps share one calendar. The three days stay in order -- pick-up, event, return -- and Save waits until they are.
+    //   'pickup': the customer wants a different pick-up day -- EARLIER or LATER, any free day from today up to PICKUP_MAX_DAYS ahead, never after a new
+    //             event day already chosen. A day after the return also needs a new return date; a day after the event date a new event date.
     //   'return': a later day, or an earlier one again (a date saved by mistake, or fewer days) -- never before the free return day of a free-days
     //             booking or the return first booked of an older one, never before the pick-up, the event or today.
-    //   'event':  a day from the (new) pick-up to the (new) return -- after a pick-up moved past the event, or on its own ("Set new event date").
-    //             The event date never changes any fee.
+    //   'event':  any day, at any time until the gown is back. Between the pick-up and the return nothing else is needed; an earlier day asks for the new
+    //             pick-up next, a later one for the new return (only days with a free one can be tapped). Asked for AFTER a new pick-up or return
+    //             ("Choose the new event date"), it is a day between them. The event date never changes any fee: the free days stay as first booked.
     // A day is only clickable if the gown is free for the WHOLE stretch the booking would then cover -- the same overlap test the server runs
     // (_schedule_conflict) -- and, for a return, if the gown's REST days after it (while it still has its rest block) stay clear of a later booking.
     // Days that are taken are faded and say who has the gown. The server decides everything again; this only greys out what it would refuse.
@@ -2550,10 +2546,28 @@
       event: { soft: 'background:#D1FADF;color:#05603A;', strong: 'background:#039855;color:#ffffff;' }
     };
 
-    // A pick-up after the event date needs a new event date.
-    function needsEvent(state, pickup) { return !!pickup && !!state.curEvent && pickup > state.curEvent; }
+    var DRAFT = { pickup: 'newPickup', event: 'newEvent', 'return': 'newReturn' };
     function eventFrom(state) { return state.newPickup || state.curPickup; }
     function eventTo(state) { return state.newReturn || state.curReturn; }
+    // The days chosen so far, the one being chosen included (null = that day stays as it is).
+    function draftOf(state) {
+      return {
+        pickup: state.kind === 'pickup' ? state.chosen : state.newPickup,
+        event: state.kind === 'event' ? state.chosen : state.newEvent,
+        back: state.kind === 'return' ? state.chosen : state.newReturn
+      };
+    }
+    // The day still to be chosen before the change can be saved: 'pickup', 'event', 'return', or '' when nothing is missing. A new event day asks
+    // for the pick-up or the return to move around it; a pick-up (or return) moved past the event asks for a new event day.
+    function stillNeeded(state) {
+      var d = draftOf(state);
+      var from = d.pickup || state.curPickup, to = d.back || state.curReturn;
+      if (d.event && d.event < from) return 'pickup';
+      if (d.event && d.event > to) return 'return';
+      if (from > to) return 'return';
+      if (!d.event && state.curEvent && ((d.pickup && d.pickup > state.curEvent) || (d.back && d.back < state.curEvent))) return 'event';
+      return '';
+    }
 
     function pesos(n) { return '₱' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 
@@ -2580,19 +2594,45 @@
       return h.label + ' starts ' + fmtShort(h.start) + ' and the gown needs ' + REST_DAYS + ' rest days after the return. Latest return: ' + fmtShort(shiftIso(h.start, -(REST_DAYS + 1))) + '.';
     }
 
-    function dayInfo(state, iso) {
-      var h;
-      if (state.kind === 'event') {
+    function takenWhy(h) { return h.label + ' has this gown ' + fmtShort(h.start) + ' – ' + fmtShort(h.end); }
+
+    // An event day: inside the dates as they are it needs nothing else; before the pick-up it needs a free earlier pick-up, after the return a free
+    // later return (the closest one is tested: a farther one would hold even more days).
+    function eventDayInfo(state, iso) {
+      if (state.eventFrom) {                                     // asked for after a new pick-up or return: a day between them
         if (iso < eventFrom(state) || iso > eventTo(state) || iso === state.curEvent) return { ok: false, why: '' };
         return { ok: true, why: '' };
       }
+      if (iso === state.curEvent) return { ok: false, why: '' };
+      if (iso >= state.curPickup && iso <= state.curReturn) return { ok: true, why: '' };
+      var h;
+      if (iso < state.curPickup) {
+        if (iso < TODAY) return { ok: false, why: 'Already passed' };
+        if (!state.canPickup) return { ok: false, why: 'Before the pick-up, and the gown is already out' };
+        h = holdClash(state, iso < state.lastPickup ? iso : state.lastPickup, state.curReturn);
+        return h ? { ok: false, why: takenWhy(h) } : { ok: true, why: '' };
+      }
+      if (iso > state.lastReturn) return { ok: false, why: 'Too far away' };
+      var back = iso < TODAY ? TODAY : iso;
+      if (state.returnFloor && back < state.returnFloor) back = state.returnFloor;
+      h = holdClash(state, state.curPickup, back);
+      if (h) return { ok: false, why: takenWhy(h) };
+      h = restClash(state, back);
+      return h ? { ok: false, why: restWhy(h) } : { ok: true, why: '' };
+    }
+
+    function dayInfo(state, iso) {
+      var h;
+      if (state.kind === 'event') return eventDayInfo(state, iso);
       if (state.kind === 'pickup') {
         if (iso < TODAY) return { ok: false, why: 'Already passed' };
         if (iso === state.curPickup) return { ok: false, why: '' };
         if (iso > state.lastPickup) return { ok: false, why: 'A pick-up can be moved up to ' + PICKUP_MAX_DAYS + ' days from today.' };
-        var after = iso > state.curReturn;                       // then the return has to move too: at the very least to that same day
-        h = holdClash(state, iso, after ? iso : state.curReturn);
-        if (h) return { ok: false, why: h.label + ' has this gown ' + fmtShort(h.start) + ' – ' + fmtShort(h.end) };
+        if (state.newEvent && iso > state.newEvent) return { ok: false, why: 'After the event date (' + fmtShort(state.newEvent) + ')' };
+        var until = state.newReturn || state.curReturn;
+        var after = iso > until;                                 // then the return has to move too: at the very least to that same day
+        h = holdClash(state, iso, after ? iso : until);
+        if (h) return { ok: false, why: takenWhy(h) };
         h = after ? restClash(state, iso) : null;
         if (h) return { ok: false, why: restWhy(h) };
         return { ok: true, why: '' };
@@ -2607,7 +2647,11 @@
         return { ok: false, why: state.freeReturn ? 'Returning by ' + fmtShort(state.freeReturn) + ' is free, so the return stays on or after it'
                                                   : 'Not before the return first booked (' + fmtShort(state.returnFloor) + ')' };
       }
-      if (state.curEvent && iso < state.curEvent && !needsEvent(state, state.newPickup)) return { ok: false, why: 'Before the event date (' + fmtShort(state.curEvent) + ')' };
+      if (state.newEvent) {
+        if (iso < state.newEvent) return { ok: false, why: 'Before the event date (' + fmtShort(state.newEvent) + ')' };
+      } else if (state.curEvent && iso < state.curEvent && !(state.newPickup && state.newPickup > state.curEvent)) {
+        return { ok: false, why: 'Before the event date (' + fmtShort(state.curEvent) + '). Change the event first.' };
+      }
       if (iso > state.lastReturn) return { ok: false, why: 'Too far away' };
       h = holdClash(state, from, iso);
       if (h) return { ok: false, why: h.label + ' has this gown ' + fmtShort(h.start) + ' – ' + fmtShort(h.end) };
@@ -2652,8 +2696,9 @@
 
       var title = document.createElement('p');
       title.className = 'mb-2 text-theme-sm font-semibold text-gray-800 dark:text-white/90';
-      title.textContent = st.kind === 'event' ? (st.eventFrom ? 'Choose the new event date' : 'Set new event date')
-        : st.kind === 'pickup' ? 'Change pick-up date' : (st.newPickup ? 'Choose the return date' : 'Change return date');
+      var eventOff = !!st.curEvent && (st.curEvent < st.curPickup || st.curEvent > st.curReturn);
+      title.textContent = st.kind === 'event' ? (st.eventFrom ? 'Choose the new event date' : (eventOff ? 'Set new event date' : 'Change event date'))
+        : st.kind === 'pickup' ? 'Change pick-up date' : (st.newPickup || st.newEvent ? 'Choose the return date' : 'Change return date');
       root.appendChild(title);
 
       var nav = document.createElement('div');
@@ -2690,6 +2735,7 @@
         var current = st.kind === 'event' ? st.curEvent : (st.kind === 'pickup' ? st.curPickup : st.curReturn);
         if (iso === st.chosen) style += colors.strong;
         else if (st.kind === 'return' && st.newPickup && iso === st.newPickup) style += CAL_COLORS.pickup.strong;
+        else if (st.kind !== 'event' && st.newEvent && iso === st.newEvent) style += CAL_COLORS.event.strong;
         else if (inRange) style += givesUp ? 'background:rgba(152,162,179,.30);' : colors.soft;
         else if (iso === current) style += 'border:1px solid #98A2B3;';
         if (info.ok) {
@@ -2701,7 +2747,7 @@
           cell.className = 'text-gray-400';
           cell.disabled = true;
           if (!inRange && iso !== current && iso !== st.newPickup) style += 'opacity:0.35;';
-          if (info.why) { style += 'text-decoration:line-through;cursor:not-allowed;'; cell.title = info.why; }
+          if (info.why) { style += (inRange ? '' : 'text-decoration:line-through;') + 'cursor:not-allowed;'; cell.title = info.why; }     // a highlighted day isn't struck out
           else { style += 'cursor:default;'; }
         }
         if (st.kind === 'event' && iso !== st.chosen) {          // the two ends of the rental: pick-up amber, return blue
@@ -2772,28 +2818,22 @@
       var SAVE = 'resv-cal-save rounded-md bg-success-500 px-3 py-1 text-theme-xs font-medium text-white';
 
       if (st.chosen) {
-        if (st.kind === 'event') {
-          if (st.newReturn || (st.newPickup && st.freeReturn)) feeLines(st.newReturn || st.curReturn, st.newPickup || st.curPickup);
-          else noFeeChange();
-          button('Save', SAVE);
-        } else if (st.kind === 'pickup') {
-          shifted('Pick-up moved', diffDays(st.origPickup, st.chosen), true);
-          if (st.chosen > st.curReturn) {                        // the return has to be chosen before there is a fee to name
-            if (st.rate > 0) { line('Fee per day', pesos(st.rate)); line('Total fee', '\u2014', 'total'); }
-            button('Choose the return date ›', 'resv-cal-next ' + NEXT);
-          } else {
-            if (st.freeReturn) feeLines(st.curReturn, st.chosen); else noFeeChange();          // an older booking: moving the pick-up costs nothing
-            if (needsEvent(st, st.chosen)) button('Choose the new event date ›', 'resv-cal-event-next ' + NEXT);
-            else button('Save', SAVE);
-            button('Also change the return date', 'resv-cal-next rounded-md px-3 py-1 text-theme-xs font-medium text-gray-600 dark:text-gray-300', 'border:1px solid #D0D5DD;');
-          }
+        var drafted = draftOf(st), need = stillNeeded(st);
+        if (st.kind === 'pickup') shifted('Pick-up moved', diffDays(st.origPickup, st.chosen), true);
+        if (st.kind === 'return') shifted('Return moved', diffDays(st.chosen, st.origReturn), false);
+        if (need === 'pickup' || need === 'return') {            // that day has to be chosen before there is a fee to name
+          if (st.rate > 0) { line('Fee per day', pesos(st.rate)); line('Total fee', '\u2014', 'total'); }
+        } else if (drafted.back || (drafted.pickup && st.freeReturn)) {
+          feeLines(drafted.back || st.curReturn, drafted.pickup || st.curPickup);
         } else {
-          shifted('Return moved', diffDays(st.chosen, st.origReturn), false);
-          feeLines(st.chosen, st.newPickup || st.curPickup);
-          if ((st.changes || 0) >= 2) note('Changed ' + st.changes + ' times: the owner is told.');
-          if (needsEvent(st, st.newPickup)) button('Choose the new event date ›', 'resv-cal-event-next ' + NEXT);
-          else button('Save', SAVE);
+          noFeeChange();                                        // the event day alone (or an older booking's pick-up) costs nothing
         }
+        if (st.kind === 'return' && (st.changes || 0) >= 2) note('Changed ' + st.changes + ' times: the owner is told.');
+        if (need === 'pickup') button('Choose the new pick-up date ›', 'resv-cal-pickup-next ' + NEXT);
+        else if (need === 'return') button(st.kind === 'pickup' && !drafted.event ? 'Choose the return date ›' : 'Choose the new return date ›', 'resv-cal-next ' + NEXT);
+        else if (need === 'event') button('Choose the new event date ›', 'resv-cal-event-next ' + NEXT);
+        else button('Save', SAVE);
+        if (st.kind === 'pickup' && need !== 'return') button('Also change the return date', 'resv-cal-next rounded-md px-3 py-1 text-theme-xs font-medium text-gray-600 dark:text-gray-300', 'border:1px solid #D0D5DD;');
         if (sum.childNodes.length) root.appendChild(sum);
         if (st.kind === 'return' && st.newPickup || st.kind === 'event' && st.eventFrom) button('‹ Back', 'resv-cal-back text-theme-xs text-gray-500 dark:text-gray-400');
         button('Cancel', 'resv-popover-cancel-btn text-theme-xs text-gray-400 dark:text-gray-400');
@@ -2806,25 +2846,57 @@
       paintDateWindow();
     }
 
-    // The pick-up is chosen and the return has to be chosen too (or staff asked for it): the same calendar now picks the return, from the pick-up day on.
-    function goToReturnStep() {
+    // Another day of the same change: what is chosen so far is kept, and a day that no longer fits with it is dropped, to be chosen again.
+    function goToStep(step) {
       var st = calState;
-      if (!st || !st.chosen) return;
-      st.newPickup = st.chosen;
-      st.newReturn = null;
-      st.kind = 'return';
-      st.chosen = null;
-      st.month = (st.newPickup > st.curReturn ? st.newPickup : shiftIso(st.curReturn, 1)).slice(0, 7);
+      if (!st) return;
+      if (st.chosen) st[DRAFT[st.kind]] = st.chosen;
+      st.kind = step;
+      st.eventFrom = null;
+      st.chosen = st[DRAFT[step]];
+      st[DRAFT[step]] = null;
+      if (st.chosen && !dayInfo(st, st.chosen).ok) st.chosen = null;
+      st.month = (st.chosen || firstShown(st)).slice(0, 7);
       renderCalendar();
     }
 
-    // The new event date: after a pick-up (and maybe a return) that moved the pick-up past the event.
+    // The month a step opens on: where its next day is most likely to be.
+    function firstShown(st) {
+      if (st.kind === 'pickup') {
+        var pick = st.newEvent || st.curPickup;
+        return pick > TODAY ? pick : TODAY;
+      }
+      if (st.kind === 'return') {
+        var back = st.newPickup && st.newPickup > st.curReturn ? st.newPickup : shiftIso(st.curReturn, 1);
+        return st.newEvent && st.newEvent > back ? st.newEvent : back;
+      }
+      var inside = st.curEvent && st.curEvent >= st.curPickup && st.curEvent <= st.curReturn;
+      return inside ? st.curEvent : st.curPickup;
+    }
+
+    function chooseDay(iso) {
+      var st = calState;
+      st.chosen = iso;
+      if (st.kind === 'event' && !st.eventFrom) {               // a new pick-up or return chosen earlier that no longer goes around the event
+        if (st.newPickup && st.newPickup > iso) st.newPickup = null;
+        if (st.newReturn && st.newReturn < iso) st.newReturn = null;
+      }
+      renderCalendar();
+    }
+
+    // The new event date: after a pick-up (and maybe a return) that moved past the event.
     function goToEventStep() {
       var st = calState;
       if (!st || !st.chosen) return;
-      if (st.kind === 'pickup') { st.newPickup = st.chosen; st.newReturn = null; } else { st.newReturn = st.chosen; }
+      if (st.kind === 'pickup') {
+        st.newPickup = st.chosen;
+        if (st.newReturn && st.newReturn < st.newPickup) st.newReturn = null;
+      } else {
+        st.newReturn = st.chosen;
+      }
       st.eventFrom = st.kind;
       st.kind = 'event';
+      st.newEvent = null;
       st.chosen = null;
       st.month = eventFrom(st).slice(0, 7);
       renderCalendar();
@@ -2851,9 +2923,9 @@
       renderCalendar();
     }
 
-    function openChangeCalendar(btn, step) {
+    function openChangeCalendar(btn) {
       var d = btn.dataset;
-      var kind = step || d.kind;
+      var kind = d.kind;
       var start = kind === 'event' ? d.rental : kind === 'pickup' ? (d.rental > TODAY ? d.rental : TODAY) : shiftIso(d['return'], 1);
       calState = {
         kind: kind, itemId: d.itemId, out: d.out === '1',
@@ -2863,7 +2935,8 @@
         feeOthers: parseFloat(d.feeOthers || '0') || 0,
         paysOver: d.paysOver === '1', extraPaid: parseFloat(d.extraPaid || '0') || 0, held: parseFloat(d.held || '0') || 0,
         lastPickup: shiftIso(TODAY, PICKUP_MAX_DAYS), lastReturn: shiftIso(TODAY, RETURN_MAX_DAYS),
-        curEvent: d.eventDay || null, newPickup: null, newReturn: null, eventFrom: null, chosen: null, month: start.slice(0, 7),
+        curEvent: d.eventDay || null, newPickup: null, newReturn: null, newEvent: null, eventFrom: null, chosen: null, month: start.slice(0, 7),
+        canPickup: d.allowPickup === '1',
         // a free-days booking: its free days (each day outside them is charged); the earliest day the return may go back to; how often it was moved
         freePickup: d.freePickup || '', freeReturn: d.freeReturn || '', returnFloor: d.returnFloor || '', changes: parseInt(d.changes || '0', 10) || 0
       };
@@ -2874,12 +2947,12 @@
 
     function saveCalendarChoice(saveBtn) {
       var st = calState;
-      if (!st || !st.chosen) return;
+      if (!st || !st.chosen || stillNeeded(st)) return;
       saveBtn.disabled = true;
-      var body = {};
-      if (st.kind === 'pickup') { body.pickup = st.chosen; }
-      else if (st.kind === 'return') { if (st.newPickup) body.pickup = st.newPickup; body['return'] = st.chosen; }
-      else { if (st.newPickup) body.pickup = st.newPickup; if (st.newReturn) body['return'] = st.newReturn; body.event = st.chosen; }
+      var body = {}, drafted = draftOf(st);
+      if (drafted.pickup) body.pickup = drafted.pickup;
+      if (drafted.back) body['return'] = drafted.back;
+      if (drafted.event) body.event = drafted.event;
       var free = !!(st.freeReturn && st.freePickup);          // (older bookings: only a moved return has a fee)
       var fee = st.rate > 0 && (body['return'] || (free && body.pickup)) ? feeFor(st, body['return'] || st.curReturn, body.pickup || st.curPickup) : null;
       postJson('/admin-panel/api/reservation-items/' + st.itemId + '/change-dates/', body)
@@ -3066,13 +3139,16 @@
       }
 
       var dayBtn = e.target.closest('.resv-cal-day');
-      if (dayBtn && calState) { calState.chosen = dayBtn.dataset.iso; renderCalendar(); return; }
+      if (dayBtn && calState) { chooseDay(dayBtn.dataset.iso); return; }
 
       var calSave = e.target.closest('.resv-cal-save');
       if (calSave) { saveCalendarChoice(calSave); return; }
 
       var calNext = e.target.closest('.resv-cal-next');
-      if (calNext && calState) { goToReturnStep(); return; }
+      if (calNext && calState) { goToStep('return'); return; }
+
+      var calPickupNext = e.target.closest('.resv-cal-pickup-next');
+      if (calPickupNext && calState) { goToStep('pickup'); return; }
 
       var calEventNext = e.target.closest('.resv-cal-event-next');
       if (calEventNext && calState) { goToEventStep(); return; }

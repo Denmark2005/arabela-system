@@ -161,8 +161,9 @@ def check(item, want_pickup, want_return, want_event=None, *, today=None):
     before the return date the customer first booked.
     Never: a day another booking, a block or a held date change holds this gown. When the RETURN moves, the gown's rest days after it must also stay clear of
     a later booking.
-    Event (want_event): the customer's event day stays as they chose it, except when it is no longer between the pick-up and the return: a pick-up moved
-    past it must come with the new event day, and a booking already like that can be given one on its own. The event day never changes any fee."""
+    Event (want_event): staff may change the customer's event day at any time until the gown is back, to a day between the pick-up and the return this
+    change ends with -- an event day outside the dates as they are comes with the new pick-up or return in the same request, and a pick-up (or return)
+    moved past the event day must come with the new one. The event day never changes any fee: a booking's free days stay the ones it was made with."""
     if item.stage in (ReservationItem.Stage.RETURNED, ReservationItem.Stage.CANCELLED):
         raise DateChangeError("This gown just changed (it may have been returned or cancelled). Please refresh the page.", 409)
     if want_pickup is None and want_return is None and want_event is None:
@@ -203,9 +204,11 @@ def check(item, want_pickup, want_return, want_event=None, *, today=None):
                 f"The new pick-up ({final_pickup:%b %d, %Y}) is after the return date ({old_return:%b %d, %Y}). Choose the new return date too.")
         raise DateChangeError("The return date can't be before the pick-up date.")
 
+    if want_event == old_event and (want_pickup is not None or want_return is not None) and final_pickup <= old_event <= final_return:
+        want_event = None                                   # the same day again beside another change: nothing to change about the event
     if want_event is not None:
-        if final_pickup <= old_event <= final_return:
-            raise DateChangeError(f"The event date stays {old_event:%b %d, %Y}: it is already between the pick-up and the return.")
+        if want_event == old_event and final_pickup <= old_event <= final_return:
+            raise DateChangeError(f"The event is already on {want_event:%b %d, %Y}. Choose a different day.")
         if not final_pickup <= want_event <= final_return:
             raise DateChangeError(
                 f"The new event date must be between the pick-up ({final_pickup:%b %d, %Y}) and the return ({final_return:%b %d, %Y}).")
