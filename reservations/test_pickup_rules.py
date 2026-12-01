@@ -119,6 +119,53 @@ class RuleArithmeticTests(Base):
         self.assertEqual(pickup_rules.late_pickup_charge(reservation, item, [item], self.today), (1, Decimal("200")))
         self.assertEqual(pickup_rules.late_pickup_charge(reservation, item, [item], self.today - timedelta(days=3)), (0, Decimal("0")))
 
+    def test_a_late_pick_up_leaves_out_the_extra_days_booked_after_the_free_days(self):
+        reservation, [item] = self.booking(pickup=-7, back=8, paid=False)                    # 7 days missed, return tomorrow
+        item.free_pickup_date, item.free_return_date = self.today - timedelta(days=7), self.today - timedelta(days=3)
+        self.assertEqual(ledger.booked_extra_days(item), (0, 4, 0))                          # today-2 .. tomorrow are paid as extra days
+        self.assertEqual(pickup_rules.late_pickup_charge(reservation, item, [item], self.today), (5, Decimal("1000")))
+
+    def test_a_pick_up_after_the_return_date_leaves_the_later_days_to_the_late_return_fee(self):
+        reservation, [item] = self.booking(pickup=-6, paid=False)                            # due back 2 days ago
+        self.assertEqual(pickup_rules.late_pickup_charge(reservation, item, [item], self.today), (5, Decimal("1000")))
+        item.free_pickup_date, item.free_return_date = item.rental_date, item.return_date
+        self.assertEqual(pickup_rules.late_pickup_charge(reservation, item, [item], self.today), (5, Decimal("1000")))
+
+    def test_every_missed_extra_and_late_day_is_charged_exactly_once(self):
+        """Every mix of dates a booking can have, picked up on any day and brought back that same day: the late pick-up, extra days, date change and late
+        return fees together charge each day that was missed, booked beyond the free days or spent past the return date -- none twice, none left out."""
+        def day(offset):
+            return self.today + timedelta(days=offset)
+
+        def days(first, after):                                                              # the days first .. after-1
+            return {day(n) for n in range(first, after)}
+
+        reservation = Reservation(status=Reservation.Status.CONFIRMED, late_fee_per_day=200)
+        cases = []
+        # Free days -2 .. 2 around the event: picked up as booked from day -5 to 0, return booked from day 2 to 7 (as first booked, or moved later).
+        for pickup in range(-5, 1):
+            for back in range(2, 8):
+                for booked_back in {2, back}:
+                    for taken in range(pickup, back + 5):
+                        expected = days(pickup, taken) | days(pickup, -2) | days(3, back + 1) | days(back + 1, taken + 1)
+                        cases.append((pickup, back, booked_back, True, taken, expected))
+        # An older booking (no free days): only days after the return date first booked cost anything besides a missed pick-up.
+        for booked_back in range(0, 5):
+            for back in (booked_back, booked_back + 3):
+                for taken in range(0, back + 5):
+                    cases.append((0, back, booked_back, False, taken, days(0, taken) | days(booked_back + 1, taken + 1)))
+        wrong = []
+        for pickup, back, booked_back, free, taken, expected in cases:
+            item = ReservationItem(
+                reservation=reservation, stage=Stage.RETURNED, rental_date=day(pickup), return_date=day(back), original_rental_date=day(pickup),
+                original_return_date=day(booked_back), free_pickup_date=day(-2) if free else None, free_return_date=day(2) if free else None,
+                picked_up_on=day(taken), returned_on=day(taken))
+            charged = pickup_rules.late_pickup_days(item, day(taken)) + sum(ledger.fee_days(item, day(taken)).values())
+            if charged != len(expected):
+                wrong.append(f"free={free} pick-up {pickup}, return {back} (first {booked_back}), taken {taken}: charged {charged}, should be {len(expected)}")
+        self.assertGreater(len(cases), 500)
+        self.assertEqual(wrong, [], f"{len(wrong)} of {len(cases)} wrong")
+
 
 class CancelAndNoShowTests(Base):
     def test_a_customer_who_booked_close_to_pick_up_gets_everything_back(self):
@@ -185,6 +232,32 @@ class CancelAndNoShowTests(Base):
         self.assertEqual(ledger.statement(self.fresh(reservation)).deductions_total, Decimal("400"))
         self.assertEqual(self.post("arabela_admin:reservation_item_undo_pickup", [item.pk]).status_code, 200)
         self.assertEqual(ledger.statement(self.fresh(reservation)).deductions_total, Decimal("0"))
+
+    def test_picking_up_late_into_booked_extra_days_charges_each_day_once_up_to_the_deposit_back(self):
+        reservation, [item] = self.booking(pickup=-7, back=8)
+        ReservationItem.objects.filter(pk=item.pk).update(
+            free_pickup_date=self.today - timedelta(days=7), free_return_date=self.today - timedelta(days=3))
+        self.assertContains(self.client.get(reverse("arabela_admin:active_reservations")), 'data-late="1,000" data-late-days="5"')
+        response = self.post("arabela_admin:reservation_item_mark_picked_up", [item.pk])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual((response.json()["late_days"], response.json()["late_fee"]), (5, "1,000.00"))
+        statement = ledger.statement(self.fresh(reservation))
+        # 4 extra days (800) and 5 missed days (1,000) come out of the 2,000 deposit; nothing is owed on top.
+        self.assertEqual((statement.later_fee, statement.deductions_total, statement.extra_owed, statement.balance_due),
+                         (Decimal("800"), Decimal("1000"), Decimal("0"), Decimal("0")))
+        self.assertEqual(self.post("arabela_admin:reservation_item_mark_returned", [item.pk], {"condition": "Good"}).status_code, 200)
+        statement = ledger.statement(self.fresh(reservation))
+        self.assertEqual((statement.balance_due, statement.refund_available), (Decimal("0"), Decimal("200")))
+
+    def test_picking_up_after_the_return_date_charges_no_day_twice(self):
+        reservation, [item] = self.booking(pickup=-6)                                        # due back 2 days ago
+        response = self.post("arabela_admin:reservation_item_mark_picked_up", [item.pk])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual((response.json()["late_days"], response.json()["late_fee"]), (5, "1,000.00"))
+        self.assertEqual(self.post("arabela_admin:reservation_item_mark_returned", [item.pk], {"condition": "Good"}).status_code, 200)
+        statement = ledger.statement(self.fresh(reservation))
+        # 6 days after the booked pick-up, today included: 5 missed up to the return date + 2 past it = 7 days, 1,400 of the deposit.
+        self.assertEqual((statement.late_fee + statement.deductions_total, statement.refund_available), (Decimal("1400"), Decimal("600")))
 
 
 class NotReturnedTests(Base):
