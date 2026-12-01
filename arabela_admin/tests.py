@@ -2902,7 +2902,7 @@ class MonthlyReservationCountTests(TestCase):
         self._booking(Reservation.Status.CONFIRMED, self.next_month_day)  # next month
 
     def _dashboard_count(self):
-        return self.client.get(reverse("arabela_admin:dashboard")).context["reservations_this_month"]
+        return self.client.get(reverse("arabela_admin:dashboard")).context["period_bookings"]["count"]
 
     def _records(self):
         html = self.client.get(reverse("arabela_admin:reservation_records")).content.decode()
@@ -2931,7 +2931,7 @@ class MonthlyReservationCountTests(TestCase):
 
     def test_tile_links_to_this_months_records_and_the_bar_chart_is_gone(self):
         html = self.client.get(reverse("arabela_admin:dashboard")).content.decode()
-        self.assertIn("Reservations This Month", html)
+        self.assertIn('<span class="db-money-title">Reservations</span><span class="ov-tag">%s</span>' % self.month_start.strftime("%B %Y"), html)
         self.assertIn(
             reverse("arabela_admin:reservation_records") + "?month=" + self.month_start.strftime("%Y-%m"), html)
         self.assertNotIn('id="chartOne"', html)

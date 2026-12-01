@@ -134,7 +134,6 @@
     .rh-keyrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: 0 1.25rem .85rem; }
     .rh-keyrow .ar-count { min-height: 0; padding: 0; }
     .rh-dot--missed { background: #a15c07; }
-    .rh-dot--pending { background: #f79009; }
     /* customer | booking no. | gown | pick-up | return | status | price | eye | arrow. Every column is fixed or has a minimum, never "auto" (an auto column
        is sized per row and the column titles would stop lining up). */
     .ar-head.rh-grid, .ar-line.rh-grid { grid-template-columns: minmax(9rem, 1.5fr) 8.25rem minmax(9rem, 1.4fr) 6.75rem 6.75rem minmax(10rem, 1fr) 5.5rem 2.5rem 2.25rem; }
@@ -152,7 +151,6 @@
     /* The status in words: one colour per status, the same on the list and in the opened row, with a short line under it. */
     .rh-state { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
     .rh-chip { display: inline-flex; align-items: center; max-width: 100%; padding: .15rem .65rem; border-radius: 999px; font-size: .8125rem; font-weight: 700; line-height: 1.45; }
-    .rh-chip--pending { background: #fef0c7; color: #93370d; }
     .rh-chip--waiting { background: #d1fadf; color: #05603a; }
     .rh-chip--out { background: #d1e9ff; color: #175cd3; }
     .rh-chip--overdue { background: #fee4e2; color: #b42318; }
@@ -167,7 +165,6 @@
     .dark .rh-chip--repair { background: rgba(14,147,132,.24); color: #99f6e0; }
     .dark .rh-chip--lost { background: rgba(240,68,56,.22); color: #fecdca; }
     .dark .rh-chip--noshow { background: rgba(255,255,255,.1); color: #e4e7ec; }
-    .dark .rh-chip--pending { background: rgba(247,144,9,.18); color: #fec84b; }
     .dark .rh-chip--waiting { background: rgba(18,183,106,.18); color: #6ce9a6; }
     .dark .rh-chip--out { background: rgba(46,144,250,.2); color: #84caff; }
     .dark .rh-chip--overdue { background: rgba(240,68,56,.2); color: #fda29b; }

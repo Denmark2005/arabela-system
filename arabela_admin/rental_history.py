@@ -15,13 +15,11 @@ STAGE = ReservationItem.Stage
 OUT = (STAGE.RESERVED, STAGE.RETURN, STAGE.OVERDUE)
 SCHEDULED = (Reservation.Status.CONFIRMED, Reservation.Status.ACTIVE, Reservation.Status.OVERDUE)
 
-PENDING, WAITING, OUT_NOW, OVERDUE, RETURNED, MISSED = (
-    "Pending approval", "Waiting for pick-up", "Out with customer", "Overdue", "Returned", "Not picked up")
+WAITING, OUT_NOW, OVERDUE, RETURNED, MISSED = ("Waiting for pick-up", "Out with customer", "Overdue", "Returned", "Not picked up")
 REPAIR, LOST, NO_SHOW = "Returned with repair", "Not returned", "No-show"
 
 # status -> (the chip's and circle's colour name, the sentence the circle says on hover). The filter buttons are drawn in this order.
 LOOK = {
-    PENDING: ("pending", "The booking is still waiting for approval"),
     WAITING: ("waiting", "Approved; the gown is still in the shop"),
     OUT_NOW: ("out", "The gown is with the customer and not overdue"),
     OVERDUE: ("overdue", "The gown is out with the customer and past its return date"),
@@ -32,16 +30,15 @@ LOOK = {
     NO_SHOW: ("noshow", "Marked as a no-show: nobody picked the gown up"),
 }
 # The circle before a name uses the same colours as Active Reservations (partials/ar_list_styles.html); two are Rental History's own.
-DOTS = {"pending": "rh-dot--pending", "waiting": "ar-dot--confirmed", "out": "ar-dot--active", "overdue": "ar-dot--overdue", "returned": "ar-dot--done",
+DOTS = {"waiting": "ar-dot--confirmed", "out": "ar-dot--active", "overdue": "ar-dot--overdue", "returned": "ar-dot--done",
         "missed": "rh-dot--missed", "repair": "rh-dot--repair", "lost": "rh-dot--lost", "noshow": "rh-dot--noshow"}
 
 
 def status_of(item, today):
-    """The one status of a gown (a Rejected or Cancelled booking and a cancelled gown reach this page only as a no-show)."""
+    """The one status of a gown of a rental (a Rejected or Cancelled booking and a cancelled gown reach this page only as a no-show; a request still
+    waiting for approval never does)."""
     if item.shows_no_show:
         return NO_SHOW
-    if item.reservation.status == Reservation.Status.PENDING:
-        return PENDING
     if item.stage == STAGE.RETURNED:
         if item.not_returned:
             return LOST
@@ -67,8 +64,6 @@ def _days(count):
 
 def _words(status, item, today, late_days):
     """(the short line under the status in the list, its tone, the headline of the opened row). Tones: '', 'warn', 'bad', 'ok'."""
-    if status == PENDING:
-        return "Waiting for approval", "warn", f"Waiting for approval · pick-up {_weekday(item.rental_date, today)}"
     if status == WAITING:
         days = (item.rental_date - today).days
         if days > 0:
@@ -114,15 +109,12 @@ def _steps(status, item, today, late_days):
     """Booked, Pick-up, Return: each with its state ('done', 'now', 'bad' or 'todo'), the line leading to it ('done', 'bad' or 'todo'), the date, the day it
     was first booked for when it moved, and a short word under it."""
     booked_day = timezone.localtime(item.reservation.created_at).date()
-    booked = {"name": "Booked", "state": "done", "date": _day(booked_day, today), "was": "", "note": "Waiting for approval" if status == PENDING else "",
-              "tone": "warn" if status == PENDING else ""}
+    booked = {"name": "Booked", "state": "done", "date": _day(booked_day, today), "was": "", "note": "", "tone": ""}
 
     out_or_back = item.stage != STAGE.PICKUP and status != NO_SHOW
     shown_pickup = item.picked_up_on or item.rental_date
     pickup = {"name": "Pick-up", "date": _day(shown_pickup, today), "was": _was(item.original_rental_date, shown_pickup, today), "note": "", "tone": ""}
-    if status == PENDING:
-        pickup.update(state="todo")
-    elif out_or_back:
+    if out_or_back:
         pickup.update(state="done", note="Picked up" if item.picked_up_on else "")
     elif status in (MISSED, NO_SHOW):
         pickup.update(state="bad", note="No-show" if status == NO_SHOW else "Never picked up", tone="bad")
@@ -189,8 +181,6 @@ def _fees(status, item, today):
 
 def _money(status, reservation, statement):
     """(payment words, tone, deposit words) of the booking."""
-    if status == PENDING:
-        return reservation.payment_state, "warn", ""
     if not statement.tracked:
         return "", "", ""
     if statement.cancelled:                  # a no-show that ended its booking: what became of the money
@@ -211,8 +201,6 @@ def _money(status, reservation, statement):
 def _link(status, reservation):
     """Where staff act on this booking: (words, address)."""
     code = urlencode({"search": reservation.reference_code})
-    if status == PENDING:
-        return "Open in Pending Approval", reverse("arabela_admin:pending_approval") + "?" + code
     running = reservation.status in SCHEDULED and any(i.stage not in ReservationItem.FINISHED_STAGES for i in reservation.items.all())
     if running:
         return "Open in Active Reservations", reverse("arabela_admin:active_reservations") + "?" + code

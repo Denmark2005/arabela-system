@@ -17,8 +17,8 @@
   {% include "arabela_admin/partials/photo_viewer_styles.html" %}
   {% include "arabela_admin/partials/ar_list_styles.html" %}
   <style>
-    /* Dashboard (db-): a greeting, a warning line, two money cards, then Gown Inventory and Bookings as cards of separate boxes; every figure opens the
-       page behind it. The text is a step bigger than the lists' (a dashboard is read at a glance). Light and dark. Quick Verify keeps the Pending Approval look
+    /* Dashboard (db-): a greeting, a warning line, Today (four boxes and the schedule), Right now (Gown Inventory, Bookings, the deposits held), then
+       "By date" (money, reservations and transactions of the dates chosen); every figure opens the page behind it. The text is a step bigger than the lists' (a dashboard is read at a glance). Light and dark. Quick Verify keeps the Pending Approval look
        (qv-*, on top of partials/ar_list_styles.html). */
     .db-stack { display: grid; gap: 1.25rem; container-type: inline-size; container-name: db; }
     .db-hello { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .9rem 1.25rem; }
@@ -43,7 +43,7 @@
     .db-alert a:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; border-radius: .25rem; }
     .db-alert-sep { opacity: .55; }
     .db-row { display: grid; gap: 1.25rem; }
-    .db-row--money { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .db-row--money { grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
     .db-row--figures { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: stretch; }
     .db-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid #e4e7ec; border-radius: 1rem; background: #fff; color: inherit; text-decoration: none; }
     .dark .db-card { border-color: #1d2939; background: rgba(255,255,255,.03); }
@@ -68,7 +68,7 @@
     .dark .db-ftitle { color: rgba(255,255,255,.9); }
     .db-figs { flex: 1 1 auto; display: grid; gap: .75rem; padding: .9rem 1.25rem 1.25rem; }
     .db-figs--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .db-figs--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .db-figs--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .db-fig { display: flex; flex-direction: column; justify-content: space-between; gap: .55rem; min-width: 0; padding: .9rem 1rem; border: 1px solid #f2f4f7; border-radius: .85rem; background: #f9fafb; color: inherit; text-decoration: none; transition: background-color .15s, border-color .15s; }
     .dark .db-fig { border-color: #1d2939; background: rgba(255,255,255,.025); }
     a.db-fig:hover { border-color: #e4e7ec; background: #f2f4f7; }
@@ -90,8 +90,8 @@
       .db-money-num { font-size: 2rem; }
     }
     @container db (max-width: 30rem) {
-      .db-figs--5, .db-figs--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .db-figs--5 > .db-fig:last-child, .db-figs--3 > .db-fig:last-child { grid-column: 1 / -1; }
+      .db-figs--5, .db-figs--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .db-figs--5 > .db-fig:last-child { grid-column: 1 / -1; }
       .db-actions { width: 100%; }
       .db-actions > .db-btn { flex: 1 1 auto; }
       .db-money, .db-figs { padding-left: 1rem; padding-right: 1rem; }
@@ -107,6 +107,135 @@
     .ov-dot--reserved { background: #f79009; box-shadow: 0 0 0 3px rgba(247,144,9,.2); }
     .ov-dot--blocked { background: #98a2b3; box-shadow: 0 0 0 3px rgba(152,162,179,.25); }
     .ov-dot--oos { background: #f04438; box-shadow: 0 0 0 3px rgba(240,68,56,.18); }
+
+    /* Today (four boxes and the schedule), the section names, and "By date". Same cards, borders, blue and status colours as the rest of the panel. */
+    .db-sec { margin: .35rem 0 -.45rem; font-size: .8125rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: #667085; }
+    .dark .db-sec { color: #98a2b3; }
+    .db-today { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; }
+    .db-box { position: relative; display: flex; flex-direction: column; gap: .45rem; min-width: 0; padding: 1.1rem 1.25rem 1.15rem; border: 1px solid #e4e7ec; border-radius: 1rem; background: #fff; transition: border-color .15s, box-shadow .15s, background-color .15s; }
+    .dark .db-box { border-color: #1d2939; background: rgba(255,255,255,.03); }
+    .db-box:hover { border-color: #d0d5dd; box-shadow: 0 6px 18px -10px rgba(16,24,40,.25); }
+    .dark .db-box:hover { border-color: #344054; background: rgba(255,255,255,.05); box-shadow: none; }
+    .db-box-main { display: flex; flex-direction: column; gap: .45rem; color: inherit; text-decoration: none; outline: none; }
+    .db-box-main::after { content: ""; position: absolute; inset: 0; border-radius: 1rem; }          /* the whole box opens it */
+    .db-box-main:focus-visible::after { outline: 2px solid #465fff; outline-offset: 2px; }
+    .db-box-title { font-size: 1rem; font-weight: 600; color: #344054; }
+    .dark .db-box-title { color: #d0d5dd; }
+    .db-box-num { font-size: 2.25rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: #101828; }
+    .dark .db-box-num { color: rgba(255,255,255,.95); }
+    .db-box-num.is-zero { color: #98a2b3; }
+    .dark .db-box-num.is-zero { color: #667085; }
+    .db-box-sub { margin: 0; font-size: .875rem; line-height: 1.5; color: #667085; }
+    .dark .db-box-sub { color: #98a2b3; }
+    .db-sep { margin: 0 .15rem; color: #98a2b3; }
+    .db-part { white-space: nowrap; }
+    a.db-part { position: relative; z-index: 1; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }   /* above the box's own link */
+    a.db-part:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; border-radius: .25rem; }
+    .db-part--ok { color: #067647; font-weight: 600; }
+    .db-part--warn { color: #b54708; font-weight: 600; }
+    .db-part--bad, a.db-part--bad { color: #b42318; font-weight: 600; }
+    .db-part--info { color: #175cd3; font-weight: 600; }
+    .dark .db-part--ok { color: #32d583; }
+    .dark .db-part--warn { color: #fdb022; }
+    .dark .db-part--bad, .dark a.db-part--bad { color: #fda29b; }
+    .dark .db-part--info { color: #84caff; }
+    .db-box.is-hot { border-color: #fda29b; background: #fffbfa; }
+    .db-box.is-hot .db-box-title { color: #b42318; }
+    .dark .db-box.is-hot { border-color: rgba(240,68,56,.45); background: rgba(240,68,56,.07); }
+    .dark .db-box.is-hot .db-box-title { color: #fda29b; }
+
+    .db-sched { overflow: hidden; }
+    .db-sched-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; padding: .85rem 1.25rem; }
+    .db-tabs { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border-radius: .75rem; background: #f2f4f7; }
+    .dark .db-tabs { background: #1d2939; }
+    .db-tab { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.25rem; padding: 0 .85rem; border: 0; border-radius: .55rem; background: transparent; color: #475467; font-size: .875rem; font-weight: 600; cursor: pointer; }
+    .dark .db-tab { color: #98a2b3; }
+    .db-tab.is-on { background: #fff; color: #101828; box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+    .dark .db-tab.is-on { background: #344054; color: #fff; }
+    .db-tab:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+    .db-tab-n { min-width: 1.4rem; padding: 0 .4rem; border-radius: 999px; background: rgba(152,162,179,.24); font-size: .8125rem; text-align: center; font-variant-numeric: tabular-nums; }
+    .db-line { display: grid; grid-template-columns: minmax(10rem, 1.1fr) minmax(0, 1.8fr) minmax(11rem, auto) 1rem; grid-template-areas: "who what state go"; align-items: center; column-gap: 1rem; padding: .7rem 1.25rem; border-top: 1px solid #f2f4f7; color: inherit; text-decoration: none; transition: background-color .15s; }
+    .dark .db-line { border-color: #1d2939; }
+    .db-line:hover { background: rgba(152,162,179,.08); }
+    .db-line:focus-visible { outline: 2px solid #465fff; outline-offset: -2px; }
+    .db-line-who { grid-area: who; display: flex; flex-direction: column; min-width: 0; }
+    .db-line-what { grid-area: what; display: flex; flex-direction: column; min-width: 0; }
+    .db-line b { font-size: .875rem; font-weight: 600; color: #1d2939; overflow-wrap: anywhere; }
+    .dark .db-line b { color: rgba(255,255,255,.9); }
+    .db-line b em { font-style: normal; font-weight: 500; color: #667085; }
+    .db-line small { margin-top: .1rem; font-size: .8125rem; color: #667085; overflow-wrap: anywhere; }
+    .dark .db-line small, .dark .db-line b em { color: #98a2b3; }
+    .db-owed { font-weight: 600; color: #b54708; }
+    .dark .db-owed { color: #fdb022; }
+    .db-line-state { grid-area: state; justify-self: start; }
+    .db-line-go { grid-area: go; justify-self: end; font-size: 1.25rem; line-height: 1; color: #98a2b3; }
+    .db-chip { display: inline-flex; align-items: center; padding: .15rem .65rem; border-radius: 999px; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+    .db-chip--ok { background: #d1fadf; color: #067647; }
+    .db-chip--warn { background: #fef0c7; color: #93370d; }
+    .db-chip--bad { background: #fee4e2; color: #b42318; }
+    .db-chip--info { background: #d1e9ff; color: #175cd3; }
+    .db-chip--muted { background: #f2f4f7; color: #475467; }
+    .dark .db-chip--ok { background: rgba(18,183,106,.18); color: #6ce9a6; }
+    .dark .db-chip--warn { background: rgba(247,144,9,.18); color: #fec84b; }
+    .dark .db-chip--bad { background: rgba(240,68,56,.18); color: #fda29b; }
+    .dark .db-chip--info { background: rgba(21,112,239,.2); color: #84caff; }
+    .dark .db-chip--muted { background: rgba(255,255,255,.07); color: #d0d5dd; }
+    .db-none { margin: 0; padding: 1.5rem 1.25rem; border-top: 1px solid #f2f4f7; text-align: center; font-size: .875rem; color: #667085; }
+    .dark .db-none { border-color: #1d2939; color: #98a2b3; }
+    p.db-card.db-none { border: 1px solid #e4e7ec; }
+    .dark p.db-card.db-none { border-color: #1d2939; }
+    .db-sched-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding: .65rem 1.25rem; border-top: 1px solid #f2f4f7; font-size: .8125rem; color: #667085; }
+    .dark .db-sched-foot { border-color: #1d2939; color: #98a2b3; }
+    .db-links { display: inline-flex; flex-wrap: wrap; gap: .4rem 1.25rem; }
+
+    .db-period { display: grid; gap: .8rem; }
+    .db-periods { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .db-per { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .45rem 1.15rem; border: 1px solid #d0d5dd; border-radius: 999px; background: #fff; color: #344054; font-size: .9375rem; font-weight: 500; text-decoration: none; transition: background-color .15s, border-color .15s; }
+    .db-per:hover { background: #f2f4f7; }
+    .dark .db-per { border-color: #344054; background: rgba(255,255,255,.03); color: #d0d5dd; }
+    .dark .db-per:hover { background: rgba(255,255,255,.07); }
+    .db-per.is-on, .dark .db-per.is-on { border-color: #465fff; background: #465fff; color: #fff; }
+    .db-per:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+    .db-dates { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+    .db-dates[hidden], .db-err[hidden] { display: none; }
+    .db-field { display: flex; flex-direction: column; gap: .3rem; }
+    .db-field label { font-size: .8125rem; font-weight: 500; color: #667085; }
+    .dark .db-field label { color: #98a2b3; }
+    .db-field input { height: 2.75rem; padding: 0 .75rem; border: 1px solid #d0d5dd; border-radius: .65rem; background: #fff; color: #101828; font-size: .9375rem; }
+    .dark .db-field input { border-color: #344054; background: #0c111d; color: #f2f4f7; color-scheme: dark; }
+    .db-field input:focus { outline: 2px solid #465fff; outline-offset: 1px; border-color: #465fff; }
+    .db-err { flex: 1 0 100%; margin: 0; font-size: .875rem; font-weight: 500; color: #b42318; }
+    .dark .db-err { color: #fda29b; }
+    .db-results { display: grid; gap: 1.25rem; transition: opacity .15s; }
+    .db-results[aria-busy="true"] { opacity: .55; pointer-events: none; }
+    .db-results .db-row:empty { display: none; }
+    .db-results .lt-card { margin-bottom: 0; }
+    .db-tx { min-width: 0; }
+    .db-tx-sum { margin: .2rem 0 0; font-size: .8125rem; color: #667085; font-variant-numeric: tabular-nums; }
+    .dark .db-tx-sum { color: #98a2b3; }
+    /* Narrow boxes (a laptop, a phone): each small count on its own line. */
+    @container db (max-width: 70rem) {
+      .db-box-sub .db-sep { display: none; }
+      .db-box-sub .db-part { display: block; width: fit-content; white-space: normal; }
+    }
+    @container db (max-width: 52rem) { .db-today { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @container db (max-width: 48rem) {
+      .db-line { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who state" "what what"; row-gap: .45rem; }
+      .db-line-state { justify-self: end; }
+      .db-line-go { display: none; }
+    }
+    @container db (max-width: 30rem) {
+      .db-today { gap: .75rem; }
+      .db-box { padding: .85rem .9rem .9rem; }
+      .db-box-num { font-size: 1.875rem; }
+      .db-sched-head, .db-line, .db-none, .db-sched-foot { padding-left: 1rem; padding-right: 1rem; }
+      .db-chip { white-space: normal; }
+      .db-periods .db-per { flex: 1 1 auto; }
+      .db-tabs { display: flex; width: 100%; box-sizing: border-box; }
+      .db-tab { flex: 1 1 0; justify-content: center; gap: .3rem; padding: 0 .3rem; }
+      .db-field { flex: 1 1 8rem; }
+      .db-field input { width: 100%; box-sizing: border-box; }
+    }
 
     .qv-card { overflow: hidden; border: 1px solid #e4e7ec; border-radius: 1rem; background: #fff; }
     .dark .qv-card { background: rgba(255,255,255,.03); border-color: #1d2939; }
@@ -1313,46 +1442,72 @@
             <div class="grid grid-cols-12 gap-4 md:gap-6">
               <div class="col-span-12 db-stack">
                 {% comment %} The greeting follows the shop's clock by itself (Good morning from 5:00, afternoon from 12:00, evening from 18:00: the script at the end of the
-                   page); the quick buttons open Active Reservations on today's pick-ups and returns. {% endcomment %}
+                   page). {% endcomment %}
                 <div class="db-hello">
                   <div>
                     <h1 class="db-greet" id="db-greet" data-name="{{ admin_display_name }}" data-zone="{{ shop_time_zone }}">{{ greeting }}{% if admin_display_name %}, {{ admin_display_name }}{% endif %}</h1>
                     <p class="db-date" id="db-date">{{ today_long }}</p>
                   </div>
                   <div class="db-actions">
-                    <a href="{{ pickups_today_url }}" class="db-btn" data-db-day="pickup" title="Gowns to be picked up today - opens Active Reservations">Pick-ups today</a>
-                    <a href="{{ returns_today_url }}" class="db-btn" data-db-day="return" title="Gowns due back today - opens Active Reservations">Returns today</a>
                     <a href="{% url 'arabela_admin:new_booking' %}" class="db-btn db-btn--main" title="Record a walk-in booking">+ New Booking</a>
                   </div>
                 </div>
 
-                {# Only what needs a person (overdue gowns, pick-ups in the next days that still owe money, online payments): the line is not there when nothing does. #}
+                {# Only what needs a person and has no box below (pick-ups in the next days that still owe money, online payments): the line is not there when nothing does. #}
                 <div class="db-alerts" data-live-region="overview-alerts">{% if alerts %}<div class="db-alert"><span class="db-alert-ic" aria-hidden="true">!</span><span>{% for a in alerts %}{% if not forloop.first %}<span class="db-alert-sep" aria-hidden="true"> &middot; </span>{% endif %}<a href="{{ a.url }}">{{ a.text }}</a>{% endfor %}</span></div>{% endif %}</div>
 
-                {% comment %} The money. Rental Income is what the shop EARNED this month (the rental part of every payment; deposits are the customers' money and are never in
-                   it -- arabela_admin/dashboard_money.month_money). Security Deposits Held is counted by the Security Deposits page's own rules (views._deposits_held). {% endcomment %}
-                {% if month_money or today_money or deposits_held %}
-                <div class="db-row db-row--money" data-live-region="overview-top">
-                  {% if month_money %}
-                  <a href="{% url 'arabela_admin:payments' %}?money=income&amp;{{ month_range }}" class="db-card db-money" title="The gown rental paid this month (security deposits are not income) - opens Payments sorted by it">
-                    <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z"/></svg></span><span class="db-money-title">Rental Income</span><span class="ov-tag">{{ reservations_this_month_label }}</span></span>
-                    <span class="db-money-num">{{ month_money.income|signed_peso }}</span>
-                  </a>
-                  {% elif today_money %}
-                  <a href="{% url 'arabela_admin:payments' %}?money=today" class="db-card db-money" title="Money received today less money handed back - opens Payments sorted by it">
-                    <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z"/></svg></span><span class="db-money-title">Today's Money</span><span class="ov-tag">Today</span></span>
-                    <span class="db-money-num">{{ today_money.net|signed_peso }}</span>
-                  </a>
-                  {% endif %}
-                  {% if deposits_held %}
-                  <a href="{% url 'arabela_admin:security_deposits' %}" class="db-card db-money" title="Deposit money the shop is holding for its customers - opens Security Deposits">
-                    <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg></span><span class="db-money-title">Security Deposits Held</span></span>
-                    <span class="db-money-num">&#8369;{{ deposits_held.held }}</span>
-                  </a>
+                {% comment %} TODAY: four boxes and the schedule under them (arabela_admin/dashboard_today.py). Every number is the one the page it opens shows. They
+                   never change with the date buttons further down. The whole box is the link; the two counts of "Late" are links of their own. {% endcomment %}
+                <h2 class="db-sec">Today</h2>
+                <div data-live-region="overview-today">
+                  {% if today_work %}
+                  <div class="db-today">
+                    {% for box in today_work.boxes %}
+                    <div class="db-box db-box--{{ box.key }}{% if box.key == 'late' and box.number %} is-hot{% endif %}">
+                      <a class="db-box-main" href="{{ box.url }}" title="{{ box.hint }}"{% if box.day %} data-db-day="{{ box.day }}"{% endif %}><span class="db-box-title">{{ box.title }}</span><span class="db-box-num{% if not box.number %} is-zero{% endif %}">{{ box.number }}</span></a>
+                      {% if box.lead %}<p class="db-box-sub">{{ box.lead }}</p>{% elif not box.number %}<p class="db-box-sub">{{ box.empty }}</p>{% endif %}
+                      {% if box.parts %}<p class="db-box-sub">{% for part in box.parts %}{% if not forloop.first %} <span class="db-sep" aria-hidden="true">&middot;</span> {% endif %}{% if part.url %}<a class="db-part db-part--{{ part.tone }}" href="{{ part.url }}">{{ part.text }}</a>{% else %}<span class="db-part db-part--{{ part.tone }}">{{ part.text }}</span>{% endif %}{% endfor %}</p>{% endif %}
+                    </div>
+                    {% endfor %}
+                  </div>
                   {% endif %}
                 </div>
-                {% endif %}
 
+                <div data-live-region="today-schedule">
+                  {% if today_work %}
+                  <section class="db-card db-sched" aria-labelledby="db-sched-title">
+                    <div class="db-sched-head">
+                      <h3 class="db-ftitle" id="db-sched-title">Today's schedule</h3>
+                      <div class="db-tabs" role="tablist" aria-label="Today's schedule">
+                        {% for tab in today_work.tabs %}<button type="button" role="tab" class="db-tab{% if forloop.first %} is-on{% endif %}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" data-db-tab="{{ tab.key }}">{{ tab.label }} <span class="db-tab-n">{{ tab.count }}</span></button>{% endfor %}
+                      </div>
+                    </div>
+                    {% for tab in today_work.tabs %}
+                    <div role="tabpanel" aria-label="{{ tab.label }}" data-db-panel="{{ tab.key }}"{% if not forloop.first %} hidden{% endif %}>
+                      {% for row in tab.rows %}
+                      <a class="db-line" href="{{ row.url }}" title="Open this booking in Active Reservations">
+                        <span class="db-line-who"><b>{{ row.customer }}</b><small>{{ row.code }}</small></span>
+                        <span class="db-line-what"><b>{{ row.gown }}{% if row.more %} <em>+{{ row.more }} more</em>{% endif %}</b><small>{% if row.owed %}<span class="db-owed">balance {{ row.owed }}</span>{% else %}paid{% endif %}{% if row.detail %} &middot; {{ row.detail }}{% endif %}</small></span>
+                        <span class="db-line-state"><span class="db-chip db-chip--{{ row.tone }}">{{ row.word }}</span></span>
+                        <span class="db-line-go" aria-hidden="true">&rsaquo;</span>
+                      </a>
+                      {% empty %}
+                      <p class="db-none">{{ tab.empty }}</p>
+                      {% endfor %}
+                      {% if tab.rows %}
+                      <div class="db-sched-foot">
+                        <span>{% if tab.more %}Showing {{ tab.rows|length }} of {{ tab.count }}{% else %}{{ tab.count }} booking{{ tab.count|pluralize }}{% endif %}</span>
+                        <span class="db-links">{% for link in tab.links %}<a class="qv-all" href="{{ link.url }}"{% if link.day %} data-db-day="{{ link.day }}"{% endif %}>{{ link.text }} &rarr;</a>{% endfor %}</span>
+                      </div>
+                      {% endif %}
+                    </div>
+                    {% endfor %}
+                  </section>
+                  {% endif %}
+                </div>
+
+                {# What is true at this moment: the gowns, the bookings in progress and the money the shop holds. The date buttons below do not change these. #}
+                <h2 class="db-sec">Right now</h2>
                 <div class="db-row db-row--figures">
 {% if catalog_is_empty %}
 <a
@@ -1392,45 +1547,105 @@
                   {# Every figure is counted exactly like the page it opens, so a click never lands on a different number. #}
                   <div class="db-card" data-live-region="overview-bookings">
                     <div class="db-fhead"><h2 class="db-ftitle">Bookings</h2></div>
-                    <div class="db-figs db-figs--3">
+                    <div class="db-figs db-figs--2">
                       <a href="{% url 'arabela_admin:active_reservations' %}" class="db-fig" title="View Active Reservations"><span class="db-fig-lbl">Active Rentals</span><span class="db-fig-num">{{ active_rentals }}</span></a>
-                      {# One per booking, counted in the month its first gown is picked up; opens All Bookings filtered to exactly those bookings. #}
-                      <a href="{{ reservations_this_month_url }}" class="db-fig" title="Bookings picked up in {{ reservations_this_month_label }} - opens All Bookings"><span class="db-fig-lbl"><span>Reservations This Month <span class="ov-tag">{{ reservations_this_month_label }}</span></span></span><span class="db-fig-num">{{ reservations_this_month }}</span></a>
                       <a href="{% url 'arabela_admin:clients' %}" class="db-fig" title="View Client List"><span class="db-fig-lbl">Registered Customers</span><span class="db-fig-num">{{ registered_customers }}</span></a>
                     </div>
+                  </div>
+                </div>
+
+                {% comment %} Security Deposits Held is counted by the Security Deposits page's own rules (views._deposits_held). Staff without "See rental income" also see
+                   today's money by how it was paid, for the cash count. {% endcomment %}
+                <div class="db-row db-row--money" data-live-region="overview-top">
+                  {% if today_money %}
+                  <a href="{% url 'arabela_admin:payments' %}?money=today" class="db-card db-money" title="Money received today less money handed back - opens Payments sorted by it">
+                    <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z"/></svg></span><span class="db-money-title">Today's Money</span><span class="ov-tag">Today</span></span>
+                    <span class="db-money-num">{{ today_money.net|signed_peso }}</span>
+                  </a>
+                  {% endif %}
+                  {% if deposits_held %}
+                  <a href="{% url 'arabela_admin:security_deposits' %}" class="db-card db-money" title="Deposit money the shop is holding for its customers - opens Security Deposits">
+                    <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg></span><span class="db-money-title">Security Deposits Held</span></span>
+                    <span class="db-money-num">&#8369;{{ deposits_held.held }}</span>
+                  </a>
+                  {% endif %}
+                </div>
+
+                {% comment %} BY DATE: Rental History's five buttons. Only what is under them changes (arabela_admin/dashboard_period.py), without reloading the page; with
+                   scripts off, each button is an ordinary link. The two date boxes are outside the live parts, so an update never touches what is being typed. {% endcomment %}
+                <h2 class="db-sec">By date</h2>
+                <div class="db-period" id="db-period">
+                  <nav class="db-periods" aria-label="Which dates">
+                    {% for choice in period_choices %}<a class="db-per{% if choice.key == period.key %} is-on{% endif %}" href="{{ choice.url }}" data-db-period="{{ choice.key }}"{% if choice.key == period.key %} aria-current="true"{% endif %}>{{ choice.label }}</a>{% endfor %}
+                  </nav>
+                  <form class="db-dates" id="db-dates" method="get" action="{% url 'arabela_admin:dashboard' %}" novalidate{% if period.key != "custom" %} hidden{% endif %}>
+                    <input type="hidden" name="period" value="custom">
+                    <div class="db-field"><label for="db-from">From</label><input type="date" id="db-from" name="from" value="{{ custom_from }}"></div>
+                    <div class="db-field"><label for="db-to">To</label><input type="date" id="db-to" name="to" value="{{ custom_to }}"></div>
+                    <button type="submit" class="db-btn db-btn--main">Show</button>
+                    <p class="db-err" role="alert" id="db-err"{% if not period.error %} hidden{% endif %}>{{ period.error }}</p>
+                  </form>
+                </div>
+
+                <div class="db-results" id="db-results">
+                  <div class="db-row db-row--money" data-live-region="period-figures">
+                    {% if period.error %}
+                    <p class="db-card db-none">Pick a From date and a To date above, then press Show.</p>
+                    {% else %}
+                    {% if income %}
+                    <a href="{{ income.url }}" class="db-card db-money" title="The gown rental paid in these dates (security deposits are not income) - opens Payments sorted by it">
+                      <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z"/></svg></span><span class="db-money-title">Rental Income</span><span class="ov-tag">{{ period_tag }}</span></span>
+                      <span class="db-money-num">{{ income.amount|signed_peso }}</span>
+                    </a>
+                    {% endif %}
+                    {% if period_bookings %}
+                    <a href="{{ period_bookings.url }}" class="db-card db-money" title="Bookings with their first pick-up in these dates - opens All Bookings">
+                      <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V9h14v10z"/></svg></span><span class="db-money-title">Reservations</span><span class="ov-tag">{{ period_tag }}</span></span>
+                      <span class="db-money-num db-money-count">{{ period_bookings.count }}</span>
+                    </a>
+                    {% endif %}
+                    {% endif %}
+                  </div>
+
+                  {# The payments of the chosen dates, newest first (money received, an extra charge, a deposit handed back). A click on a line opens its receipt, ready to print. #}
+                  <div data-live-region="latest-transactions">
+                    {% if transactions %}
+                    <div class="lt-card">
+                      <div class="lt-head">
+                        <div class="db-tx">
+                          <h3 class="lt-title">{{ period_title }}</h3>
+                          <p class="db-tx-sum">{{ transactions.count }} transaction{{ transactions.count|pluralize }}{% if transactions.void %} &middot; {{ transactions.void }} void{% endif %}{% if see_income %} &middot; &#8369;{{ transactions.received }} received &middot; &#8369;{{ transactions.returned }} handed back{% endif %}</p>
+                        </div>
+                        <a href="{{ transactions.url }}" class="qv-all" title="See every payment of these dates">View all <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                      </div>
+                      {% if transactions.rows %}
+                      <div class="lt-cols" aria-hidden="true"><span>Date</span><span>Type</span><span>Details</span><span>Rental</span><span>Amount</span><span>Status</span></div>
+                      {% for t in transactions.rows %}
+                      <div class="lt-line{% if t.void %} is-void{% endif %}" role="button" tabindex="0" title="Open the receipt" aria-label="Open the receipt {{ t.receipt }} of {{ t.customer }}, {{ t.what }}"
+                        @click="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })" @keydown.enter="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })" @keydown.space.prevent="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })">
+                        <div class="lt-when" data-label="Date"><b>{{ t.day }}</b><span>{{ t.time }}</span></div>
+                        <div class="lt-what" data-label="Type"><b>{{ t.what }}</b>{% if t.purpose %}<span>{{ t.purpose }}</span>{% endif %}</div>
+                        <div class="lt-who" data-label="Details">
+                          <span class="lt-tags"><span class="lt-pill lt-pill--{{ t.method_kind }}">{{ t.method }}</span></span>
+                          <span class="lt-name">{{ t.customer }}</span>
+                          <span class="lt-sub">{{ t.code }}</span>
+                        </div>
+                        <div class="lt-rent" data-label="Rental"><b>{{ t.gown|default:"-" }}</b>{% if t.dates %}<span>{{ t.dates }}</span>{% endif %}</div>
+                        <div class="lt-amt{% if t.is_out %} is-out{% endif %}" data-label="Amount">{% if t.is_out %}&minus;{% else %}+{% endif %}&#8369;{{ t.amount }}</div>
+                        <div class="lt-stat" data-label="Status"><span class="lt-st {% if t.void %}lt-st--void{% else %}lt-st--ok{% endif %}">{{ t.status }}</span></div>
+                      </div>
+                      {% endfor %}
+                      {% if transactions.more %}<div class="qv-foot">Showing the newest {{ transactions.rows|length }}. {{ transactions.more }} more: <a href="{{ transactions.url }}">View all</a></div>{% endif %}
+                      {% else %}
+                      <p class="lt-empty">{% if period.key == "all" %}No payment has been recorded yet.{% else %}No payment in these dates.{% endif %}</p>
+                      {% endif %}
+                    </div>
+                    {% endif %}
                   </div>
                 </div>
               </div>
 
               <div class="col-span-12">
-                {# ====== Latest transactions: the last payments the shop recorded (money received, an extra charge, a deposit handed back). A click on a line opens its receipt, ready to print. #}
-                <div class="lt-card" data-live-region="latest-transactions">
-                  <div class="lt-head">
-                    <h3 class="lt-title">Latest transactions</h3>
-                    <a href="{{ latest_all_url }}" class="qv-all" title="See every payment">View all <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-                  </div>
-                  {% if latest_transactions %}
-                  <div class="lt-cols" aria-hidden="true"><span>Date</span><span>Type</span><span>Details</span><span>Rental</span><span>Amount</span><span>Status</span></div>
-                  {% for t in latest_transactions %}
-                  <div class="lt-line{% if t.void %} is-void{% endif %}" role="button" tabindex="0" title="Open the receipt" aria-label="Open the receipt {{ t.receipt }} of {{ t.customer }}, {{ t.what }}"
-                    @click="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })" @keydown.enter="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })" @keydown.space.prevent="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })">
-                    <div class="lt-when" data-label="Date"><b>{{ t.day }}</b><span>{{ t.time }}</span></div>
-                    <div class="lt-what" data-label="Type"><b>{{ t.what }}</b>{% if t.purpose %}<span>{{ t.purpose }}</span>{% endif %}</div>
-                    <div class="lt-who" data-label="Details">
-                      <span class="lt-tags"><span class="lt-pill lt-pill--{{ t.method_kind }}">{{ t.method }}</span></span>
-                      <span class="lt-name">{{ t.customer }}</span>
-                      <span class="lt-sub">{{ t.code }}</span>
-                    </div>
-                    <div class="lt-rent" data-label="Rental"><b>{{ t.gown|default:"-" }}</b>{% if t.dates %}<span>{{ t.dates }}</span>{% endif %}</div>
-                    <div class="lt-amt{% if t.is_out %} is-out{% endif %}" data-label="Amount">{% if t.is_out %}&minus;{% else %}+{% endif %}&#8369;{{ t.amount }}</div>
-                    <div class="lt-stat" data-label="Status"><span class="lt-st {% if t.void %}lt-st--void{% else %}lt-st--ok{% endif %}">{{ t.status }}</span></div>
-                  </div>
-                  {% endfor %}
-                  {% else %}
-                  <p class="lt-empty">No payment has been recorded yet.</p>
-                  {% endif %}
-                </div>
-                <!-- ====== Latest transactions End -->
 
                 {% if not admin_hide_quick_verify %}
                 {# ====== Quick Verify: the Pending Approval look. Only the latest few are listed (a short fixed list, however many are waiting); "N waiting" is the real size. The buttons are icons: view proof, approve, reject (same confirm, same server calls). #}
@@ -1647,7 +1862,7 @@
 <script>
   /* The Dashboard's greeting and date follow the SHOP's clock (Philippine time, whatever the computer's own time zone): Good morning from 5:00, Good
      afternoon from 12:00, Good evening from 18:00 -- the same steps as dashboard_money.greeting, so the words the server drew are already right. Checked
-     every minute and whenever the tab comes back; the "Pick-ups today" and "Returns today" buttons move to the new day after midnight too. */
+     every minute and whenever the tab comes back; the links to today's pick-ups and returns move to the new day after midnight too. */
   (function () {
     var greet = document.getElementById('db-greet');
     if (!greet || !window.Intl || !Intl.DateTimeFormat) { return; }
@@ -1680,6 +1895,75 @@
     tick();
     window.setInterval(tick, 60000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); } });
+  })();
+</script>
+<script>
+  /* Today's schedule has three tabs; the one chosen stays chosen when the live updates draw the list again. "By date": the five buttons change what is
+     under them without reloading the page (the address keeps the dates, and live-regions.js draws that address). If that cannot be done, the page simply
+     opens the address. */
+  (function () {
+    function each(selector, run) { Array.prototype.forEach.call(document.querySelectorAll(selector), run); }
+    var tab = 'pickups';
+    function showTab() {
+      each('[data-db-tab]', function (button) {
+        var on = button.getAttribute('data-db-tab') === tab;
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      each('[data-db-panel]', function (panel) { panel.hidden = panel.getAttribute('data-db-panel') !== tab; });
+    }
+    document.addEventListener('click', function (e) {
+      var button = e.target.closest ? e.target.closest('[data-db-tab]') : null;
+      if (!button) { return; }
+      tab = button.getAttribute('data-db-tab');
+      showTab();
+    });
+    window.addEventListener('arabela-region-updated', function (e) { if (e.detail && e.detail.name === 'today-schedule') { showTab(); } });
+
+    var bar = document.getElementById('db-period'), form = document.getElementById('db-dates');
+    var results = document.getElementById('db-results'), error = document.getElementById('db-err');
+    if (!bar || !form || !results || !error) { return; }
+    var asked = 0;
+    function mark(key) {
+      each('[data-db-period]', function (link) {
+        var on = link.getAttribute('data-db-period') === key;
+        link.classList.toggle('is-on', on);
+        if (on) { link.setAttribute('aria-current', 'true'); } else { link.removeAttribute('aria-current'); }
+      });
+    }
+    function problem(words) { error.textContent = words; error.hidden = !words; }
+    function show(url, key) {
+      var mine = ++asked;
+      mark(key);
+      try { window.history.replaceState(window.history.state, '', url); } catch (e) { window.location.assign(url); return; }
+      if (!window.ArabelaLive || !window.ArabelaLive.refreshNow) { window.location.assign(url); return; }
+      results.setAttribute('aria-busy', 'true');
+      window.ArabelaLive.refreshNow().then(function (done) {
+        if (mine !== asked) { return; }              // another button was pressed meanwhile: its own answer is the one that counts
+        if (!done) { window.location.assign(url); return; }
+        results.removeAttribute('aria-busy');
+      });
+    }
+    function showCustom() {
+      var from = form.elements.from.value, to = form.elements.to.value;
+      mark('custom');
+      if (!from || !to) { problem('Pick a From date and a To date.'); return; }
+      if (to < from) { problem("The To date can't be before the From date."); return; }
+      problem('');
+      show(form.getAttribute('action') + '?period=custom&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), 'custom');
+    }
+    bar.addEventListener('click', function (e) {
+      var link = e.target.closest ? e.target.closest('a[data-db-period]') : null;
+      if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }      // a new tab stays a new tab
+      e.preventDefault();
+      var key = link.getAttribute('data-db-period');
+      form.hidden = key !== 'custom';
+      problem('');
+      if (key === 'custom') { showCustom(); return; }
+      show(link.getAttribute('href'), key);
+    });
+    form.addEventListener('submit', function (e) { e.preventDefault(); showCustom(); });
+    form.addEventListener('input', function () { problem(''); });
   })();
 </script>
 </body>

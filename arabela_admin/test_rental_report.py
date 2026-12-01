@@ -340,8 +340,8 @@ class FigureTests(ReportBase):
         report = self.report()
         self.assertEqual(report["cancelled"], 2)
         self.assertEqual(self.report(period="today")["cancelled"], 0)               # neither was to be picked up today
-        statuses = {l["status"] for l in report["listed"]}
-        self.assertIn(rental_history.PENDING, statuses)
+        self.assertNotIn(made["pending"].reference_code, [l["code"] for l in report["listed"]])      # a request is not a rental yet
+        self.assertNotIn("Pending approval", report["status_counts"])
 
     def test_still_to_collect_is_each_listed_bookings_balance_once(self):
         two = self.booking("Two Gowns", [self.gown("X"), self.gown("Y")], pickup=1, ret=5)
@@ -354,7 +354,7 @@ class FigureTests(ReportBase):
         lines = rental_report.listed_for(report, rental_report.Filters())
         written = [(l["code"], l["balance_shown"]) for l in lines if l["balance_shown"] is not None and l["balance_shown"] > 0]
         self.assertEqual(written, [(two.reference_code, D("6000.00"))])
-        self.assertEqual([l["balance"] for l in lines if l["status"] == rental_history.PENDING], [None])
+        self.assertEqual([l for l in lines if l["customer"] == "Request"], [])              # a request waiting for approval is not listed
 
     def test_top_gowns_add_up_one_design_and_leave_out_requests_and_no_shows(self):
         medium, large = self.gown("Rose Gown"), self.gown("Rose Gown", size=Gown.Size.LARGE, price="3500")

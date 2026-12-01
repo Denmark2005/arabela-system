@@ -51,6 +51,11 @@ def long_notice(reservation, items):
     return lead_days(reservation, items) >= LONG_NOTICE_DAYS
 
 
+def hours_over(now=None):
+    """Today's pick-up (and return) time has ended: it is 7:00 PM or later on the shop's clock."""
+    return _local(now).time() >= PICKUP_CLOSES
+
+
 def missed_days(item, now=None):
     """The pick-up days of this (still waiting) gown whose pick-up time has ended."""
     now = _local(now)

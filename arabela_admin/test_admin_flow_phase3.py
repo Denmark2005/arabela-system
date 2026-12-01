@@ -373,14 +373,15 @@ class DashboardPageTests(Base):
         return response, response.content.decode()
 
     def card(self, html):
+        """The transactions of the dates chosen (This month when the page opens)."""
         start = html.index('data-live-region="latest-transactions"')
-        return html[start:html.index("Latest transactions End", start)]
+        return html[start:html.index('<div class="col-span-12">', start)]
 
     def test_an_empty_card_says_so_and_still_has_view_all(self):
         _, html = self.page()
         card = self.card(html)
-        self.assertIn("Latest transactions", card)
-        self.assertIn("No payment has been recorded yet.", card)
+        self.assertIn(f"Transactions: {self.today:%B %Y}", card)
+        self.assertIn("No payment in these dates.", card)
         self.assertIn("View all", card)
 
     def test_a_line_shows_when_what_who_the_rental_the_amount_and_the_status(self):
@@ -404,11 +405,13 @@ class DashboardPageTests(Base):
         self.assertIn('role="button" tabindex="0"', card)                                       # the keyboard opens it too
         self.assertIn("@keydown.enter=", card)
 
-    def test_only_the_latest_five_are_listed(self):
-        for _ in range(7):
+    def test_only_the_newest_ten_are_listed_and_the_rest_are_one_click_away(self):
+        for _ in range(13):
             self.record(make_booking(pickup=5, ret=9), P.DEPOSIT, "2000")
         _, html = self.page()
-        self.assertEqual(self.card(html).count('class="lt-line'), 5)
+        self.assertEqual(self.card(html).count('class="lt-line'), 10)
+        self.assertIn("13 transactions", self.card(html))
+        self.assertIn("Showing the newest 10. 3 more:", self.card(html))
 
     def test_a_practice_payment_shows_no_test_tag(self):
         # The panel knows the payments are practice ones, so the list does not label them.
@@ -435,9 +438,12 @@ class DashboardPageTests(Base):
         self.assertIn("lt-amt is-out", card)
 
     def test_view_all_goes_to_all_receipts_for_the_owner_and_to_payments_for_staff(self):
-        self.assertIn(f'href="{reverse("arabela_admin:payment_receipts")}"', self.card(self.page(self.owner)[1]))
+        first = self.today.replace(day=1)
+        last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        dates = f"from={first.isoformat()}&amp;to={last.isoformat()}"
+        self.assertIn(f'href="{reverse("arabela_admin:payment_receipts")}?{dates}"', self.card(self.page(self.owner)[1]))
         staff_card = self.card(self.page(self.staff)[1])
-        self.assertIn(f'href="{reverse("arabela_admin:payments")}"', staff_card)
+        self.assertIn(f'href="{reverse("arabela_admin:payments")}?{dates}&amp;by=paid"', staff_card)
         self.assertNotIn(reverse("arabela_admin:payment_receipts"), staff_card)
 
     def test_what_a_customer_typed_cannot_become_markup(self):
@@ -458,10 +464,11 @@ class DashboardPageTests(Base):
         with mock.patch("arabela_admin.dashboard_money.latest_transactions", side_effect=RuntimeError("boom")):
             with self.assertLogs("arabela_admin.views", level="ERROR"):
                 _, html = self.page()
-        self.assertIn("No payment has been recorded yet.", html)
+        self.assertNotIn("Transactions:", html)                                             # that list is left out, nothing pretends to be empty
+        self.assertNotIn("No payment in these dates.", html)
         self.assertIn("Registered Customers", html)
         self.assertIn('data-live-region="overview-top"', html)                              # the money cards are built on their own
-        with mock.patch("arabela_admin.dashboard_money.month_money", side_effect=RuntimeError("boom")):
+        with mock.patch("arabela_admin.dashboard_money.income_figures", side_effect=RuntimeError("boom")):
             with self.assertLogs("arabela_admin.views", level="ERROR"):
                 _, html = self.page(self.owner)                                              # only who may see the income asks for it
         self.assertNotIn("Rental Income", html)
@@ -478,11 +485,11 @@ class DashboardPageTests(Base):
         response, html = self.page()
         line = self.alert_line(html)
         self.assertEqual(response.context["shop_today"]["new_bookings"], 2)
-        for piece in ("1 gown is overdue", "1 pick-up in the next 2 days still has a balance"):
-            with self.subTest(piece=piece):
-                self.assertIn(piece, line)
+        self.assertIn("1 pick-up in the next 2 days still has a balance", line)
         self.assertIn(f'href="{reverse("arabela_admin:payments")}"', line)
-        self.assertIn(f'href="{reverse("arabela_admin:gown_monitoring")}?tab=return"', line)
+        self.assertNotIn("overdue", line)                                                     # the "Late" box counts it instead
+        late = next(box for box in response.context["today_work"]["boxes"] if box["key"] == "late")
+        self.assertEqual((late["number"], late["url"]), (1, f'{reverse("arabela_admin:active_reservations")}?state=overdue'))
 
     def test_the_warning_line_is_not_there_when_nothing_needs_a_person(self):
         _, html = self.page()

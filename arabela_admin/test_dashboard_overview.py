@@ -50,11 +50,11 @@ class AlertTests(SimpleTestCase):
         self.assertEqual(dashboard_money.alerts(None), [])
         self.assertEqual(dashboard_money.alerts({"late_gowns": 0, "pickups_owing": 0, "online_attention": 0}), [])
         one = dashboard_money.alerts({"late_gowns": 1, "pickups_owing": 1, "online_attention": 1})
-        self.assertEqual([a["text"] for a in one], ["1 gown is overdue", "1 pick-up in the next 2 days still has a balance", "1 online payment needs a look"])
-        self.assertEqual([a["url"] for a in one], [reverse("arabela_admin:gown_monitoring") + "?tab=return", reverse("arabela_admin:payments"),
-                                                   reverse("arabela_admin:payment_online")])
+        # a late gown is not in this line: the "Late" box counts it
+        self.assertEqual([a["text"] for a in one], ["1 pick-up in the next 2 days still has a balance", "1 online payment needs a look"])
+        self.assertEqual([a["url"] for a in one], [reverse("arabela_admin:payments"), reverse("arabela_admin:payment_online")])
         two = dashboard_money.alerts({"late_gowns": 2, "pickups_owing": 3, "online_attention": 2})
-        self.assertEqual([a["text"] for a in two], ["2 gowns are overdue", "3 pick-ups in the next 2 days still have a balance", "2 online payments need a look"])
+        self.assertEqual([a["text"] for a in two], ["3 pick-ups in the next 2 days still have a balance", "2 online payments need a look"])
 
 
 class RentalIncomeTests(TestCase):
@@ -153,7 +153,7 @@ class DashboardTopTests(TestCase):
         for piece in ("hourCycle: 'h23'", "window.setInterval(tick, 60000)", "hour >= 5 && hour < 12", "hour >= 12 && hour < 18"):
             self.assertIn(piece, html)
 
-    def test_the_quick_buttons_open_todays_pick_ups_and_returns(self):
+    def test_the_today_boxes_open_todays_pick_ups_and_returns(self):
         _, html = self.page()
         today = timezone.localdate().isoformat()
         active = reverse("arabela_admin:active_reservations")
@@ -165,16 +165,19 @@ class DashboardTopTests(TestCase):
     def test_the_money_cards_are_a_name_and_a_figure_and_open_their_pages(self):
         pay(make_booking(), P.FULL, "5500")
         response, html = self.page()
-        month = response.context["month_range"].replace("&", "&amp;")
+        income = response.context["income"]["url"].replace("&", "&amp;")
+        first = timezone.localdate().replace(day=1)
+        self.assertIn(f"money=income&amp;from={first.isoformat()}&amp;to=", income)
         for piece in ("Rental Income", "&#8369;3,500.00", "Security Deposits Held", "&#8369;2,000.00",
-                      'href="%s?money=income&amp;%s"' % (reverse("arabela_admin:payments"), month),
+                      'href="%s"' % income,
                       'href="%s"' % reverse("arabela_admin:security_deposits")):
             with self.subTest(piece=piece):
                 self.assertIn(piece, html)
-        cards = html[html.index('data-live-region="overview-top"'):html.index("db-row--figures")]
-        for gone in ("db-money-sub", "Fees &amp; deductions kept", "Kept from cancellations", "to hand back", "booking"):
+        cards = (html[html.index('data-live-region="overview-top"'):html.index('id="db-period"')]
+                 + html[html.index('data-live-region="period-figures"'):html.index('data-live-region="latest-transactions"')])
+        for gone in ('class="db-money-sub', "Fees &amp; deductions kept", "Kept from cancellations", "to hand back"):
             with self.subTest(gone=gone):
-                self.assertNotIn(gone, cards.replace("sorted by it", ""))
+                self.assertNotIn(gone, cards)
 
     def test_with_nothing_yet_the_cards_show_zero(self):
         _, html = self.page()

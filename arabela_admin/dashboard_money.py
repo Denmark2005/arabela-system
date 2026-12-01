@@ -1,12 +1,13 @@
 """What the Dashboard says about money and today's work. Everything is READ from the payments ledger and the bookings (nothing is stored), so it can never
 disagree with the pages it links to.
 
-  latest_transactions()   the last few movements of money (received, extra charge, deposit handed back), each with how it was paid, who paid, the rental and the amount
+  latest_transactions()   the newest movements of money (received, extra charge, deposit handed back), of any dates or of the ones asked for, each with how it
+                          was paid, who paid, the rental and the amount
   day_transactions(day)   every movement of money of one day with its totals (Active Reservations: "Paid")
   day_bookings(day)       the bookings made on one day, and the ones with money that day
   shop_today(today)       three small counts: bookings made today, pick-ups in the next 2 days that still owe money, and what needs a look (overdue gowns, online payments)
-  alerts(shop_today)      the warning line under the greeting: only what needs a person (overdue gowns, pick-ups that still owe money, online payments)
-  month_money(today)      Rental Income: the gown rental paid this month, and the fees and deductions the shop kept (never the security deposits)
+  alerts(shop_today)      the warning line under the greeting: pick-ups that still owe money and online payments (late bookings have their own box)
+  income_figures(...)     Rental Income of some dates: the gown rental paid then, and the fees and deductions the shop kept (never the security deposits)
   greeting(hour)          "Good morning" / "Good afternoon" / "Good evening" for an hour of the shop's clock
 """
 from datetime import datetime, time, timedelta
@@ -161,9 +162,10 @@ def booking_money_days(payments):
     return out
 
 
-def latest_transactions(limit=LATEST):
-    """The last `limit` payments the shop recorded (a voided one stays in the list, marked Void), newest first."""
-    return [_transaction_row(p) for p in _transaction_rows()[:limit]]
+def latest_transactions(limit=LATEST, within=None):
+    """The newest `limit` payments the shop recorded (a voided one stays in the list, marked Void), newest first; `within`: a Q narrowing them to some dates."""
+    rows = _transaction_rows() if within is None else _transaction_rows().filter(within)
+    return [_transaction_row(p) for p in rows[:limit]]
 
 
 def _day_span(day):
@@ -234,13 +236,10 @@ def shop_today(today):
 
 def alerts(shop_today):
     """The warning line under the greeting, as [{"text", "url"}]: one piece per thing that needs a person, nothing when nothing does. Each piece opens the
-    page with the details (the same pages the old "Today at the shop" boxes opened)."""
+    page with the details. Late bookings are not here: the Dashboard's "Late" box counts them (arabela_admin/dashboard_today.py)."""
     if not shop_today:
         return []
     out = []
-    late = shop_today.get("late_gowns") or 0
-    if late:
-        out.append({"text": f"{late} gown{'s are' if late != 1 else ' is'} overdue", "url": reverse("arabela_admin:gown_monitoring") + "?tab=return"})
     owing = shop_today.get("pickups_owing") or 0
     if owing:
         out.append({"text": f"{owing} pick-up{'s' if owing != 1 else ''} in the next {PICKUP_DAYS} days still {'have' if owing != 1 else 'has'} a balance",
@@ -412,10 +411,14 @@ def today_money(today):
 
 
 def month_money(today):
-    """The Dashboard's Rental Income: money_between over the calendar month of `today`, as text ("84,500.00")."""
+    """income_figures over the calendar month of `today`."""
     first = today.replace(day=1)
-    last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
-    money = money_between(first, last, today)
+    return income_figures(first, (first + timedelta(days=32)).replace(day=1) - timedelta(days=1), today)
+
+
+def income_figures(start, end, today):
+    """The Dashboard's Rental Income: money_between over these dates (None = no limit), as text ("84,500.00")."""
+    money = money_between(start, end, today)
     paid = sum(1 for value in money["by_booking"].values() if value > 0)
     return {"income": f"{money['income']:,.2f}", "bookings": paid, "kept": f"{money['kept']:,.2f}",
             "kept_cancelled": f"{money['kept_cancelled']:,.2f}"}

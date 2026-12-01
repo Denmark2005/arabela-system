@@ -78,14 +78,18 @@ class OverviewCardTests(DashboardBase):
         for label, url, number in (
             ("Registered Customers", reverse("arabela_admin:clients"), response.context["registered_customers"]),
             ("Active Rentals", reverse("arabela_admin:active_reservations"), response.context["active_rentals"]),
-            ("Reservations This Month", response.context["reservations_this_month_url"], response.context["reservations_this_month"]),
         ):
             with self.subTest(label=label):
                 self.assertIn(label, card)
                 self.assertIn('href="%s"' % url.replace("&", "&amp;"), card)
                 self.assertIn('<span class="db-fig-num">%s</span>' % number, card)
-        self.assertEqual(card.count('class="db-fig"'), 3)
-        self.assertIn('<span class="ov-tag">%s</span>' % response.context["reservations_this_month_label"], card)    # "November 2026" is a small tag
+        self.assertEqual(card.count('class="db-fig"'), 2)
+        # The reservations of the dates chosen sit under the date buttons, with those dates as a small tag.
+        dated = region(html, "period-figures")
+        found = response.context["period_bookings"]
+        self.assertIn('href="%s"' % found["url"].replace("&", "&amp;"), dated)
+        self.assertIn('<span class="db-money-title">Reservations</span><span class="ov-tag">%s</span>' % response.context["period_tag"], dated)
+        self.assertIn('<span class="db-money-num db-money-count">%s</span>' % found["count"], dated)
 
     def test_the_old_tiles_and_strips_are_gone(self):
         _make_gown(1)
@@ -125,11 +129,13 @@ class OverviewCardTests(DashboardBase):
         self.assertNotIn('data-live-region="overview-gowns"', html)
         self.assertIn('data-live-region="overview-bookings"', html)                         # the booking figures are still there
 
-    def test_the_greeting_comes_first_then_the_money_then_the_figures_then_quick_verify(self):
+    def test_the_greeting_then_today_then_right_now_then_by_date_then_quick_verify(self):
         _make_gown(1)
         _, html = self.page()
-        order = [html.index('id="db-greet"'), html.index('data-live-region="overview-top"'), html.index('data-live-region="overview-gowns"'),
-                 html.index('data-live-region="overview-bookings"'), html.index('class="qv-card"')]
+        order = [html.index('id="db-greet"'), html.index('data-live-region="overview-today"'), html.index('data-live-region="today-schedule"'),
+                 html.index('data-live-region="overview-gowns"'), html.index('data-live-region="overview-bookings"'), html.index('data-live-region="overview-top"'),
+                 html.index('id="db-period"'), html.index('data-live-region="period-figures"'), html.index('data-live-region="latest-transactions"'),
+                 html.index('class="qv-card"')]
         self.assertEqual(order, sorted(order))
 
     def test_the_new_booking_button_is_still_there(self):

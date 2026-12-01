@@ -114,14 +114,14 @@ class TheSumsTests(Shop):
         self.assertEqual(month["deposits_held"]["held"], "7,400.00")
         today = timezone.localdate()
         money = dashboard_money.money_between(today.replace(day=1), None, today)
-        self.assertEqual(month["month_money"]["kept_cancelled"], f"{money['kept_cancelled']:,.2f}")
+        self.assertEqual(dashboard_money.month_money(today)["kept_cancelled"], f"{money['kept_cancelled']:,.2f}")
         report = self.client.get(HISTORY).context["report"]
         period = report["period"]
         money = dashboard_money.money_between(period.start, period.end, today)
         self.assertEqual(report["text"]["held"], "7,400.00")
         for key in ("income", "kept", "kept_cancelled", "returned_deposit", "returned_extra"):
             self.assertEqual(report["text"][key], f"{money[key]:,.2f}", key)
-        self.assertEqual(month["month_money"]["income"], f"{money_of_month(today)['income']:,.2f}")
+        self.assertEqual(month["income"]["amount"], f"{money_of_month(today)['income']:,.2f}")
         for kind in ("pdf", "excel"):
             download = self.client.get(reverse("arabela_admin:rental_report_download", args=[kind]))
             self.assertEqual(download.status_code, 200, kind)
@@ -230,7 +230,7 @@ class ThePermissionTests(Shop):
             self.assertFalse({"income", "kept", "kept_cancelled", "methods"} & set(box), name)
             self.assertEqual(box["today_money"]["net"], "29,500.00")
             self.assertEqual((box["held"], box["give_back"], box["owing"]), ("7,400.00", "10,400.00", "3,500.00"))
-        self.assertFalse(pages["dashboard"].context["month_money"])
+        self.assertIsNone(pages["dashboard"].context["income"])
         for name in ("dashboard", "history"):
             self.assertIn("Today's Money", pages[name].content.decode(), name)
         for kind in ("pdf", "excel"):                                         # the report downloads stay the owner's

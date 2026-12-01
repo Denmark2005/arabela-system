@@ -101,7 +101,8 @@ class TheScriptsKeepTheirSafetyRulesTests(SimpleTestCase):
 
 
 ADMIN_PAGES = {
-    "dashboard": ["overview-alerts", "overview-top", "overview-bookings", "quick-verify"],
+    "dashboard": ["overview-alerts", "overview-today", "today-schedule", "overview-bookings", "overview-top", "period-figures", "latest-transactions",
+                  "quick-verify"],
     "pending_approval": ["pending-list"],
     "gown_monitoring": ["monitoring-tabs", "monitoring-list"],
     "active_reservations": ["active-list", "active-filters"],

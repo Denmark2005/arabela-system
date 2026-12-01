@@ -21,8 +21,8 @@ PICKUP, RETURN, EVENT = "pickup", "return", "event"
 DATE_KINDS = ((PICKUP, "Pick-up"), (RETURN, "Return"), (EVENT, "Event"))
 FILE_KINDS = {"pdf": "PDF", "excel": "Excel"}
 
-# A gown counts in "Top rented gowns" and "Rentals by category" once it is a real rental: approved and waiting, out, or back. A pending request and a gown
-# nobody picked up do not.
+# A gown counts in "Top rented gowns" and "Rentals by category" once it is a real rental: approved and waiting, out, or back. A gown nobody picked up
+# does not.
 RENTED = (rental_history.WAITING, rental_history.OUT_NOW, rental_history.OVERDUE, rental_history.RETURNED, rental_history.REPAIR,
           rental_history.LOST)
 

@@ -31,8 +31,7 @@ User = get_user_model()
 URL = reverse("arabela_admin:rental_history")
 TEMPLATE = Path(settings.BASE_DIR) / "templates" / "arabela_admin" / "rental-history.html"
 
-PENDING, WAITING, OUT, OVERDUE, RETURNED, MISSED = (
-    "Pending approval", "Waiting for pick-up", "Out with customer", "Overdue", "Returned", "Not picked up")
+WAITING, OUT, OVERDUE, RETURNED, MISSED = ("Waiting for pick-up", "Out with customer", "Overdue", "Returned", "Not picked up")
 
 
 from arabela_admin.morning import in_the_morning
@@ -82,14 +81,12 @@ class HistoryBase(ActiveDropdownBase):
 
     def every_kind(self):
         """One booking of each status -> {status: item}."""
-        pending_res, pending = self.one("Pending Person", 3, 7, P)
-        Reservation.objects.filter(pk=pending_res.pk).update(status=Reservation.Status.PENDING, reviewed_at=None)
         _, waiting = self.one("Waiting Person", 2, 6, P)
         _, out = self.one("Out Person", -1, 3, R, picked_up_on=self.offset(-1))
         _, late = self.one("Late Person", -9, -2, R, picked_up_on=self.offset(-9))
         _, done = self.back("Done Person")
         _, missed = self.one("Missed Person", -9, -5, P)
-        return {PENDING: pending, WAITING: waiting, OUT: out, OVERDUE: late, RETURNED: done, MISSED: missed}
+        return {WAITING: waiting, OUT: out, OVERDUE: late, RETURNED: done, MISSED: missed}
 
 
 class StatusTests(HistoryBase):
@@ -104,11 +101,11 @@ class StatusTests(HistoryBase):
                 self.assertEqual((view["kind"], view["tip"], view["dot"]), (kind, tip, rental_history.DOTS[kind]))
 
     def test_the_six_statuses_each_have_their_own_colour_and_circle(self):
-        self.assertEqual(list(rental_history.LOOK), [PENDING, WAITING, OUT, OVERDUE, RETURNED, MISSED, rental_history.REPAIR, rental_history.LOST,
+        self.assertEqual(list(rental_history.LOOK), [WAITING, OUT, OVERDUE, RETURNED, MISSED, rental_history.REPAIR, rental_history.LOST,
                                                      rental_history.NO_SHOW])                                  # the order of the buttons
         kinds = [kind for kind, _ in rental_history.LOOK.values()]
-        self.assertEqual(len(set(kinds)), 9)
-        self.assertEqual(len({rental_history.DOTS[kind] for kind in kinds}), 9)
+        self.assertEqual(len(set(kinds)), 8)
+        self.assertEqual(len({rental_history.DOTS[kind] for kind in kinds}), 8)
         self.assertTrue(all(tip for _, tip in rental_history.LOOK.values()))
         css = TEMPLATE.read_text(encoding="utf8")
         for kind in kinds:
@@ -122,7 +119,6 @@ class StatusTests(HistoryBase):
         _, due_today = self.one("Due Today", -4, 0, R, picked_up_on=self.offset(-4))
         shown = self.views()
         expected = {
-            items[PENDING]: ("Waiting for approval", f"Waiting for approval · pick-up {self.weekday(self.offset(3))}"),
             items[WAITING]: ("Pick-up in 2 days", f"Pick-up in 2 days · {self.weekday(self.offset(2))}"),
             today_pickup: ("Pick up today", "Pick up today, 1:00 PM to 7:00 PM"),
             late_pickup: ("1 day late for pick-up", f"1 day late for pick-up · was due {self.weekday(self.offset(-1))}"),
@@ -152,7 +148,7 @@ class StatusTests(HistoryBase):
         response, html = self.page()
         records = json.loads(re.search(r'<script id="rental-records-data" type="application/json">(.*?)</script>', html, re.S).group(1))
         self.assertEqual([r["status"] for r in records], [i.history_status for i in response.context["rental_items"]])
-        self.assertEqual(sorted(r["status"] for r in records), sorted([PENDING, WAITING, OUT, OVERDUE, RETURNED, MISSED]))
+        self.assertEqual(sorted(r["status"] for r in records), sorted([WAITING, OUT, OVERDUE, RETURNED, MISSED]))
         for record in records:
             self.assertEqual(set(record), {"status", "q", "category", "channel", "gown"})          # what the list filters read
 
@@ -165,7 +161,6 @@ class StepTests(HistoryBase):
         _, late_pickup = self.one("Late Pickup", -1, 3, P)
         shown = self.views()
         expected = {
-            items[PENDING]: [("done", ""), ("todo", "todo"), ("todo", "todo")],
             items[WAITING]: [("done", ""), ("now", "done"), ("todo", "todo")],
             late_pickup: [("done", ""), ("bad", "bad"), ("todo", "todo")],
             items[OUT]: [("done", ""), ("done", "done"), ("now", "done")],
@@ -219,13 +214,18 @@ class FactTests(HistoryBase):
         _, html = self.page()
         self.assertEqual((self.fact(html, online, "Payment"), self.fact(html, online, "Security deposit")), ("Paid in full", "Returned"))
 
-    def test_a_pending_booking_shows_the_payment_check_and_no_deposit(self):
-        reservation, item = self.one("Pending Person", 3, 7, P)
+    def test_a_request_still_waiting_for_approval_is_not_a_rental_and_has_no_status(self):
+        reservation, _ = self.one("Pending Person", 3, 7, P)
         Reservation.objects.filter(pk=reservation.pk).update(status=Reservation.Status.PENDING, reviewed_at=None)
-        _, html = self.page()
-        self.assertEqual(self.fact(html, item, "Payment"), Reservation.objects.get(pk=reservation.pk).payment_state)
-        self.assertIsNone(self.fact(html, item, "Security deposit"))
-        self.assertIsNone(self.fact(html, item, "Fees"))
+        _, waiting = self.one("Waiting Person", 2, 6, P)
+        response, html = self.page()
+        self.assertEqual([i.id for i in response.context["rental_items"]], [waiting.id])
+        for gone in ("Pending approval", "Pending Person", "rh-dot--pending", "rh-chip--pending"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, html[html.index("<main>"):])
+        # an old link that asked for that status shows every rental instead
+        old = self.client.get(URL, {"status": "Pending approval"})
+        self.assertEqual(old.context["view_data"]["status"], "All")
 
     def test_the_fees_are_named_and_a_gown_never_picked_up_has_none(self):
         late_res, late = self.one("Late Person", -9, -2, R, picked_up_on=self.offset(-9))
@@ -265,7 +265,6 @@ class ButtonTests(HistoryBase):
         _, html = self.page()
         code = lambda item: item.reservation.reference_code
         where = {
-            PENDING: ("Open in Pending Approval", reverse("arabela_admin:pending_approval")),
             WAITING: ("Open in Active Reservations", reverse("arabela_admin:active_reservations")),
             OUT: ("Open in Active Reservations", reverse("arabela_admin:active_reservations")),
             OVERDUE: ("Open in Active Reservations", reverse("arabela_admin:active_reservations")),
@@ -379,7 +378,7 @@ class OneCardTests(HistoryBase):
                 self.assertIn("x-text=\"countFor('%s')\"" % status, group)
                 self.assertIn('title="%s"' % tip, group)
                 self.assertIn(rental_history.DOTS[kind], group)
-        self.assertEqual(group.count('class="ar-filter'), 10)
+        self.assertEqual(group.count('class="ar-filter'), 9)
         self.assertEqual(group.count("ar-filter--hot"), 1)                          # only Overdue shouts
 
     def test_the_list_and_the_counts_update_by_themselves(self):

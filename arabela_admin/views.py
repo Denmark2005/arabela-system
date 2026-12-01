@@ -16,7 +16,7 @@ from django.core.files.storage import default_storage
 from django.core.validators import URLValidator
 from django.core.paginator import Paginator
 from django.db import DataError, DatabaseError, IntegrityError, transaction
-from django.db.models import Q, Count, Min, Prefetch
+from django.db.models import Q, Count, Prefetch
 from django.shortcuts import redirect, render
 from django.http import Http404, HttpResponse, JsonResponse
 from django.urls import reverse
@@ -234,21 +234,6 @@ def dashboard_view(request):
     )
     gown_total = inventory["total"]
 
-    # Reservations This Month: one per BOOKING (not per gown), counted in the month its
-    # FIRST gown is picked up (the same first pick-up _reservation_window gives
-    # All Bookings), leaving out bookings that never became rentals. The tile
-    # links to All Bookings' ?month= filter, which applies this exact rule to
-    # its own one-row-per-reservation list -- counting gowns here, or by any day of the
-    # rental, would make the number on the tile disagree with the rows it opens.
-    month_start = timezone.localdate().replace(day=1)
-    next_month_start = (month_start + timedelta(days=32)).replace(day=1)
-    reservations_this_month = (
-        Reservation.objects.exclude(status__in=_NON_RENTAL_STATUSES)
-        .annotate(first_pickup=Min("items__rental_date", filter=~Q(items__stage=ReservationItem.Stage.CANCELLED)))
-        .filter(first_pickup__gte=month_start, first_pickup__lt=next_month_start)
-        .count()
-    )
-
     # The Audit Log's clean-up of old lines rides on the owner's visit (the staff summary that used to sit here lives in the Audit Log itself).
     if _is_owner(request):
         from accounts import audit
@@ -265,15 +250,25 @@ def dashboard_view(request):
             logging.getLogger(__name__).exception("Dashboard: %s could not be built", what)
             return fallback
 
-    latest_transactions = overview("the latest transactions", dashboard_money.latest_transactions, [])
+    # Both read this module's own rules (what Active Reservations counts), so they are brought in here and not at the top.
+    from arabela_admin import dashboard_period, dashboard_today
+
+    today_work = overview("today's boxes", lambda: dashboard_today.build(today), None)
     shop_today = overview("today's counts", lambda: dashboard_money.shop_today(today), None)
-    # Earnings only for who may see them ("See rental income"); everyone else gets today's money by how it was paid, for the cash count.
+    # "By date": Rental Income, the reservations and the transactions of the dates chosen (?period=). Earnings only for who may see them ("See rental
+    # income"); everyone else gets today's money by how it was paid, for the cash count, and no totals of other dates.
+    owner = _is_owner(request)
     see_income = _can(request, "see_income")
-    month_money = overview("the rental income", lambda: dashboard_money.month_money(today), None) if see_income else None
+    period = dashboard_period.read(request.GET, today)
+    income = period_bookings = transactions = None
+    if not period.error:
+        if see_income:
+            income = overview("the rental income", lambda: dashboard_period.income(period, today), None)
+        period_bookings = overview("the reservations", lambda: dashboard_period.reservations(period), None)
+        transactions = overview("the transactions", lambda: dashboard_period.transactions(period, owner=owner), None)
     today_money = None if see_income else overview("today's money", lambda: dashboard_money.today_money(today), None)
     deposits_held = overview("the deposits held", lambda: _deposits_held(today), None)
     now_local = timezone.localtime()
-    day_url = reverse("arabela_admin:active_reservations") + "?"
 
     return render(
         request,
@@ -283,18 +278,21 @@ def dashboard_view(request):
             "greeting": dashboard_money.greeting(now_local.hour),
             "today_long": f"{today:%A}, {today:%B} {today.day}, {today.year}",
             "shop_time_zone": settings.TIME_ZONE,
-            "pickups_today_url": day_url + urlencode({"date": today.isoformat(), "kind": "pickup"}),
-            "returns_today_url": day_url + urlencode({"date": today.isoformat(), "kind": "return"}),
             "alerts": dashboard_money.alerts(shop_today),
-            "month_money": month_money,
+            "today_work": today_work,
+            "period": period,
+            "period_choices": dashboard_period.choices(period, today),
+            "period_title": dashboard_period.title(period),
+            "period_tag": "Custom dates" if period.error else period.tag,
+            "custom_from": dashboard_period.custom_from(period, today),
+            "custom_to": dashboard_period.custom_to(period, today),
+            "see_income": see_income,
+            "income": income,
+            "period_bookings": period_bookings,
+            "transactions": transactions,
             "today_money": today_money,
-            # The dates the income card's link carries, so the Payments page it opens adds up the same days.
-            "month_range": f"from={month_start.isoformat()}&to={(next_month_start - timedelta(days=1)).isoformat()}&by=paid",
             "deposits_held": deposits_held,
-            "latest_transactions": latest_transactions,
             "shop_today": shop_today,
-            # "View all": the owner has the list of every receipt; staff open the Payments page.
-            "latest_all_url": reverse("arabela_admin:payment_receipts" if _is_owner(request) else "arabela_admin:payments"),
             "quick_verify_reservations": quick_verify_reservations,
             "quick_verify_count": len(quick_verify_reservations),
             # The owner's own Approve is never held back (it counts as her confirming the payment); everyone else waits for her Received.
@@ -318,12 +316,6 @@ def dashboard_view(request):
             # Drives the empty-state call to action: with no gowns the shop cannot take
             # a real booking at all, so it is the single most important thing to surface.
             "catalog_is_empty": gown_total == 0,
-            "reservations_this_month": reservations_this_month,
-            "reservations_this_month_label": date_format(month_start, "F Y"),
-            "reservations_this_month_url": (
-                reverse("arabela_admin:reservation_records")
-                + "?" + urlencode({"month": month_start.strftime("%Y-%m")})
-            ),
         },
     )
 
@@ -841,11 +833,12 @@ def payment_verification_view(request):
 
 
 def _history_items(today):
-    """Every gown of every booking that became a rental, one line per gown (ReservationItem), newest first: rejected and cancelled bookings, and gowns
-    the shop cancelled before pick-up (they never went out), are left out. Each line carries its booking's money statement and what Rental History says
-    about it (arabela_admin/rental_history.py). The page, the report above it and its downloads all read these lines."""
+    """Every gown of every booking that became a rental, one line per gown (ReservationItem), newest first: rejected and cancelled bookings, a request
+    still waiting for approval (not a rental yet), and gowns the shop cancelled before pick-up (they never went out), are left out. Each line carries its
+    booking's money statement and what Rental History says about it (arabela_admin/rental_history.py). The page, the report above it and its downloads
+    all read these lines."""
     shown = (
-        (~Q(reservation__status__in=_NON_RENTAL_STATUSES) & ~Q(stage=ReservationItem.Stage.CANCELLED))
+        (~Q(reservation__status__in=[*_NON_RENTAL_STATUSES, Reservation.Status.PENDING]) & ~Q(stage=ReservationItem.Stage.CANCELLED))
         | Q(no_show=True)                                       # a no-show stays listed, under its own status
         | (Q(reservation__status=Reservation.Status.CANCELLED, reservation__cancel_record__reason="no_show", reservation__cancel_record__rule="")
            & ~Q(stage=ReservationItem.Stage.CANCELLED))         # ... also one cancelled as "not picked up" before no-shows were marked
@@ -1598,6 +1591,9 @@ def reservation_records_view(request):
             # month its FIRST gown is picked up (see dashboard_view). Blank for a
             # booking with no gowns, so it is never counted anywhere.
             "pickupMonth": start.strftime("%Y-%m") if start else "",
+            # The first pick-up of a gown still in the booking (blank when none is): what ?rentals=1&first_from=&first_to= filters on, the way the
+            # Dashboard counts its Reservations (arabela_admin/dashboard_period.py).
+            "pickupDay": start.isoformat() if any(i.stage != ReservationItem.Stage.CANCELLED for i in items) else "",
             # Rejected/Cancelled bookings never became rentals -- still listed here like
             # every other booking, but left out of those monthly counts.
             "countsAsRental": r.status not in _NON_RENTAL_STATUSES,
@@ -1788,6 +1784,19 @@ def receipt_reservation_search_view(request):
 def _all_back(live_items):
     """Every gown still part of the booking is back: the booking is over, and Active Reservations no longer lists it."""
     return bool(live_items) and all(i.stage == ReservationItem.Stage.RETURNED for i in live_items)
+
+
+def _booking_state(items, today):
+    """Where a booking on Active Reservations stands, from all its gowns -- the one rule that page and the Dashboard share: "overdue" (a gown is late)
+    beats "missed" (a pick-up time ended and the gown is still here) beats "active" (a gown has gone out) beats "confirmed" (waiting for a pick-up)."""
+    if any(_effective_stage(i, today) == ReservationItem.Stage.OVERDUE for i in items):
+        return "overdue"
+    live = [i for i in items if i.stage != ReservationItem.Stage.CANCELLED]
+    if any(i.stage == ReservationItem.Stage.PICKUP and pickup_rules.missed_days(i) for i in live):
+        return "missed"
+    if any(i.stage != ReservationItem.Stage.PICKUP for i in live):
+        return "active"
+    return "confirmed"
 
 
 def _why_not_listed(reservation):
@@ -2006,14 +2015,7 @@ def active_reservations_view(request):
         reservation.missed_days = max((i.missed for i in missed_gowns), default=0)
         reservation.missed_event_passed = bool(missed_gowns) and min(i.effective_event_date for i in missed_gowns) < today
         reservation.report_due = any(i.can_report for i in live_items)
-        if reservation.has_overdue_item:
-            reservation.state = "overdue"
-        elif missed_gowns:
-            reservation.state = "missed"
-        elif any(i.stage != ReservationItem.Stage.PICKUP for i in live_items):
-            reservation.state = "active"
-        else:
-            reservation.state = "confirmed"
+        reservation.state = _booking_state(booking_items, today)
         # What the list shows (arabela_admin/active_booking_view.py, display only): the money pill with the lists behind it, the date the
         # booking is waiting for (its heading and its place in the list), and for each gown its free days, last reminder and date buttons.
         reservation.money_view = active_booking_view.money(

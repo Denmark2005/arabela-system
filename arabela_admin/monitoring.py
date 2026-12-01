@@ -157,6 +157,11 @@ def _items():
 def gown_problems(items, today):
     """{item id: why this gown can't be ready for its pick-up}, for gowns still waiting to go out. Two queries however many gowns there are.
     Another customer who has it only counts when they are late, or when their rental still runs on the pick-up day."""
+    return {item_id: why for item_id, (_word, why) in gown_problem_details(items, today).items()}
+
+
+def gown_problem_details(items, today):
+    """gown_problems with a short word for each as well (the Dashboard's chip): {item id: (word, why)}."""
     linked = [i for i in items if i.gown_id]
     if not linked:
         return {}
@@ -176,18 +181,19 @@ def gown_problems(items, today):
         busy = next((o for o in others if o.return_date >= item.rental_date), None)
         block = next((b for b in blocks[item.gown_id] if b.start_date <= item.rental_date <= b.end_date and b.auto_for_item_id != item.id), None)
         if gown.condition == Gown.Condition.NEEDS_REPAIR:
-            why = "Needs repair"
+            word, why = "Needs repair", "Needs repair"
         elif gown.status == Gown.Status.OUT_OF_STOCK:
-            why = "Marked Out-of-Stock"
+            word, why = "Out-of-Stock", "Marked Out-of-Stock"
         elif late is not None:
-            why = f"Not returned: {late.reservation.display_customer_name} was due {_short(late.return_date, today)}"
+            word, why = "Not back yet", f"Not returned: {late.reservation.display_customer_name} was due {_short(late.return_date, today)}"
         elif busy is not None:
-            why = f"With {busy.reservation.display_customer_name} until {_short(busy.return_date, today)}"
+            word, why = "With another customer", f"With {busy.reservation.display_customer_name} until {_short(busy.return_date, today)}"
         elif block is not None:
+            word = KIND_WORDS[REASON_KIND.get(block.reason, OTHER)]          # the Blocked list's own word for this reason
             why = f"{BLOCK_WORDS.get(block.reason, 'Blocked')} until {_short(block.end_date, today)}"
         else:
             continue
-        problems[item.id] = why
+        problems[item.id] = (word, why)
     return problems
 
 
