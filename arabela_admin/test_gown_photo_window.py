@@ -77,6 +77,20 @@ class WhichPictureAndWhichLineTests(SimpleTestCase):
             self.assertNotIn(query, source, query)
 
 
+class TheOtherPicturesTests(SimpleTestCase):
+    def gown_line(self, side, back, gone=False):
+        gown = None if gone else SimpleNamespace(side_photo_url=side, back_photo_url=back)
+        return SimpleNamespace(gown_id=None if gone else 7, gown=gown)
+
+    def test_the_side_and_back_come_from_the_gown_in_the_catalog(self):
+        self.assertEqual(gown_photo.other_views(self.gown_line(" https://cdn.test/side.jpg ", "https://cdn.test/back.jpg")),
+                         ("https://cdn.test/side.jpg", "https://cdn.test/back.jpg"))
+        self.assertEqual(gown_photo.other_views(self.gown_line("", None)), ("", ""))
+
+    def test_a_gown_gone_from_the_catalog_has_neither(self):
+        self.assertEqual(gown_photo.other_views(self.gown_line("x", "y", gone=True)), ("", ""))
+
+
 class TheWindowStaysViewOnlyAndSafeTests(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
@@ -117,6 +131,22 @@ class TheWindowStaysViewOnlyAndSafeTests(SimpleTestCase):
         self.assertIn("data-overlay-root", self.partial)
         self.assertIn('role="dialog"', self.partial)
         self.assertIn("[data-overlay-root][aria-hidden=\"false\"]", read("static/arabela_admin/live-regions.js"))
+
+    def test_a_gown_with_more_pictures_gets_front_side_and_back_buttons(self):
+        for view, words in (("front", "Front"), ("side", "Side"), ("back", "Back")):
+            self.assertIn(f'data-gpw-view="{view}" aria-pressed="false">{words}</button>', self.partial)
+            self.assertIn(f"{view}: safeUrl(node.getAttribute('data-gpw-{'photo' if view == 'front' else view}'))", self.script)    # each address is checked
+        self.assertIn("tabsEl.hidden = has.length < 2;", self.script)                    # one picture only: no buttons
+        self.assertIn("tab.hidden = !views[tab.getAttribute('data-gpw-view')];", self.script)
+        self.assertIn("show(has[0] || 'front');", self.script)                           # no front picture: the first one there is
+        self.assertIn("else if (tab) { choose(tab.getAttribute('data-gpw-view')); }", self.script)
+
+    def test_the_keyboard_stays_in_the_window_and_moves_between_the_pictures(self):
+        self.assertIn("var ring = [closeBtn].concat(liveTabs());", self.script)
+        self.assertIn("event.key === 'ArrowLeft' || event.key === 'ArrowRight'", self.script)
+
+    def test_a_gown_name_always_has_a_line_under_it_but_the_photo_button_does_not(self):
+        self.assertIn("[data-gpw-name]:not(button):not(.mo-thumb) { text-decoration: underline;", self.partial)
 
     def test_a_missing_or_broken_picture_says_so(self):
         self.assertIn("No photo available for this gown", self.partial)
@@ -213,6 +243,26 @@ class ThePagesCarryTheNamesTests(TestCase):
         self.assertIn("GPWT-0001", by_name["Gpwt Photo Gown"]["photoSub"])
         self.assertEqual(html.count(':data-gpw-name="item.gown"'), 2)                                    # the list row and the View window
         self.assertIn('id="gpw"', html)
+
+    def test_rental_history_names_open_the_pictures_of_that_gown(self):
+        Gown.objects.filter(pk=self.with_photo.pk).update(side_photo_url="https://cdn.test/side.jpg", back_photo_url="https://cdn.test/back.jpg")
+        html = self.page("rental_history")
+        self.assertEqual(html.count('id="gpw"'), 1)
+        names = self.names(html)
+        self.assertEqual(names["Gpwt Photo Gown"][1], "https://cdn.test/photo.jpg")
+        self.assertEqual(names["Gpwt Deleted Gown"][1], "https://cdn.test/deleted.jpg")
+        tag = next(tag for tag in re.findall(r'<span class="rh-gname"[^>]*>', html) if "Gpwt Photo Gown" in tag)
+        self.assertIn('data-gpw-side="https://cdn.test/side.jpg" data-gpw-back="https://cdn.test/back.jpg"', tag)
+        self.assertIn('role="button" tabindex="0"', tag)
+        self.assertNotIn('<span class="rh-gname" role="button" tabindex="0" data-gpw-name="Evil "name"', html)
+
+    def test_active_reservations_carries_the_side_and_back_too(self):
+        Gown.objects.filter(pk=self.with_photo.pk).update(side_photo_url="https://cdn.test/side.jpg", back_photo_url="")
+        html = self.page("active_reservations")
+        tags = [tag for tag in re.findall(r"<[^>]*data-gpw-name=\"Gpwt Photo Gown\"[^>]*>", html)]
+        self.assertTrue(tags)
+        for tag in tags:
+            self.assertIn('data-gpw-side="https://cdn.test/side.jpg" data-gpw-back=""', tag)
 
     def test_the_other_admin_pages_do_not_carry_the_window(self):
         for name in ("dashboard", "payment_verification", "security_deposits", "clients"):

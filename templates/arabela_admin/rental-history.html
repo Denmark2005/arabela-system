@@ -1659,7 +1659,7 @@
                       <div class="ar-who"><span class="ar-dot {{ item.view.dot }}" role="img" aria-label="{{ item.view.status }}" title="{{ item.view.status }}: {{ item.view.tip }}"></span><span class="ar-name">{{ r.display_customer_name }}</span></div>
                     </div>
                     <div class="rh-ref">{{ r.reference_code }}</div>
-                    <div class="rh-gown">{{ item.gown_name }}</div>
+                    <div class="rh-gown"><span class="rh-gname" role="button" tabindex="0" data-gpw-name="{{ item.gown_name }}" data-gpw-sub="{{ item.window_sub }}" data-gpw-photo="{{ item.window_photo }}" data-gpw-side="{{ item.window_side }}" data-gpw-back="{{ item.window_back }}" title="Click to see the photo">{{ item.gown_name }}</span></div>
                     <div class="rh-day rh-pick" data-label="Pick-up">{{ item.report.pickup|date:"M j, Y" }}</div>
                     <div class="rh-day rh-ret" data-label="Return">{{ item.report.return|date:"M j, Y" }}</div>
                     <!-- Where the gown stands, in words, with a short line under it (the days overdue count from the return date agreed with the customer, like Active Reservations). -->
@@ -1826,6 +1826,7 @@
 
     <!-- "Gown came back" and "Allow bookings again" in an opened row. -->
     {% include "arabela_admin/partials/dialog.html" %}
+    {% include "arabela_admin/partials/gown_photo_window.html" %}
     {% include "arabela_admin/partials/pickup_windows.html" %}
 
   <script defer src="{% static 'arabela_admin/smooth-motion.js' %}?v={{ admin_asset_version }}"></script>

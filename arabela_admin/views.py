@@ -902,10 +902,14 @@ def rental_history_view(request):
     give_back, give_back_bookings = owing_and_giveback(None, None, "return", today)[2:]
 
     shown = []
+    tag_colors = SiteSettings.load().tag_colors()
     for line in report["listed"]:
         item = line["item"]
         reservation = item.reservation
         item.report = line
+        # What the gown's name opens when clicked (arabela_admin/gown_photo.py): its pictures and the line under the name.
+        item.window_photo, item.window_sub = gown_photo.photo_url(item), gown_photo.subtitle(item, _item_gown_tag(item, tag_colors)[1])
+        item.window_side, item.window_back = gown_photo.other_views(item)
         item.has_receipt = reservation_payments.has_receipt(reservation)
         # The eye: an old payment or receipt photo when there is one, else the shop's own Payment Receipt, else no eye at all.
         item.eye = "photo" if reservation.payment_proof_url or reservation.receipt_records.all() else ("receipt" if item.has_receipt else "")
@@ -1892,6 +1896,7 @@ def active_reservations_view(request):
             item.gown_code, item.tag_color, item.tag_hex = _item_gown_tag(item, tag_colors)
             # What the gown's name opens when clicked: its picture and the line under the name (arabela_admin/gown_photo.py).
             item.window_photo, item.window_sub = gown_photo.photo_url(item), gown_photo.subtitle(item, item.tag_color)
+            item.window_side, item.window_back = gown_photo.other_views(item)
             item.suggested_reminder = reservation_reminders.suggested_message(item, today)
             # What the customer originally booked (never touched by a later change --
             # see the model) next to the current dates, plus the status remarks. The
@@ -2213,6 +2218,7 @@ def pending_approval_view(request):
             item.gown_code, item.tag_color, item.tag_hex = _item_gown_tag(item, tag_colors)
             # What the gown's name opens when clicked: its picture and the line under the name (arabela_admin/gown_photo.py).
             item.window_photo, item.window_sub = gown_photo.photo_url(item), gown_photo.subtitle(item, item.tag_color)
+            item.window_side, item.window_back = gown_photo.other_views(item)
         # What the closed line of this booking shows (display only -- nothing reads these): how many gowns, the first pick-up and the
         # last return, how long it has waited, and whether the same GCash number is on another booking.
         reservation.gown_count = len(items)

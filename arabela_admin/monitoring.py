@@ -144,6 +144,7 @@ def _line(item, tag_colors):
         "id": item.id, "gown": item.gown_name, "code": code, "code_words": code.split(), "tag_color": color, "tag_hex": hex_color,
         "size": "" if size in ("-", "TBD") else size,
         "photo": photo, "thumb": sized(photo, THUMB_WIDTH) if photo else "", "window_sub": gown_photo.subtitle(item, color),
+        "side": gown_photo.other_views(item)[0], "back": gown_photo.other_views(item)[1],
         "customer": reservation.display_customer_name, "phone": (reservation.phone or "").strip(), "booking": reservation.reference_code,
         "booking_url": _booking_link(reservation),
     }
@@ -285,6 +286,7 @@ def _gown_line(gown, tag_colors):
     return {
         "gown_id": gown.id, "gown": gown.name, "code": gown.gown_id, "code_words": gown.gown_id.split(), "tag_color": color,
         "tag_hex": TAG_COLOR_HEX.get(color, ""), "size": size, "photo": photo, "thumb": sized(photo, THUMB_WIDTH) if photo else "",
+        "side": (gown.side_photo_url or "").strip(), "back": (gown.back_photo_url or "").strip(),
         "window_sub": " · ".join(part for part in (f"{color} tag" if color else "", gown.gown_id, size) if part),
         # filled in by the caller: where it comes from, and what can be done about it
         "customer": "", "phone": "", "booking": "", "booking_url": "", "booking_title": "Open this booking", "from_title": "", "from_sub": "",

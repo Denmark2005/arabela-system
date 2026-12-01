@@ -1,6 +1,7 @@
 {% comment %}
-  The gown photo window: click a gown's NAME on Active Reservations, All Bookings or Pending Approval and this opens with that gown's
-  picture. The look is the Gown Catalog's photo window (same white card, same close button, the photo whole and never cropped), but it is
+  The gown photo window: click a gown's NAME (it has a line under it) on Active Reservations, All Bookings, Rental History, Gown Monitoring or
+  Pending Approval and this opens with that gown's picture. A gown with a side or back picture also gets the Gown Catalog's Front / Side / Back
+  buttons. The look is the Gown Catalog's photo window (same white card, same close button, the photo whole and never cropped), but it is
   view-only: no "Replace Photo", no "View Full Image" (those stay in the Gown Catalog), and the title is the gown's name.
 
   Included ONCE per page, next to partials/dialog.html. Self-contained (markup + CSS + script) in its own .gpw namespace, because the admin
@@ -10,7 +11,8 @@
   How a name opens it: put these on the name's element (the pages do; All Bookings binds them with Alpine):
       data-gpw-name="Wedding Gown 17"         the title (its presence is what marks the element)
       data-gpw-sub="White tag · WH-017 · Large"  the line under the title (optional)
-      data-gpw-photo="https://..."            the picture ("" = no photo: the window says so)
+      data-gpw-photo="https://..."            the front picture ("" = none; with no picture at all the window says so)
+      data-gpw-side / data-gpw-back="https://..."  the other two (optional; a button shows only for a picture there is)
       role="button" tabindex="0"              so the keyboard can reach it (Enter or Space opens it)
   ONE click listener for the whole page (capture phase), so a row that is swapped in later by the live updates (live-regions.js) works with
   nothing to re-bind. While the window is open the page is "busy" for those live updates (it is a role="dialog" that shows).
@@ -24,9 +26,11 @@
 {% endcomment %}
 {% include "arabela_admin/partials/photo_viewer_styles.html" %}
 <style>
-  /* The names that open the window. */
+  /* The names that open the window: always a thin line under them (not under the "Photo" button or a thumbnail), darker on hover. */
   [data-gpw-name] { cursor: pointer; }
-  [data-gpw-name]:hover { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+  [data-gpw-name]:not(button):not(.mo-thumb) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: rgba(102, 112, 133, 0.55); }
+  .dark [data-gpw-name]:not(button):not(.mo-thumb) { text-decoration-color: rgba(208, 213, 221, 0.5); }
+  [data-gpw-name]:not(button):not(.mo-thumb):hover { text-decoration-color: currentColor; }
   [data-gpw-name]:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; border-radius: 3px; }
 
   .gpw {
@@ -63,7 +67,16 @@
   .gpw__sub { margin: 0 0 1.5rem; padding-right: 3.5rem; font-size: 0.875rem; color: #667085; overflow-wrap: anywhere; }
   .gpw__sub[hidden] { display: none; }
   .dark .gpw__sub { color: #98a2b3; }
-  .gpw__stage { display: flex; justify-content: center; }
+  /* Front / Side / Back: the Gown Catalog's view buttons. */
+  .gpw__tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin: 0 0 1rem; }
+  .gpw__tabs[hidden], .gpw__tab[hidden] { display: none; }
+  .gpw__tab { min-width: 5.5rem; padding: 0.4rem 0.9rem; border: 1px solid #d0d5dd; border-radius: 9999px; background: transparent; font: inherit; font-size: 0.875rem; font-weight: 600; color: #475467; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+  .gpw__tab:hover { background: rgba(152, 162, 179, 0.12); }
+  .gpw__tab.is-on { border-color: #465fff; background: #465fff; color: #fff; }
+  .gpw__tab:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+  .dark .gpw__tab { border-color: #344054; color: #d0d5dd; }
+  .dark .gpw__tab.is-on { border-color: #465fff; color: #fff; }
+  .gpw__stage { display: flex; justify-content: center; align-items: center; }
   .gpw__frame { overflow: hidden; border-radius: 1rem; background: #f2f4f7; }
   .dark .gpw__frame { background: #1d2939; }
   .gpw__frame img { display: block; max-height: 60vh; max-width: 100%; width: auto; height: auto; }
@@ -92,7 +105,12 @@
     </button>
     <h4 class="gpw__title" id="gpw-title"></h4>
     <p class="gpw__sub" id="gpw-sub" hidden></p>
-    <div class="gpw__stage">
+    <div class="gpw__tabs" id="gpw-tabs" role="group" aria-label="Which side of the gown" hidden>
+      <button type="button" class="gpw__tab" data-gpw-view="front" aria-pressed="false">Front</button>
+      <button type="button" class="gpw__tab" data-gpw-view="side" aria-pressed="false">Side</button>
+      <button type="button" class="gpw__tab" data-gpw-view="back" aria-pressed="false">Back</button>
+    </div>
+    <div class="gpw__stage" id="gpw-stage">
       <div class="gpw__note gpw__note--loading" role="status"><span class="gpw__spin" aria-hidden="true"></span><span>Loading the photo...</span></div>
       <div class="admin-photo-frame gpw__frame"><img id="gpw-img" alt="" /></div>
       <div class="gpw__note gpw__note--none">
@@ -116,8 +134,14 @@
     var subEl = document.getElementById('gpw-sub');
     var imgEl = document.getElementById('gpw-img');
     var closeBtn = document.getElementById('gpw-x');
+    var tabsEl = document.getElementById('gpw-tabs');
+    var stageEl = document.getElementById('gpw-stage');
+    var tabs = Array.prototype.slice.call(tabsEl.querySelectorAll('[data-gpw-view]'));
     var opener = null;       // the name that opened it, to give the focus back
-    var shown = 0;           // counts the openings, so a late answer for an earlier picture is ignored
+    var shown = 0;           // counts the openings, so the focus is only moved for the opening it was asked for
+    var loads = 0;           // counts the pictures asked for, so a late answer for an earlier one is ignored
+    var views = {};          // this gown's pictures: { front: url, side: url, back: url } ('' = it has none)
+    var gownName = '';
 
     // Only a normal web address, or a path on this site, is ever used as the picture; anything else (javascript:, data:, a protocol-relative
     // //host address) is treated as "no photo".
@@ -130,27 +154,63 @@
 
     function isOpen() { return root.classList.contains('is-open'); }
 
+    // A picture that has arrived: it settles in with the admin's usual photo animation, also when a button swaps it.
+    function reveal() {
+      imgEl.style.animation = 'none';
+      void imgEl.offsetWidth;
+      imgEl.style.animation = '';
+      root.setAttribute('data-state', 'ok');
+    }
+
+    // One picture of the open gown, with its button lit.
+    function show(view) {
+      var url = views[view] || '';
+      var load = ++loads;
+      tabs.forEach(function (tab) {
+        var on = tab.getAttribute('data-gpw-view') === view;
+        tab.classList.toggle('is-on', on);
+        tab.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      imgEl.alt = gownName + (view === 'front' ? '' : ' (' + view + ')');
+      imgEl.onload = imgEl.onerror = null;
+      imgEl.removeAttribute('src');
+      if (!url) { root.setAttribute('data-state', 'none'); return; }
+      root.setAttribute('data-state', 'loading');
+      imgEl.onload = function () { if (load === loads) { reveal(); } };
+      imgEl.onerror = function () { if (load === loads) { root.setAttribute('data-state', 'fail'); } };
+      imgEl.src = url;
+      if (imgEl.complete && imgEl.naturalWidth > 0) { reveal(); }   // already in the browser's memory
+    }
+
+    // A button press: the window keeps its height while the next picture comes, so it does not jump.
+    function choose(view) {
+      if (!views[view]) { return; }
+      stageEl.style.minHeight = stageEl.offsetHeight + 'px';
+      show(view);
+    }
+
+    // The buttons there are right now: the pictures this gown has (none shown when it has only one).
+    function liveTabs() { return tabsEl.hidden ? [] : tabs.filter(function (tab) { return !tab.hidden; }); }
+
     function open(node) {
       var ticket = ++shown;
       var name = node.getAttribute('data-gpw-name') || '';
       var sub = node.getAttribute('data-gpw-sub') || '';
-      var url = safeUrl(node.getAttribute('data-gpw-photo'));
+      views = {
+        front: safeUrl(node.getAttribute('data-gpw-photo')),
+        side: safeUrl(node.getAttribute('data-gpw-side')),
+        back: safeUrl(node.getAttribute('data-gpw-back'))
+      };
+      var has = ['front', 'side', 'back'].filter(function (view) { return views[view]; });
       opener = node;
+      gownName = name;
       titleEl.textContent = name || 'Gown';           // plain text, never HTML
       subEl.textContent = sub;
       subEl.hidden = !sub;
-      imgEl.alt = name;
-      imgEl.onload = imgEl.onerror = null;
-      imgEl.removeAttribute('src');
-      if (!url) {
-        root.setAttribute('data-state', 'none');
-      } else {
-        root.setAttribute('data-state', 'loading');
-        imgEl.onload = function () { if (ticket === shown) { root.setAttribute('data-state', 'ok'); } };
-        imgEl.onerror = function () { if (ticket === shown) { root.setAttribute('data-state', 'fail'); } };
-        imgEl.src = url;
-        if (imgEl.complete && imgEl.naturalWidth > 0) { root.setAttribute('data-state', 'ok'); }   // already in the browser's memory
-      }
+      tabs.forEach(function (tab) { tab.hidden = !views[tab.getAttribute('data-gpw-view')]; });
+      tabsEl.hidden = has.length < 2;
+      stageEl.style.minHeight = '';
+      show(has[0] || 'front');
       root.classList.add('is-open');
       root.setAttribute('aria-hidden', 'false');
       window.setTimeout(function () { if (isOpen() && ticket === shown) { closeBtn.focus(); } }, 40);
@@ -158,6 +218,7 @@
 
     function close() {
       shown += 1;
+      loads += 1;
       root.classList.remove('is-open');
       root.setAttribute('aria-hidden', 'true');
       imgEl.onload = imgEl.onerror = null;
@@ -174,7 +235,9 @@
       if (!target || typeof target.closest !== 'function') { return; }
       if (isOpen()) {
         if (root.contains(target)) {
+          var tab = target.closest('[data-gpw-view]');
           if (target.closest('[data-gpw-close]')) { close(); }
+          else if (tab) { choose(tab.getAttribute('data-gpw-view')); }
           event.stopImmediatePropagation();            // nothing underneath may react to a click on the photo window
         }
         return;
@@ -190,7 +253,21 @@
     document.addEventListener('keydown', function (event) {
       if (isOpen()) {
         if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); }
-        else if (event.key === 'Tab') { event.preventDefault(); closeBtn.focus(); }      // the close button is the only control: the focus stays in the window
+        else if (event.key === 'Tab') {                                                  // the focus goes round the window's own buttons and stays in it
+          event.preventDefault();
+          var ring = [closeBtn].concat(liveTabs());
+          var at = ring.indexOf(document.activeElement);
+          ring[(at + (event.shiftKey ? ring.length - 1 : 1)) % ring.length].focus();
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {            // the arrows move between the pictures
+          var row = liveTabs();
+          if (!row.length) { return; }
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          var now = row.map(function (tab) { return tab.classList.contains('is-on'); }).indexOf(true);
+          var next = row[(now + (event.key === 'ArrowLeft' ? row.length - 1 : 1)) % row.length];
+          choose(next.getAttribute('data-gpw-view'));
+          next.focus();
+        }
         return;
       }
       var target = event.target;
