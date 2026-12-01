@@ -223,7 +223,7 @@ class ThePermissionTests(Shop):
         pages = self.pages()
         for name, response in pages.items():
             html = response.content.decode()
-            for words in ("Rental Income", "Kept from cancellations", "Fees &amp; deductions kept", "17,500.00"):
+            for words in ("Rental Income", "Kept from cancellations", "Fees &amp; deductions kept", "fees kept", "17,500.00"):
                 self.assertNotIn(words, html, f"{name}: {words}")
         for name in ("payments",):
             box = pages[name].context["money"]

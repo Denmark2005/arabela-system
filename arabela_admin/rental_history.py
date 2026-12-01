@@ -29,6 +29,9 @@ LOOK = {
     LOST: ("lost", "The gown was reported as not returned"),
     NO_SHOW: ("noshow", "Marked as a no-show: nobody picked the gown up"),
 }
+# The one or two words the report's Rentals box writes beside each circle (the whole status is on hover).
+SHORT = {WAITING: "waiting", OUT_NOW: "out", OVERDUE: "overdue", RETURNED: "returned", MISSED: "not picked up", REPAIR: "repair", LOST: "not returned",
+         NO_SHOW: "no-show"}
 # The circle before a name uses the same colours as Active Reservations (partials/ar_list_styles.html); two are Rental History's own.
 DOTS = {"waiting": "ar-dot--confirmed", "out": "ar-dot--active", "overdue": "ar-dot--overdue", "returned": "ar-dot--done",
         "missed": "rh-dot--missed", "repair": "rh-dot--repair", "lost": "rh-dot--lost", "noshow": "rh-dot--noshow"}

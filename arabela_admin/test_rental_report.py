@@ -402,11 +402,43 @@ class PageTests(ReportBase):
         html = self.client.get(URL, {"period": "month"}).content.decode()
         summary = html[html.index('data-live-region="history-summary"'):html.index('class="rh-card"')]
         for words in ("Rental Income", "Deposits Held", "Rentals", "Still to Collect", "Top rented gowns", "Rentals by category", "Pearl Gown",
-                      "&#8369;3,000.00", "&#8369;2,000.00", f"{self.month_start:%B %Y}", "deposits not included", "Cancelled (not listed)"):
+                      "&#8369;3,000.00", "&#8369;2,000.00", f"{self.month_start:%B %Y}", "fees kept", "Cancelled (not listed)"):
             self.assertIn(words, summary, words)
         self.assertIn('<a class="rh-period is-on" href=', html)
         self.assertIn('x-data="arabelaRentalHistory()"', html)
         self.assertIn("mx-auto rh-wide p-4 md:p-6", html)
+
+    def test_each_box_shows_one_short_line_and_keeps_the_rest_in_its_question_mark(self):
+        booking = self.booking("Short Box", [self.gown("Short Gown")], pickup=1, ret=5)
+        self.paid(booking, P.FULL, "5000")
+        html = self.client.get(URL).content.decode()
+        boxes = html[html.index('<div class="rh-boxes">'):html.index('<div class="rh-panels">')]
+        on_show = re.sub(r'<details class="ht-tip">.*?</details>', "", boxes, flags=re.S)
+        self.assertEqual(boxes.count('<details class="ht-tip">'), 4)
+        self.assertEqual(on_show.count('class="rh-box-sub"'), 3)                     # Income, Deposits, Still to Collect; Rentals has its statuses
+        for hidden in ("Kept from cancellations", "Collected in these dates", "Deposit returned in these dates", "Cancelled (not listed)"):
+            with self.subTest(hidden=hidden):
+                self.assertIn(hidden, boxes)
+                self.assertNotIn(hidden, on_show)
+        self.assertIn('<li title="Waiting for pick-up: 1">', on_show)
+        self.assertIn("<b>1</b> waiting</li>", on_show)
+
+    def test_every_status_has_a_short_word(self):
+        from arabela_admin import rental_history
+        self.assertEqual(set(rental_history.SHORT), set(rental_history.LOOK))
+
+    def test_the_categories_sit_beside_the_top_gowns_with_their_number(self):
+        for n in range(1, 10):
+            gown = self.gown(f"Cat Gown {n}")
+            booking = self.booking(f"Cat {n}", [gown], pickup=n, ret=n + 3)
+            self.paid(booking, P.FULL, "5000")
+        report = self.report()
+        html = self.client.get(URL).content.decode()
+        panels = html[html.index('<div class="rh-panels">'):html.index('class="rh-card"')]
+        count = len(report["categories"])
+        self.assertIn(f'<span class="rh-tag">{count} categor{"y" if count == 1 else "ies"}</span>', panels)
+        self.assertEqual(panels.count('<li class="rh-cat">'), count)
+        self.assertEqual("custom-scrollbar is-full" in panels, count > 8)
 
     def test_a_figure_too_long_for_its_box_is_drawn_a_little_smaller(self):
         gowns = [self.gown("Million Gown", price="999999"), self.gown("Million Gown Too", price="999999")]

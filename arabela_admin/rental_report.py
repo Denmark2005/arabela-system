@@ -345,7 +345,8 @@ def build(period, items, *, today, held):
         "rental_back": money["rental_back"],
         "held": held, "collected": money["collected"], "returned": money["returned"], "returned_deposit": money["returned_deposit"],
         "returned_extra": money["returned_extra"], "kept_cancelled": money["kept_cancelled"],
-        "rentals": len(listed), "by_status": [{"status": s, "count": n, "dot": rental_history.DOTS[rental_history.LOOK[s][0]]} for s, n in counts.items() if n],
+        "rentals": len(listed), "by_status": [{"status": s, "short": rental_history.SHORT[s], "count": n, "dot": rental_history.DOTS[rental_history.LOOK[s][0]]}
+                                          for s, n in counts.items() if n],
         "status_counts": counts, "cancelled": _cancelled_gowns(period),
         "owing": owing_total, "owing_bookings": len(owing),
         "gowns": gowns, "top": gowns[:TOP], "categories": categories,
