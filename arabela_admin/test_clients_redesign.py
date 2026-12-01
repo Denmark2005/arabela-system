@@ -1,7 +1,7 @@
 """Client List, redesigned: ONE card (search + filter buttons that carry the three tiles' numbers + a key to the circles), the account's status as a
 CIRCLE before the name (no Status column), "N/A" for a missing phone, no fake spinners, no card title.
 
-Who is flagged / inactive, how a flag or a lock works, the View window and the role rules keep their own tests (tests.py, test_role_permissions,
+Who is flagged, how a flag or a lock works, the View window and the role rules keep their own tests (tests.py, test_role_permissions,
 test_modal_closers). What is checked here: what each row says, that every hook the page's scripts need is still there, and that the page is still
 closed to anyone who is not staff."""
 import re
@@ -58,10 +58,9 @@ class ClientsBase(TestCase):
 class StatusCircleTests(ClientsBase):
     def test_each_status_is_a_circle_before_the_name_with_its_words_on_hover(self):
         self.customer("cl_active", "Anna", "Active")
-        self.customer("cl_inactive", "Ivan", "Inactive", active=False)
         self.customer("cl_flagged", "Flora", "Flagged", flagged=True)
         _, html = self.page()
-        for username, kind, words in (("cl_active", "active", "Active account"), ("cl_inactive", "inactive", "Inactive account"), ("cl_flagged", "flagged", "Flagged account")):
+        for username, kind, words in (("cl_active", "active", "Active account"), ("cl_flagged", "flagged", "Flagged account")):
             with self.subTest(customer=username):
                 row = self.row(html, username)
                 self.assertIn(f'<span class="ar-dot cl-dot--{kind}" role="img"', row)
@@ -69,12 +68,21 @@ class StatusCircleTests(ClientsBase):
                 self.assertIn(f'aria-label="{words}"', row)
                 self.assertLess(row.index("cl-dot--"), row.index("<span class=\"block font-medium"))      # the circle comes BEFORE the name
 
-    def test_a_flagged_account_that_is_also_inactive_is_flagged_like_the_rows_own_status(self):
-        self.customer("cl_both", "Both", "States", flagged=True, active=False)
+    def test_a_flagged_account_is_flagged_like_the_rows_own_status(self):
+        self.customer("cl_both", "Both", "States", flagged=True)
         _, html = self.page()
         row = self.row(html, "cl_both")
         self.assertIn("cl-dot--flagged", row)
         self.assertIn("status: 'Flagged'", row)                                        # the same answer the filter and the View window use
+
+    def test_there_is_no_inactive_status_because_nothing_switches_a_customer_off(self):
+        self.customer("cl_off", "Off", "Switched", active=False)                       # only possible by editing the database by hand
+        _, html = self.page()
+        row = self.row(html, "cl_off")
+        self.assertIn("status: 'Active'", row)
+        self.assertIn('<span class="ar-dot cl-dot--active" role="img"', row)
+        self.assertNotIn("Inactive", html[html.index("<main>"):])
+        self.assertNotIn("cl-dot--inactive", html)
 
     def test_there_is_no_status_column_and_no_status_chip_any_more(self):
         self.customer("cl_cols", "Col", "Umns")
@@ -90,8 +98,9 @@ class StatusCircleTests(ClientsBase):
         _, html = self.page()
         key = html[html.index('aria-label="What the circles mean"'):]
         key = key[:key.index("</span>\n              </div>")]
-        for kind, word in (("active", "Active"), ("inactive", "Inactive"), ("flagged", "Flagged")):
+        for kind, word in (("active", "Active"), ("flagged", "Flagged")):
             self.assertIn(f'<i class="ar-dot cl-dot--{kind}"></i>{word}', key)
+        self.assertEqual(key.count('class="ar-dot'), 2)
 
     def test_the_lock_note_and_the_booked_as_name_are_still_there(self):
         self.customer("cl_lock", "Lena", "Locked", locked=True, phone="0917 000 0001", typed="Lena Typed")

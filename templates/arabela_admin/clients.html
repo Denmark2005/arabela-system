@@ -28,11 +28,10 @@
       .dark .cl-legend { color: #98a2b3; }
       .cl-legend > span { display: inline-flex; align-items: center; gap: .35rem; }
       .cl-legend .ar-dot { width: .6rem; height: .6rem; box-shadow: none; }
-      /* The account's status: a circle before the name (green Active, grey Inactive, amber Flagged). */
+      /* The account's status: a circle before the name (green Active, amber Flagged). */
       .cl-who { display: flex; align-items: flex-start; gap: .6rem; }
       .cl-who > .ar-dot { margin-top: .32rem; }
       .cl-dot--active { background: #039855; }
-      .cl-dot--inactive { background: #98a2b3; }
       .cl-dot--flagged { background: #f79009; }
       /* The customer record: each cancelled booking, why, and what became of the deposit */
       .cl-view-card { max-height: calc(100vh - 2.5rem); max-height: calc(100dvh - 2.5rem); }          /* a long record scrolls inside the window */
@@ -1193,7 +1192,6 @@
                 <span id="cl-count" aria-live="polite"></span>
                 <span class="cl-legend" role="group" aria-label="What the circles mean">
                   <span><i class="ar-dot cl-dot--active"></i>Active</span>
-                  <span><i class="ar-dot cl-dot--inactive"></i>Inactive</span>
                   <span><i class="ar-dot cl-dot--flagged"></i>Flagged</span>
                 </span>
               </div>
@@ -1227,13 +1225,13 @@
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-800" data-live-region="cl-rows" data-live-hold="details[open]">
                     {% for c in customers %}
-                    <tr x-data="{ status: '{% if c.is_flagged %}Flagged{% elif not c.is_active %}Inactive{% else %}Active{% endif %}' }" x-show="(customerFilter === 'All' || (customerFilter === 'Flagged' && status === 'Flagged') || (customerFilter === 'New' && {{ c.is_new_this_month|yesno:'true,false' }})) && (search === '' || '{{ c.display_name|lower|escapejs }} {{ c.email|lower|escapejs }} {{ c.reservation_names_search|escapejs }}'.includes(search.toLowerCase()))" :class="search !== '' && '{{ c.email|lower|escapejs }}' === search.toLowerCase() ? 'bg-brand-50 dark:bg-brand-500/15' : ''">
+                    <tr x-data="{ status: '{% if c.is_flagged %}Flagged{% else %}Active{% endif %}' }" x-show="(customerFilter === 'All' || (customerFilter === 'Flagged' && status === 'Flagged') || (customerFilter === 'New' && {{ c.is_new_this_month|yesno:'true,false' }})) && (search === '' || '{{ c.display_name|lower|escapejs }} {{ c.email|lower|escapejs }} {{ c.reservation_names_search|escapejs }}'.includes(search.toLowerCase()))" :class="search !== '' && '{{ c.email|lower|escapejs }}' === search.toLowerCase() ? 'bg-brand-50 dark:bg-brand-500/15' : ''">
                       <td class="px-5 py-4 sm:px-6">
                         <div class="cl-who">
-                          <!-- The status: same rule as the row's `status` (Flagged, else Inactive, else Active). The words are on hover and in the key above the list. -->
-                          <span class="ar-dot cl-dot--{% if c.is_flagged %}flagged{% elif not c.is_active %}inactive{% else %}active{% endif %}" role="img"
-                            aria-label="{% if c.is_flagged %}Flagged{% elif not c.is_active %}Inactive{% else %}Active{% endif %} account"
-                            title="{% if c.is_flagged %}Flagged account{% elif not c.is_active %}Inactive account{% else %}Active account{% endif %}"></span>
+                          <!-- The status: same rule as the row's `status` (Flagged, else Active). The words are on hover and in the key above the list. -->
+                          <span class="ar-dot cl-dot--{% if c.is_flagged %}flagged{% else %}active{% endif %}" role="img"
+                            aria-label="{% if c.is_flagged %}Flagged{% else %}Active{% endif %} account"
+                            title="{% if c.is_flagged %}Flagged account{% else %}Active account{% endif %}"></span>
                           <div style="min-width: 0;">
                             <span class="block font-medium text-gray-800 text-theme-sm dark:text-white/90">{{ c.display_name }}</span>
                             {% if c.reservation_name %}
