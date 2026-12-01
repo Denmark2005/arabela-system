@@ -1470,7 +1470,7 @@
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-400">What this staff can do</label>
-                <details class="ht-tip"><summary aria-label="About what this staff can do" title="About what this staff can do">?</summary><div class="ht-tip-pop">Every staff account can do the daily work: gowns, new bookings, approving and rejecting, pick-ups and returns, receipts and reminders. Tick anything more this person may do. Staff who cannot cancel a booking can send you a cancellation request instead.</div></details>
+                <details class="ht-tip"><summary aria-label="About what this staff can do" title="About what this staff can do">?</summary><div class="ht-tip-pop">Every staff account can do the daily work: gowns, new bookings, {% if not admin_hide_pending_approval %}approving and rejecting, {% endif %}pick-ups and returns, receipts and reminders. Tick anything more this person may do. Staff who cannot cancel a booking can send you a cancellation request instead.</div></details>
               </div>
               <div class="flex flex-wrap gap-2">
                 <template x-for="p in permPresets" :key="p.id">
@@ -1549,7 +1549,7 @@
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-400">What this staff can do</label>
-                <details class="ht-tip"><summary aria-label="About what this staff can do" title="About what this staff can do">?</summary><div class="ht-tip-pop">Every staff account can do the daily work: gowns, new bookings, approving and rejecting, pick-ups and returns, receipts and reminders. Tick anything more this person may do. Staff who cannot cancel a booking can send you a cancellation request instead.</div></details>
+                <details class="ht-tip"><summary aria-label="About what this staff can do" title="About what this staff can do">?</summary><div class="ht-tip-pop">Every staff account can do the daily work: gowns, new bookings, {% if not admin_hide_pending_approval %}approving and rejecting, {% endif %}pick-ups and returns, receipts and reminders. Tick anything more this person may do. Staff who cannot cancel a booking can send you a cancellation request instead.</div></details>
               </div>
               <div class="flex flex-wrap gap-2">
                 <template x-for="p in permPresets" :key="p.id">

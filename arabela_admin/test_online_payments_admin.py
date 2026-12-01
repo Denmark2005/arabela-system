@@ -240,8 +240,8 @@ class BellTests(Base):
 class EveryExistingPageStillWorksTests(Base):
     """A booking now arrives Confirmed and paid with no screenshot, no approval and no owner check. Every admin page that lists bookings must still
     open and tell the truth about it."""
-    PAGES = ("dashboard", "payment_verification", "pending_approval", "security_deposits", "rental_history", "active_reservations", "reservation_records",
-             "payments", "payment_online", "calendar", "clients", "rental_schedule")
+    PAGES = ("dashboard", "security_deposits", "rental_history", "active_reservations", "reservation_records", "payments", "payment_online", "calendar",
+             "clients", "rental_schedule")
 
     def test_the_pages_open_with_a_deposit_only_booking_and_a_paid_in_full_booking(self):
         deposit_only = self.booked("deposit")
@@ -275,6 +275,12 @@ class EveryExistingPageStillWorksTests(Base):
     def test_a_paid_booking_is_not_in_pending_approval_or_waiting_for_the_owner(self):
         booking = self.booked()
         self.client.force_login(self.owner)
+        # nothing waits for an answer, so the old approval pages are not shown at all
+        for name in ("payment_verification", "pending_approval"):
+            self.assertRedirects(self.client.get(reverse(f"arabela_admin:{name}")), reverse("arabela_admin:reservation_records"), fetch_redirect_response=False)
+        # one booking left waiting from before brings the page back, and the paid booking is still not on it
+        Reservation.objects.create(customer_name="Old Waiting", phone="09170000099", status=Reservation.Status.PENDING, rental_subtotal=Decimal("3500"),
+                                   security_deposit=Decimal("2000"), total_amount=Decimal("5500"))
         response = self.client.get(reverse("arabela_admin:pending_approval"))
         # not in the page's list (the bell on every page does say that the customer booked and paid online)
         self.assertNotIn(booking.pk, [row.pk for row in response.context["reservations"]])
@@ -282,6 +288,19 @@ class EveryExistingPageStillWorksTests(Base):
         self.assertFalse(booking.waiting_for_owner)
         self.assertEqual(booking.owner_check, "")
         self.assertEqual(booking.payment_state, "Payment Verified")
+
+    def test_no_admin_page_offers_pending_or_rejected_once_nothing_waits(self):
+        self.booked()
+        self.client.force_login(self.owner)
+        for name in ("staff_management", "email_preview"):
+            with self.subTest(page=name):
+                html = self.client.get(reverse(f"arabela_admin:{name}")).content.decode()
+                for gone in ("approving and rejecting", "Reservation rejected", ">Pending Approval<", "Pending approval"):
+                    self.assertNotIn(gone, html)
+        profile = self.client.get("/admin-panel/profile.html").content.decode()
+        self.assertIn("Customers can be emailed about their bookings and payments, for pick-up", profile)
+        self.assertNotIn("approving and rejecting", profile)
+        self.assertNotIn("approved or rejected", profile)
 
     def test_the_booking_shows_on_active_reservations_and_the_payments_page_with_its_receipt(self):
         booking = self.booked()

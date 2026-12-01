@@ -759,8 +759,16 @@ def rental_schedule_view(request):
     )
 
 
+def _approval_step_gone():
+    """Customers pay on the online payment page and no booking is waiting for an answer: there is nothing to approve or verify, so the old Pending
+    Approval and Payment Verification pages are not shown at all (the same rule that leaves them out of the menu, context_processors.admin_flow)."""
+    return gateway.enabled() and not Reservation.objects.filter(status=Reservation.Status.PENDING).exists()
+
+
 @_require_admin_staff
 def payment_verification_view(request):
+    if _approval_step_gone():
+        return redirect("arabela_admin:reservation_records")
     reservations = (
         Reservation.objects.all()
         .select_related("customer__profile")
@@ -1443,12 +1451,12 @@ def _reservation_progress(reservation, items, today):
     if any(_is_late_and_out(i, today) for i in items):
         return "Overdue"
     if any(i.stage in _OUT_STAGES for i in items):
-        return "With customer"
+        return "Out with customer"
     if any(_never_collected(i, today) for i in items):
         return "Not picked up"
     if any(returned):
         return "Partly returned"
-    return "Awaiting pickup"
+    return "Waiting for pick-up"
 
 
 def _never_collected(item, today):
@@ -2180,6 +2188,8 @@ def _same_gcash_number_elsewhere(reservations):
 
 @_require_admin_staff
 def pending_approval_view(request):
+    if _approval_step_gone():
+        return redirect("arabela_admin:reservation_records")
     reservations = reservation_timeline.attach_to_reservations(
         Reservation.objects.filter(status=Reservation.Status.PENDING)
         .select_related("customer__profile")
@@ -4815,8 +4825,10 @@ def email_preview_view(request):
     """The owner's "Customer emails" page: how every email looks, how emails would go out right now, and a
     button that sends a sample to the signed-in owner (and nobody else)."""
     from accounts import customer_emails
+    # With no approval step left, no booking can be rejected: that email is not offered.
+    gone = {customer_emails.REJECTED} if _approval_step_gone() else set()
     return render(request, "arabela_admin/email-preview.html", {
-        "email_kinds": [{"key": key, "label": label} for key, label in customer_emails.KIND_LABELS.items()],
+        "email_kinds": [{"key": key, "label": label} for key, label in customer_emails.KIND_LABELS.items() if key not in gone],
         "email_status": customer_emails.delivery_status(),
         "owner_email": request.user.email,
         "history": _email_history(request),

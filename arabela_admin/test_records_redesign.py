@@ -25,8 +25,10 @@ from reservations.models import Payment, Reservation, ReservationItem
 User = get_user_model()
 URL = reverse("arabela_admin:reservation_records")
 ADMIN = Path(settings.BASE_DIR) / "templates" / "arabela_admin"
-PROGRESS = ["Pending approval", "Awaiting pickup", "With customer", "Partly returned", "Overdue", "Not picked up", "Completed", "Returned with repair",
-            "Not returned", "No-show", "Rejected", "Cancelled"]
+BUTTONS = ["Waiting for pick-up", "Out with customer", "Partly returned", "Overdue", "Not picked up", "Completed", "Returned with repair", "Not returned",
+           "No-show", "Cancelled"]
+# ... and the two words only a booking left over from the old approval step could still carry: it keeps its colour, and has no button.
+PROGRESS = BUTTONS + ["Pending approval", "Rejected"]
 
 
 def source():
@@ -95,13 +97,14 @@ class CardTests(RecordsBase):
     def test_every_filter_is_still_bound_to_the_same_state(self):
         self.book("Bound", "09170000012", [(3, 6, P, {})])
         _, html = self.page()
-        for needle in ('x-model="search"', 'x-model="statusFilter"', 'x-model="receiptFilter"', 'x-model="channelFilter"', 'x-model="pickupYearInput"',
+        for needle in ('x-model="search"', '@click="statusFilter = option"', 'x-model="receiptFilter"', 'x-model="channelFilter"', 'x-model="pickupYearInput"',
                        'x-model="pickupMonthNum"', '@change="pickupYearChanged()"', '@change="pickupPeriodChanged()"', 'x-model="customFrom"', 'x-model="customTo"',
                        "setDateFilter('all')", "setDateFilter('today')", "setDateFilter('week')", "setDateFilter('month')", "setDateFilter('custom')",
                        'x-for="option in progressOptions"', 'x-for="m in pickupMonthOptions"', 'clearCustomerFilter()', '@click="resetFilters()"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, html)
-        for words in ("All statuses", "All payments", "Nothing to pay", "Balance due", "All channels", ">Online</option>", ">Walk-in</option>", "All months",
+        self.assertNotIn("All statuses", html)                                       # the status buttons took the dropdown's place
+        for words in ("All payments", "Nothing to pay", "Balance due", "All channels", ">Online</option>", ">Walk-in</option>", "All months",
                       "Rental dates:", "All time", "Pick dates", 'placeholder="Any year"', "No reservations match these filters."):
             self.assertIn(words, html)
 
@@ -188,7 +191,7 @@ class StatusCircleTests(RecordsBase):
         tips = re.search(r"statusTip\(progress\) \{\s*return \(\{(.*?)\}\)\[progress\]", text, re.S).group(1)
         for status in PROGRESS:
             self.assertIn(f"'{status}': '{status}:", tips)                              # each hover starts with the status's own name
-        self.assertIn("progressOptions: [" + ", ".join(f"'{status}'" for status in PROGRESS) + "],", text)
+        self.assertIn("progressOptions: [" + ", ".join(f"'{status}'" for status in BUTTONS) + "],", text)
 
     def test_the_nine_circles_are_nine_different_looks(self):
         text = source()
@@ -202,16 +205,33 @@ class StatusCircleTests(RecordsBase):
         for kind in ("pending", "pickup", "out", "partly", "overdue", "missed", "done", "repair", "lost", "noshow", "rejected"):
             self.assertRegex(looks[kind], r"^background: #[0-9a-f]{6};$")
 
-    def test_the_key_lists_all_nine_with_the_same_circles(self):
+    def test_every_status_has_a_button_and_the_buttons_are_the_key(self):
         self.book("Key", "09170000031", [(3, 6, P, {})])
         _, html = self.page()
-        key = html[html.index('<details class="ar-tip rr-key"'):html.index("</details>")]
-        items = re.findall(r'<li><span class="ar-dot (rr-dot--[a-z]+)"></span><span><b>([^<]+):</b>', key)
-        self.assertEqual([words for _, words in items], PROGRESS)
-        self.assertEqual(len({dot for dot, _ in items}), 12)
-        self.assertIn('@click.outside="$el.removeAttribute(\'open\')"', key)
-        self.assertIn('@keydown.escape.stop="$el.removeAttribute(\'open\')"', key)
-        self.assertIn("Colour key", key)
+        group = html[html.index('class="ar-filters rr-statuses"'):html.index('class="ar-head rr-grid"')]
+        for needle in ("statusFilter = 'All'", 'x-text="countStatus(\'All\')"', 'x-for="option in progressOptions"', '@click="statusFilter = option"',
+                       'x-text="countStatus(option)"', ':title="statusTip(option)"', "'rr-dot--' + statusKind(option)",
+                       "'ar-filter--hot': option === 'Overdue' &amp;&amp; countStatus(option) > 0"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, group)
+        for gone in ("Colour key", "rr-key", "What the circles mean", "All statuses", "Show one status"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, html[html.index("<main>"):])
+
+    def test_pending_approval_and_rejected_have_no_button(self):
+        text = source()
+        listed = re.search(r"progressOptions: \[(.*?)\],", text, re.S).group(1)
+        self.assertNotIn("Pending approval", listed)
+        self.assertNotIn("Rejected", listed)
+
+    def test_a_button_counts_exactly_what_it_lists(self):
+        """countStatus judges with the very rule the list uses, with only the status swapped."""
+        text = source()
+        self.assertIn("matches(r, status = this.statusFilter) {", text)
+        self.assertIn("return this.records.filter(r => this.matches(r, status)).length;", text)
+        rule = text[text.index("matches(r, status = this.statusFilter) {"):text.index("// The reasons of the cancelled bookings in view")]
+        self.assertEqual(rule.count("this.statusFilter"), 1)                             # only the default: every check reads `status`
+        self.assertIn("const why = status === 'Cancelled' ? this.reasonFilter : 'All';", rule)
 
     def test_the_same_statuses_still_come_from_the_view(self):
         """The circle only draws what _reservation_progress says: Overdue is a gown OUT past its return date, and a booking nobody collected is "Not picked up"."""
@@ -223,7 +243,7 @@ class StatusCircleTests(RecordsBase):
         response, _ = self.page()
         records = {r["customer"]: r for r in response.context["records"]}
         progress = {name: r["progress"] for name, r in records.items()}
-        self.assertEqual(progress, {"Back": "Completed", "Pending": "Awaiting pickup", "Missed": "Not picked up", "Late": "Overdue", "Half Missed": "Not picked up"})
+        self.assertEqual(progress, {"Back": "Completed", "Pending": "Waiting for pick-up", "Missed": "Not picked up", "Late": "Overdue", "Half Missed": "Not picked up"})
         self.assertEqual([i["stage"] for i in records["Missed"]["items"]], ["Not picked up"])
         self.assertEqual([i["stage"] for i in records["Late"]["items"]], ["Overdue"])            # the old "Return" stage past its date is overdue too
         self.assertEqual([i["stage"] for i in records["Half Missed"]["items"]], ["Not picked up", "Returned"])
@@ -280,7 +300,7 @@ class UnchangedLogicTests(RecordsBase):
     def test_the_script_keeps_every_rule_and_link_it_had(self):
         text = source()
         for needle in ("applyCard(mode) {", "cardActive(mode) {", "countFor(mode) {", "setDateFilter(mode) {", "pickupYearChanged() {", "pickupPeriodChanged() {",
-                       "clearCustomerFilter() {", "resetFilters() {", "needsReceipt(r) {", "matches(r) {", "get visibleRecords()", "get scopedRecords()", "get pickupYearTotal()",
+                       "clearCustomerFilter() {", "resetFilters() {", "needsReceipt(r) {", "matches(r, status = this.statusFilter) {", "get visibleRecords()", "get scopedRecords()", "get pickupYearTotal()",
                        "get pickupMonthOptions()", "params.get('search')", "params.get('customer')", "params.get('month')", "params.get('year')", "syncUrl() {",
                        "startUpload(record) {", "submitUpload() {", "openRecord(r) {", "isHighlighted(r) {", "progressClass(progress) {", "depositClass(status) {"):
             with self.subTest(needle=needle):

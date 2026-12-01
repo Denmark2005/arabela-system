@@ -2769,7 +2769,7 @@ class ReservationRecordsTests(TestCase):
     def test_status_follows_the_gowns_not_the_frozen_reservation_status(self):
         # reservation.status stays "Confirmed" after the gown goes out and comes back;
         # the row must say where the booking actually is.
-        self.assertEqual(self._records()[self.two_gowns.reference_code]["progress"], "With customer")
+        self.assertEqual(self._records()[self.two_gowns.reference_code]["progress"], "Out with customer")
         self.two_gowns.items.update(stage=ReservationItem.Stage.RETURNED)
         self.assertEqual(self._records()[self.two_gowns.reference_code]["progress"], "Completed")
 

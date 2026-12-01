@@ -1612,7 +1612,7 @@
 
                       {% if not can_edit_shop_settings %}
                       <div class="lg:col-span-2">
-                        <div class="mb-2 flex items-center text-xs leading-normal text-gray-500 dark:text-gray-400">Your access<details class="ht-tip"><summary aria-label="About your access" title="About your access">?</summary><div class="ht-tip-pop">You can do the daily work: gowns, new bookings, approving and rejecting, pick-ups and returns, receipts and reminders. The owner can allow more. If you cannot cancel a booking, you can ask the owner to.</div></details></div>
+                        <div class="mb-2 flex items-center text-xs leading-normal text-gray-500 dark:text-gray-400">Your access<details class="ht-tip"><summary aria-label="About your access" title="About your access">?</summary><div class="ht-tip-pop">You can do the daily work: gowns, new bookings, {% if not admin_hide_pending_approval %}approving and rejecting, {% endif %}pick-ups and returns, receipts and reminders. The owner can allow more. If you cannot cancel a booking, you can ask the owner to.</div></details></div>
                         <div class="flex flex-wrap gap-1">
                           {% for label in your_access %}<span class="inline-flex rounded-full bg-brand-50 px-2 py-0.5 text-theme-xs font-medium text-brand-500 dark:bg-brand-500/15 dark:text-brand-400">{{ label }}</span>{% empty %}<span class="text-sm font-medium text-gray-800 dark:text-white/90">Daily work only</span>{% endfor %}
                         </div>
@@ -2230,7 +2230,7 @@
               {% endif %}
               <!-- Customer emails: preview every email, check delivery, send a test to the owner (owner-only page). -->
               <div class="p-5 border border-gray-200 rounded-2xl dark:border-gray-800 lg:p-6" style="margin-top: 1.5rem;">
-                <h4 class="flex items-center text-lg font-semibold text-gray-800 dark:text-white/90">Customer emails<details class="ht-tip"><summary aria-label="About customer emails" title="About customer emails">?</summary><div class="ht-tip-pop">Customers can be emailed when a reservation is received, approved or rejected, for pick-up and return reminders, overdue notices and account notices. See how each email looks and send a test to yourself first.</div></details></h4>
+                <h4 class="flex items-center text-lg font-semibold text-gray-800 dark:text-white/90">Customer emails<details class="ht-tip"><summary aria-label="About customer emails" title="About customer emails">?</summary><div class="ht-tip-pop">Customers can be emailed {% if admin_hide_pending_approval %}about their bookings and payments{% else %}when a reservation is received, approved or rejected{% endif %}, for pick-up and return reminders, overdue notices and account notices. See how each email looks and send a test to yourself first.</div></details></h4>
                 <div style="margin-top: 1rem;">
                   <a href="{% url 'arabela_admin:email_preview' %}" class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-theme-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 hover:text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03] dark:hover:text-gray-200">Preview and test emails</a>
                 </div>

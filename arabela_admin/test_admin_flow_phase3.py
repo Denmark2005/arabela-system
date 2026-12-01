@@ -563,7 +563,16 @@ class HidingWhilePayMongoIsOnTests(Base):
         self.assertIn("Security deposit", profile)                                              # the deposit setting stays
 
     @override_settings(**PAYMONGO_ON)
-    def test_a_hidden_page_still_opens_by_its_address(self):
+    def test_with_nothing_to_approve_the_old_approval_pages_are_not_shown(self):
+        self.client.force_login(self.owner)
+        for name in ("payment_verification", "pending_approval"):
+            with self.subTest(page=name):
+                self.assertRedirects(self.client.get(reverse(f"arabela_admin:{name}")), reverse("arabela_admin:reservation_records"),
+                                     fetch_redirect_response=False)
+
+    @override_settings(**PAYMONGO_ON)
+    def test_a_booking_left_waiting_from_before_brings_those_pages_back(self):
+        make_booking(status=Reservation.Status.PENDING)
         self.client.force_login(self.owner)
         for name in ("payment_verification", "pending_approval"):
             with self.subTest(page=name):

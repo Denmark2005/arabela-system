@@ -247,7 +247,7 @@ class LongTextIsOnlyInsideAQuestionMarkTests(ActiveDropdownBase):
                 self.assertNotIn(gone, html)
                 self.assertNotIn("ar-leg-note\">", html)
         records = self.get("arabela_admin:reservation_records")
-        self.assertIn("What the circles mean", records)                                        # the key itself stays
+        self.assertIn('class="ar-filters rr-statuses"', records)                               # its status buttons are the key to the circles
         self.assertNotIn("PNG, JPG or WebP", records)                                         # the receipt photo upload (and its tip) is gone: payments are recorded in Payments
         self.assertNotIn("No manual receipt attached yet", records)
         self.assertIn("Payments are recorded in Payments, with a printed receipt.", records)

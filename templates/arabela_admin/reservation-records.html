@@ -53,17 +53,10 @@
       .rr-pickup { gap: .5rem; }
       .rr-countrow { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .75rem; }
 
-      /* The key to the circles: a small button on the right of the count line, so it takes no height of its own. */
-      .rr-key { margin-left: auto; }
-      .rr-key > summary { width: auto; height: 1.75rem; padding: 0 .7rem; gap: .45rem; border-color: #d0d5dd; font-size: 0.8125rem; font-weight: 500; color: #475467; }
-      .rr-key > summary:hover, .rr-key[open] > summary { background: rgba(70,95,255,.1); border-color: #9bb0ff; color: #3641f5; }
-      .dark .rr-key > summary { border-color: #344054; color: #98a2b3; }
-      .dark .rr-key > summary:hover, .dark .rr-key[open] > summary { background: rgba(70,95,255,.18); border-color: #6172f3; color: #c7d2fe; }
-      .rr-keydots { display: inline-flex; gap: .15rem; }
-      .rr-keydots i { display: block; width: .5rem; height: .5rem; border-radius: 999px; }
-      .ar-leg li > span:last-child { min-width: 0; }
+      /* The status buttons (partials/ar_list_styles.html), under the count line. */
+      .rr-statuses { padding: 0 1.25rem .85rem; }
 
-      /* The status circles. Every status has its own colour: no two of the nine are alike. The words are on hover and in the key. */
+      /* The status circles. Every status has its own colour: no two are alike. The words are on the status buttons and on hover. */
       .rr-dot--pending { background: #f79009; }
       .rr-dot--pickup { background: #039855; }
       .rr-dot--out { background: #1570ef; }
@@ -140,7 +133,7 @@
         .rr-tile-n { font-size: 1.25rem; }
         .ar-search-input.rr-select { flex: 1 1 8rem; width: auto; }
         .rr-toolbar2 { padding: 0 1rem .75rem; }
-        .rr-key { margin-left: 0; }
+        .rr-statuses { padding: 0 1rem .75rem; }
         .ar-line.rr-grid { grid-template-columns: minmax(0, 1fr) 2.25rem; grid-template-areas: "cust chev" "dates dates"; row-gap: .35rem; }
         .ar-line.rr-grid > .rr-cust { grid-area: cust; }
         .ar-line.rr-grid > .rr-dates { grid-area: dates; margin-left: 1.4rem; }
@@ -584,7 +577,8 @@
 
           records: JSON.parse(document.getElementById('reservation-records-data').textContent),
           ranges: JSON.parse(document.getElementById('reservation-records-ranges').textContent),
-          progressOptions: ['Pending approval', 'Awaiting pickup', 'With customer', 'Partly returned', 'Overdue', 'Not picked up', 'Completed', 'Returned with repair', 'Not returned', 'No-show', 'Rejected', 'Cancelled'],
+          // The status buttons, in their order. (A booking left over from the old approval step would show under "All" with its own word.)
+          progressOptions: ['Waiting for pick-up', 'Out with customer', 'Partly returned', 'Overdue', 'Not picked up', 'Completed', 'Returned with repair', 'Not returned', 'No-show', 'Cancelled'],
 
           search: '',
           // The "On this date" bar: one exact day and what it means (pick-up / return / event). Combines with every other filter.
@@ -758,7 +752,7 @@
           // The colour of a booking's status circle, and its words for the hover. One colour for each of them (see progressOptions).
           statusKind(progress) {
             return ({
-              'Pending approval': 'pending', 'Awaiting pickup': 'pickup', 'With customer': 'out', 'Partly returned': 'partly',
+              'Pending approval': 'pending', 'Waiting for pick-up': 'pickup', 'Out with customer': 'out', 'Partly returned': 'partly',
               'Overdue': 'overdue', 'Not picked up': 'missed', 'Completed': 'done', 'Rejected': 'rejected', 'Cancelled': 'cancelled',
               'Returned with repair': 'repair', 'Not returned': 'lost', 'No-show': 'noshow',
             })[progress] || 'other';
@@ -766,8 +760,8 @@
           statusTip(progress) {
             return ({
               'Pending approval': 'Pending approval: the payment is waiting to be checked',
-              'Awaiting pickup': 'Awaiting pickup: approved, the gown has not been picked up yet',
-              'With customer': 'With customer: a gown is out with the customer',
+              'Waiting for pick-up': 'Waiting for pick-up: the gown has not been picked up yet',
+              'Out with customer': 'Out with customer: a gown is out with the customer',
               'Partly returned': 'Partly returned: some gowns are back, some are still out',
               'Overdue': 'Overdue: a gown is past its return date',
               'Not picked up': 'Not picked up: the return date passed and nobody collected the gown',
@@ -845,11 +839,14 @@
             return this.customerFilter === null || r.customerId === this.customerFilter;
           },
 
-          matches(r) {
+          // `status`: the status to judge by -- the one chosen, or another one when a button counts what it would show.
+          matches(r, status = this.statusFilter) {
             if (!this.inCustomerScope(r)) { return false; }
-            if (this.statusFilter !== 'All' && r.progress !== this.statusFilter && !(this.statusFilter === 'Cancelled' && r.progress === 'No-show')) { return false; }
-            if (this.reasonFilter === '__asked' && !(r.cancel && r.cancel.waiting)) { return false; }
-            if (this.reasonFilter !== 'All' && this.reasonFilter !== '__asked' && !(r.cancel && r.cancel.reason === this.reasonFilter)) { return false; }
+            if (status !== 'All' && r.progress !== status && !(status === 'Cancelled' && r.progress === 'No-show')) { return false; }
+            // "Why cancelled" belongs to the Cancelled list only: another status forgets it as soon as it is chosen.
+            const why = status === 'Cancelled' ? this.reasonFilter : 'All';
+            if (why === '__asked' && !(r.cancel && r.cancel.waiting)) { return false; }
+            if (why !== 'All' && why !== '__asked' && !(r.cancel && r.cancel.reason === why)) { return false; }
             if (this.receiptFilter === 'has' && (r.paymentIncomplete || !(r.depositStatus === 'Held' || r.depositStatus === 'Return due' || r.depositStatus === 'Returned'))) { return false; }
             if (this.receiptFilter === 'needs' && !this.needsReceipt(r)) { return false; }
             if (this.channelFilter !== 'All' && r.channel !== this.channelFilter) { return false; }
@@ -857,7 +854,7 @@
             if (this.dateFocus && !arabelaDF.hit(this.focusDays(r), this.dateFocus)) { return false; }
             if (this.rentalsOnly) {
               if (!r.pickupDay || (this.firstFrom && r.pickupDay < this.firstFrom) || (this.firstTo && r.pickupDay > this.firstTo)) { return false; }
-              if (this.statusFilter === 'All' && !r.countsAsRental) { return false; }
+              if (status === 'All' && !r.countsAsRental) { return false; }
             }
             if (this.pickupYear) {
               // r.pickupMonth is 'YYYY-MM' or '' (a booking with no gowns) -- slice
@@ -867,7 +864,7 @@
               if (this.pickupMonthNum && r.pickupMonth.slice(5, 7) !== this.pickupMonthNum) { return false; }
               // A period's count leaves out cancelled/rejected bookings, so its rows do
               // too -- unless a status is picked on purpose, which then shows that status.
-              if (this.statusFilter === 'All' && !r.countsAsRental) { return false; }
+              if (status === 'All' && !r.countsAsRental) { return false; }
             }
             const q = this.search.trim().toLowerCase();
             if (q && !r.q.includes(q)) { return false; }
@@ -889,6 +886,11 @@
 
           get visibleRecords() {
             return this.records.filter(r => this.matches(r));
+          },
+
+          // The number on a status button: the bookings it would list.
+          countStatus(status) {
+            return this.records.filter(r => this.matches(r, status)).length;
           },
 
           get scopedRecords() {
@@ -1076,9 +1078,9 @@
               case 'Returned with repair':
               case 'Pending approval':
               case 'Not picked up': return 'bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400';
-              case 'With customer':
+              case 'Out with customer':
               case 'Partly returned': return 'bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400';
-              case 'Awaiting pickup': return 'bg-blue-light-50 text-blue-light-500 dark:bg-blue-light-500/15 dark:text-blue-light-500';
+              case 'Waiting for pick-up': return 'bg-blue-light-50 text-blue-light-500 dark:bg-blue-light-500/15 dark:text-blue-light-500';
               default: return 'bg-gray-100 text-gray-700 dark:bg-white/5 dark:text-white/80';
             }
           },
@@ -1153,7 +1155,7 @@
           // A gown's stage in plain words, and which colour it gets. A gown at the Return stage is still with the customer
           // (the same rule _reservation_progress uses for the whole booking).
           stageLabel(stage) {
-            return ({ 'Pick-up': 'Waiting for pick-up', 'Reserved': 'With customer', 'Return': 'With customer' })[stage] || stage;
+            return ({ 'Pick-up': 'Waiting for pick-up', 'Reserved': 'Out with customer', 'Return': 'Out with customer' })[stage] || stage;
           },
           stageTone(stage) {
             return ({ 'Reserved': 'is-info', 'Return': 'is-info', 'Overdue': 'is-bad', 'Not picked up': 'is-bad', 'Returned': 'is-ok', 'Cancelled': 'is-bad', 'Returned with repair': 'is-ok', 'Not returned': 'is-bad', 'No-show': 'is-bad' })[stage] || 'is-neutral';
@@ -2538,12 +2540,6 @@
                   <svg class="ar-search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                   <input type="text" class="ar-search-input" x-model="search" placeholder="Search customer, email, reference, or gown..." aria-label="Search reservations">
                 </div>
-                <select x-model="statusFilter" class="ar-search-input rr-select" aria-label="Show one status">
-                  <option value="All">All statuses</option>
-                  <template x-for="option in progressOptions" :key="option">
-                    <option :value="option" x-text="option"></option>
-                  </template>
-                </select>
                 <select x-model="receiptFilter" class="ar-search-input rr-select" aria-label="Show bookings by payment">
                   <option value="All">All payments</option>
                   <option value="has">Nothing to pay</option>
@@ -2645,30 +2641,19 @@
                 </span>
               </div>
 
-              <!-- The count (written by the pager) and "Clear filters" once something narrows the list, and the key to the circles on the right. -->
+              <!-- The count (written by the pager) and "Clear filters" once something narrows the list. -->
               <div class="ar-count rr-countrow">
                 <span id="rr-count" aria-live="polite"></span>
                 <button type="button" x-show="visibleRecords.length !== scopedRecords.length" x-cloak @click="resetFilters()" class="rr-link">Clear filters</button>
-                <details class="ar-tip rr-key" @click.outside="$el.removeAttribute('open')" @keydown.escape.stop="$el.removeAttribute('open')">
-                  <summary aria-label="What the status circles mean" title="What the status circles mean"><span class="rr-keydots" aria-hidden="true"><i class="rr-dot--pending"></i><i class="rr-dot--pickup"></i><i class="rr-dot--out"></i></span>Colour key</summary>
-                  <div class="ar-tip-pop">
-                    <p class="ar-leg-title">What the circles mean</p>
-                    <ul class="ar-leg">
-                      <li><span class="ar-dot rr-dot--pending"></span><span><b>Pending approval:</b> the payment is waiting to be checked.</span></li>
-                      <li><span class="ar-dot rr-dot--pickup"></span><span><b>Awaiting pickup:</b> approved, the gown has not been picked up yet.</span></li>
-                      <li><span class="ar-dot rr-dot--out"></span><span><b>With customer:</b> a gown is out with the customer.</span></li>
-                      <li><span class="ar-dot rr-dot--partly"></span><span><b>Partly returned:</b> some gowns are back, some are still out.</span></li>
-                      <li><span class="ar-dot rr-dot--overdue"></span><span><b>Overdue:</b> a gown is past its return date.</span></li>
-                      <li><span class="ar-dot rr-dot--missed"></span><span><b>Not picked up:</b> the return date passed and nobody collected the gown.</span></li>
-                      <li><span class="ar-dot rr-dot--done"></span><span><b>Completed:</b> every gown is back.</span></li>
-                      <li><span class="ar-dot rr-dot--repair"></span><span><b>Returned with repair:</b> back, and a gown needs repair.</span></li>
-                      <li><span class="ar-dot rr-dot--lost"></span><span><b>Not returned:</b> a gown was reported as not returned.</span></li>
-                      <li><span class="ar-dot rr-dot--noshow"></span><span><b>No-show:</b> nobody picked the gown up.</span></li>
-                      <li><span class="ar-dot rr-dot--rejected"></span><span><b>Rejected:</b> the payment was not accepted.</span></li>
-                      <li><span class="ar-dot rr-dot--cancelled"></span><span><b>Cancelled:</b> the booking was cancelled (empty ring).</span></li>
-                    </ul>
-                  </div>
-                </details>
+              </div>
+
+              <!-- One button for each status, also the key to the circles: the colour is the circle beside a customer, the words are on hover. The number is
+                   exactly what the button shows with the search, dates, payments and channel chosen (countStatus). -->
+              <div class="ar-filters rr-statuses" role="group" aria-label="Show bookings by status">
+                <button type="button" class="ar-filter" :class="{ 'is-on': statusFilter === 'All' }" :aria-pressed="statusFilter === 'All' ? 'true' : 'false'" @click="statusFilter = 'All'">All <span class="ar-n" x-text="countStatus('All')"></span></button>
+                <template x-for="option in progressOptions" :key="option">
+                  <button type="button" class="ar-filter" :class="{ 'is-on': statusFilter === option, 'ar-filter--hot': option === 'Overdue' &amp;&amp; countStatus(option) > 0 }" :aria-pressed="statusFilter === option ? 'true' : 'false'" :title="statusTip(option)" @click="statusFilter = option"><span class="ar-dot" :class="'rr-dot--' + statusKind(option)" aria-hidden="true"></span><span x-text="option"></span> <span class="ar-n" x-text="countStatus(option)"></span></button>
+                </template>
               </div>
 
               <div class="custom-scrollbar overflow-y-auto" style="max-height: 760px;" data-arpg=".ar-booking" data-arpg-noun="reservations" data-arpg-top="off" data-arpg-count="#rr-count">
