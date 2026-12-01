@@ -110,7 +110,8 @@ class TheListsFindABookingByItsReferenceTests(OwnerCheckBase):
         self.booking(gcash_reference=REF, proof_typed_reference=REF, proof_match="match")
         html = self.page("arabela_admin:reservation_records")
         self.assertIn('class="rrd-refrow" x-show="viewing.gcashReference"', html)
-        self.assertLess(html.index('class="rrd-refrow"'), html.index("<dt>Rental fee</dt>"))
+        window = html[html.index('aria-label="Booking details"'):]                    # an opened line of the list has its own short "Rental fee" too
+        self.assertLess(window.index('class="rrd-refrow"'), window.index("<dt>Rental fee</dt>"))
         self.assertIn("gcashReference", html)
         self.assertIn(GROUPED, html)
         self.assertIn("font-size: 1.0625rem; font-weight: 700", html[html.index(".rrd-lines .rrd-refno"):][:200])

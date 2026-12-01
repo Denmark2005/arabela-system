@@ -40,7 +40,7 @@ from accounts.roles import (
     parse_permissions, permission_message, staff_display_name,
 )
 from accounts.services import CANCELLATION_FLAG_THRESHOLD, clear_proof_block, record_rejected_proof
-from arabela_admin import active_booking_view, audit_describe, dashboard_money, gown_inventory, gown_photo, gown_return, rental_history, rental_report
+from arabela_admin import active_booking_view, audit_describe, booking_summary, dashboard_money, gown_inventory, gown_photo, gown_return, rental_history, rental_report
 from arabela_admin.date_request_views import request_row as date_request_row
 from gowns import availability, deposit, design_details, gcash_numbers, view_fit
 from gowns import photos as gown_photos
@@ -840,19 +840,23 @@ def payment_verification_view(request):
     )
 
 
-def _history_items(today):
-    """Every gown of every booking that became a rental, one line per gown (ReservationItem), newest first: rejected and cancelled bookings, a request
-    still waiting for approval (not a rental yet), and gowns the shop cancelled before pick-up (they never went out), are left out. Each line carries its
-    booking's money statement and what Rental History says about it (arabela_admin/rental_history.py). The page, the report above it and its downloads
-    all read these lines."""
-    shown = (
+def _history_filter():
+    """Which gown lines Rental History lists (see _history_items). All Bookings asks the same rule which bookings it can open there."""
+    return (
         (~Q(reservation__status__in=[*_NON_RENTAL_STATUSES, Reservation.Status.PENDING]) & ~Q(stage=ReservationItem.Stage.CANCELLED))
         | Q(no_show=True)                                       # a no-show stays listed, under its own status
         | (Q(reservation__status=Reservation.Status.CANCELLED, reservation__cancel_record__reason="no_show", reservation__cancel_record__rule="")
            & ~Q(stage=ReservationItem.Stage.CANCELLED))         # ... also one cancelled as "not picked up" before no-shows were marked
     )
+
+
+def _history_items(today):
+    """Every gown of every booking that became a rental, one line per gown (ReservationItem), newest first: rejected and cancelled bookings, a request
+    still waiting for approval (not a rental yet), and gowns the shop cancelled before pick-up (they never went out), are left out. Each line carries its
+    booking's money statement and what Rental History says about it (arabela_admin/rental_history.py). The page, the report above it and its downloads
+    all read these lines."""
     items = list(
-        ReservationItem.objects.filter(shown)
+        ReservationItem.objects.filter(_history_filter())
         .select_related("reservation__customer__profile", "reservation__cancel_record", "gown")
         .prefetch_related(_receipts_prefetch("reservation__receipt_records"), "reservation__payments", "reservation__deductions", "reservation__items",
                           "reservation__not_returned_reports")
@@ -1485,7 +1489,8 @@ def _record_stage(item, today):
 
 def _focus_dates(reservation, items):
     """{"datesPickup", "datesReturn", "datesEvent"}: the sorted ISO days a booking's live gowns are picked up (planned and actual), come back (due and actual)
-    and are worn. The "On this date" bar on All Bookings filters with these; empty for a booking that never became a rental."""
+    and are worn. The "On this date" bar of Active Reservations and the money pages' date bars filter with these; empty for a booking that never became a
+    rental."""
     out = {"datesPickup": set(), "datesReturn": set(), "datesEvent": set()}
     if reservation.status not in _NON_RENTAL_STATUSES:
         for i in items:
@@ -1574,9 +1579,12 @@ def reservation_records_view(request):
         ).order_by("occurred_at", "id"):
             cancel_events[event.reservation_id].append(event)
 
+    in_history = set(ReservationItem.objects.filter(_history_filter()).values_list("reservation_id", flat=True))
     records = []
     for r in reservations:
         items = list(r.items.all())
+        progress = _reservation_progress(r, items, today)
+        stages = [_record_stage(i, today) for i in items]
         cancel = (reservation_cancellation.cancellation_facts(r, cancel_events[r.id])
                   if r.status == Reservation.Status.CANCELLED else None)
         start, end = _reservation_window(items)
@@ -1584,6 +1592,8 @@ def reservation_records_view(request):
         money = reservation_ledger.statement(r, today)         # what the booking still owes: worked out by the system (reservations/ledger.py)
         deposit_status = _deposit_status(r, money)
         returned_day = reservation_ledger.deposit_returned_day(r, money) if r.status in _SCHEDULED_STATUSES else None
+        awaiting_payment = r.is_staff_recorded and r.status == Reservation.Status.PENDING
+        balance_words, balance_tone = booking_summary.balance_of(money, deposit_status, awaiting_payment)
         records.append({
             "id": r.id,
             "reference": r.reference_code,
@@ -1593,7 +1603,18 @@ def reservation_records_view(request):
             "phone": r.phone,
             "bookedAs": r.booked_as_name,
             "booked": date_format(booked, "M j, Y"),
-            "progress": _reservation_progress(r, items, today),
+            "progress": progress,
+            # What the list shows (arabela_admin/booking_summary.py): Ongoing / Closed / Cancelled, the short notes under it, the balance, the day it was
+            # booked (what the date bar filters on), how many gowns it has, and whether Rental History lists any of them.
+            "state": booking_summary.state_of(progress),
+            "notes": booking_summary.notes_of(progress, stages, cancel["reason"] if cancel else ""),
+            "balanceWords": balance_words,
+            "balanceTone": balance_tone,
+            # Fees and deductions still to pay on top of the agreed total (what the deposit does not cover): why a balance can be more than the total.
+            "extraOwed": _peso(money.extra_owed) if money.tracked and not money.cancelled and money.extra_owed > 0 else "",
+            "bookedDay": booked.date().isoformat(),
+            "gownCount": sum(1 for stage in stages if stage not in ("Cancelled", "No-show")) or len(stages),
+            "inHistory": r.id in in_history,
             "start": start.isoformat() if start else booked.date().isoformat(),
             "end": end.isoformat() if end else booked.date().isoformat(),
             "startDisplay": date_format(start, "M j, Y") if start else "—",
@@ -1610,9 +1631,6 @@ def reservation_records_view(request):
             # every other booking, but left out of those monthly counts.
             "countsAsRental": r.status not in _NON_RENTAL_STATUSES,
             "gownSummary": _gown_summary(items),
-            # The days this booking's gowns are picked up / come back / are worn, for the "On this date" bar (YYYY-MM-DD). A rejected or cancelled
-            # booking, and a gown the shop cancelled, never happen on those days, so they carry none.
-            **_focus_dates(r, items),
             "items": [
                 {
                     "gown": i.gown_name,
@@ -1624,15 +1642,18 @@ def reservation_records_view(request):
                     # What the gown's name opens when clicked (arabela_admin/gown_photo.py): its picture and the line under the name.
                     "photo": gown_photo.photo_url(i),
                     "photoSub": gown_photo.subtitle(i, _item_gown_tag(i, tag_colors)[1]),
+                    "photoSide": gown_photo.other_views(i)[0],
+                    "photoBack": gown_photo.other_views(i)[1],
+                    "price": _peso(i.rental_price),
                     "size": i.size or "TBD",
                     "pickup": date_format(i.rental_date, "M j, Y"),
                     "event": date_format(i.effective_event_date, "M j, Y"),
                     "ret": date_format(i.return_date, "M j, Y"),
-                    "stage": _record_stage(i, today),
+                    "stage": stages[n],
                     "pickedUpOn": date_format(i.picked_up_on, "M j, Y") if i.picked_up_on else "",
                     "returnedOn": date_format(i.returned_on, "M j, Y") if i.returned_on else "",
                 }
-                for i in items
+                for n, i in enumerate(items)
             ],
             "subtotal": _peso(r.rental_subtotal),
             "deposit": _peso(r.security_deposit),
@@ -1682,7 +1703,7 @@ def reservation_records_view(request):
                 else "Removed account" if r.is_staff_recorded else ""
             ),
             "notebookNumber": r.notebook_number,
-            "awaitingPayment": r.is_staff_recorded and r.status == Reservation.Status.PENDING,
+            "awaitingPayment": awaiting_payment,
             # Something is still to pay (any running booking, online or walk-in): the balance chip. The amount is what the Payments page shows.
             "hasReceipt": reservation_payments.has_receipt(r),
             "paymentIncomplete": money.tracked and not money.cancelled and money.balance_due > 0,

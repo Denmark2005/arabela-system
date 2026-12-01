@@ -1,18 +1,18 @@
 {% comment %}
   The "On this date" bar: pick ONE exact date (or step a day back / forward) and say what it means -- the day gowns are picked up, the day they come
-  back, or the event day. The page then shows only the gowns on that date. Used by Active Reservations and All Bookings (Security Deposits and Payments have their own money date bar).
+  back, or the event day. The page then shows only the gowns on that date. Used by Active Reservations (Security Deposits and Payments have their own money date bar).
   "All dates" is the way back to everything; Today and Tomorrow switch off when pressed again. The date box only takes a finished date and is never
   rewritten while someone types in it (that would wipe the keys already typed).
 
   With `activity=True` (Active Reservations) there are two more choices, "Booking" (the day booked) and "Paid" (the day money moved). They work
   with the dates exactly like the other three.
 
-  With `span=True` (All Bookings, where this is the page's only date choice) there is a From and a To box (one of them alone means that one day) and
-  one more choice, "Any day" (a day of the rental falls on the dates). A sentence under the bar says what is listed. The page's scope then also holds
-  dateTo and the helpers goodDay, dateSpan, isRange, isOnly, pickDay, stepDay, clearDates, linkDates and dateWords.
-
   It needs the page's Alpine scope to have two values: dateFocus ('' or 'YYYY-MM-DD') and dateKind ('pickup' | 'return' | 'event'; with activity also
   'booked' | 'paid'). The filtering itself is the page's own (see partials/date_focus_lib.html for the shared helper).
+  With `booked=True` (All Bookings) it is the DATE BOOKED instead: a From and a To box (one of them alone means that one day), "All dates" and
+  "Today", and a sentence that says what is listed. The page's Alpine scope then holds bookedFrom, bookedTo and the helpers goodDay, bookedSpan, isOnly,
+  pickDay, clearDates, linkDates and dateWords.
+
   Self-contained: its own CSS (class prefix df-), light and dark.
 {% endcomment %}
 <style>
@@ -47,7 +47,6 @@
   .dark .df-chip.is-on { background: #465fff; border-color: #465fff; color: #fff; }
   .df-note { font-size: .8125rem; font-weight: 500; color: #465fff; }
   .df-note--line { flex: 1 1 100%; margin: 0; }
-  .df-arrow:disabled { opacity: .4; cursor: default; background: transparent; }
   .dark .df-note { color: #9bb0ff; }
   @media (max-width: 620px) {
     .df-seg--five { display: flex; width: 100%; gap: .15rem; }                /* five choices share one row of a phone */
@@ -56,21 +55,28 @@
     .df-date { flex: 1 1 8rem; width: auto; min-width: 8rem; }
   }
 </style>
-<div class="df-bar" role="group" aria-label="{% if span %}Show bookings by date{% else %}Show one exact date{% endif %}">
-  {% if span %}
-  <div class="df-step">
-    <span class="df-lbl">From:</span>
-    <button type="button" class="df-arrow" :disabled="isRange()" @click="stepDay(-1)" aria-label="The day before" :title="isRange() ? 'The arrows move one day at a time: clear To to use them' : 'The day before'">&lsaquo;</button>
-    <input type="date" class="df-date" x-effect="if ($el.value !== dateFocus) $el.value = dateFocus"
-      @input="if (!$el.value || goodDay($el.value)) dateFocus = $el.value" @blur="$el.value = dateFocus" aria-label="From date" title="The first day. Leave To empty to see only this day">
-    <button type="button" class="df-arrow" :disabled="isRange()" @click="stepDay(1)" aria-label="The day after" :title="isRange() ? 'The arrows move one day at a time: clear To to use them' : 'The day after'">&rsaquo;</button>
-  </div>
+{% if booked %}
+<div class="df-bar" role="group" aria-label="Show bookings by the date booked">
+  <span class="df-lbl">Date booked:</span>
   <label class="df-step">
-    <span class="df-lbl">To:</span>
-    <input type="date" class="df-date" x-effect="if ($el.value !== dateTo) $el.value = dateTo"
-      @input="if (!$el.value || goodDay($el.value)) dateTo = $el.value" @blur="$el.value = dateTo" aria-label="To date" title="The last day (not needed for one day)">
+    <span class="df-lbl">From</span>
+    <input type="date" class="df-date" x-effect="if ($el.value !== bookedFrom) $el.value = bookedFrom"
+      @input="if (!$el.value || goodDay($el.value)) bookedFrom = $el.value" @blur="$el.value = bookedFrom" aria-label="Booked from" title="The first day. Leave To empty to see only this day">
   </label>
-  {% else %}
+  <label class="df-step">
+    <span class="df-lbl">To</span>
+    <input type="date" class="df-date" x-effect="if ($el.value !== bookedTo) $el.value = bookedTo"
+      @input="if (!$el.value || goodDay($el.value)) bookedTo = $el.value" @blur="$el.value = bookedTo" aria-label="Booked to" title="The last day (not needed for one day)">
+  </label>
+  <div class="df-quick" role="group" aria-label="Quick dates">
+    <button type="button" class="df-chip" :class="!bookedSpan() && !linkDates() && 'is-on'" :aria-pressed="!bookedSpan() && !linkDates() ? 'true' : 'false'" @click="clearDates()" title="Show every date">All dates</button>
+    <button type="button" class="df-chip" :class="isOnly(arabelaDF.today()) && 'is-on'" :aria-pressed="isOnly(arabelaDF.today()) ? 'true' : 'false'"
+      @click="isOnly(arabelaDF.today()) ? clearDates() : pickDay(arabelaDF.today())" :title="isOnly(arabelaDF.today()) ? 'Press again to show every date' : 'Show bookings made today'">Today</button>
+  </div>
+  <p class="df-note df-note--line" aria-live="polite" x-show="dateWords()" x-cloak x-text="dateWords()"></p>
+</div>
+{% else %}
+<div class="df-bar" role="group" aria-label="Show one exact date">
   <span class="df-lbl">On this date:</span>
   <div class="df-step">
     <button type="button" class="df-arrow" @click="dateFocus = arabelaDF.shift(dateFocus, -1)" aria-label="The day before" title="The day before">&lsaquo;</button>
@@ -78,11 +84,7 @@
       @input="if (!$el.value || arabelaDF.clean($el.value)) dateFocus = $el.value" @blur="$el.value = dateFocus" aria-label="Pick one exact date" title="Pick one exact date">
     <button type="button" class="df-arrow" @click="dateFocus = arabelaDF.shift(dateFocus, 1)" aria-label="The day after" title="The day after">&rsaquo;</button>
   </div>
-  {% endif %}
-  <div class="df-seg{% if activity or span %} df-seg--five{% endif %}" role="group" aria-label="What the date means">
-    {% if span %}
-    <button type="button" :class="dateKind === 'any' && 'is-on'" :aria-pressed="dateKind === 'any' ? 'true' : 'false'" @click="dateKind = 'any'" title="A day of the rental is on these dates">Any day</button>
-    {% endif %}
+  <div class="df-seg{% if activity %} df-seg--five{% endif %}" role="group" aria-label="What the date means">
     <button type="button" :class="dateKind === 'pickup' && 'is-on'" :aria-pressed="dateKind === 'pickup' ? 'true' : 'false'" @click="dateKind = 'pickup'" title="The day the gown is picked up">Pick-up</button>
     <button type="button" :class="dateKind === 'return' && 'is-on'" :aria-pressed="dateKind === 'return' ? 'true' : 'false'" @click="dateKind = 'return'" title="The day the gown is due back">Return</button>
     <button type="button" :class="dateKind === 'event' && 'is-on'" :aria-pressed="dateKind === 'event' ? 'true' : 'false'" @click="dateKind = 'event'" title="The day of the customer's event">Event</button>
@@ -92,19 +94,12 @@
     {% endif %}
   </div>
   <div class="df-quick" role="group" aria-label="Quick dates">
-  {% if span %}
-    <button type="button" class="df-chip" :class="!dateSpan() && !linkDates() && 'is-on'" :aria-pressed="!dateSpan() && !linkDates() ? 'true' : 'false'" @click="clearDates()" title="Show every date">All dates</button>
-    <button type="button" class="df-chip" :class="isOnly(arabelaDF.today()) && 'is-on'" :aria-pressed="isOnly(arabelaDF.today()) ? 'true' : 'false'"
-      @click="isOnly(arabelaDF.today()) ? clearDates() : pickDay(arabelaDF.today())" :title="isOnly(arabelaDF.today()) ? 'Press again to show every date' : 'Show today'">Today</button>
-    <button type="button" class="df-chip" :class="isOnly(arabelaDF.tomorrow()) && 'is-on'" :aria-pressed="isOnly(arabelaDF.tomorrow()) ? 'true' : 'false'"
-      @click="isOnly(arabelaDF.tomorrow()) ? clearDates() : pickDay(arabelaDF.tomorrow())" :title="isOnly(arabelaDF.tomorrow()) ? 'Press again to show every date' : 'Show tomorrow'">Tomorrow</button>
-  {% else %}
     <button type="button" class="df-chip" :class="!dateFocus && 'is-on'" :aria-pressed="!dateFocus ? 'true' : 'false'" @click="dateFocus = ''" title="Show every date">All dates</button>
     <button type="button" class="df-chip" :class="dateFocus === arabelaDF.today() && 'is-on'" :aria-pressed="dateFocus === arabelaDF.today() ? 'true' : 'false'"
       @click="dateFocus = dateFocus === arabelaDF.today() ? '' : arabelaDF.today()" :title="dateFocus === arabelaDF.today() ? 'Press again to show every date' : 'Show today'">Today</button>
     <button type="button" class="df-chip" :class="dateFocus === arabelaDF.tomorrow() && 'is-on'" :aria-pressed="dateFocus === arabelaDF.tomorrow() ? 'true' : 'false'"
       @click="dateFocus = dateFocus === arabelaDF.tomorrow() ? '' : arabelaDF.tomorrow()" :title="dateFocus === arabelaDF.tomorrow() ? 'Press again to show every date' : 'Show tomorrow'">Tomorrow</button>
-  {% endif %}
   </div>
-  {% if span %}<p class="df-note df-note--line" aria-live="polite" x-show="dateWords()" x-cloak x-text="dateWords()"></p>{% elif not activity %}<span class="df-note" x-show="dateFocus" x-cloak x-text="arabelaDF.sentence(dateKind, dateFocus)"></span>{% endif %}
+  {% if not activity %}<span class="df-note" x-show="dateFocus" x-cloak x-text="arabelaDF.sentence(dateKind, dateFocus)"></span>{% endif %}
 </div>
+{% endif %}

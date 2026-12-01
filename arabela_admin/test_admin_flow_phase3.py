@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from accounts.models import UserProfile
 from arabela_admin import dashboard_money
+from arabela_admin import views as admin_views
 from reservations import payments
 from reservations.models import Payment, PaymentAttempt, Reservation, ReservationItem
 from reservations.test_ledger import make_booking, pay
@@ -216,7 +217,7 @@ class DateBarWiringTests(Base):
         self.assertIn("arabelaDF.has($el, focusDate, dateKind)", html)
         self.assertIn(f"{self.today + timedelta(days=3):%Y-%m-%d}", html[html.index(f'data-booking-id="{booking.id}"'):][:4000])
 
-    def test_reservation_records_carries_the_days_and_the_receipt_flag_of_every_booking(self):
+    def test_reservation_records_carries_the_day_booked_and_the_receipt_flag_of_every_booking(self):
         paid = make_booking(pickup=5, ret=9)
         self.record(paid, P.DEPOSIT, "2000")
         unpaid = make_booking(pickup=6, ret=10)
@@ -225,21 +226,22 @@ class DateBarWiringTests(Base):
         by_id = {r["id"]: r for r in response.context["records"]}
         self.assertTrue(by_id[paid.id]["hasReceipt"])
         self.assertFalse(by_id[unpaid.id]["hasReceipt"])
-        self.assertEqual(by_id[paid.id]["datesPickup"], [f"{self.today + timedelta(days=5):%Y-%m-%d}"])
-        self.assertEqual(by_id[paid.id]["datesReturn"], [f"{self.today + timedelta(days=9):%Y-%m-%d}"])
-        self.assertEqual((by_id[cancelled.id]["datesPickup"], by_id[cancelled.id]["datesReturn"], by_id[cancelled.id]["datesEvent"]), ([], [], []))
+        for booking in (paid, unpaid, cancelled):
+            self.assertEqual(by_id[booking.id]["bookedDay"], timezone.localtime(booking.created_at).date().isoformat())
         html = response.content.decode()
         self.assertIn('class="df-bar"', html)
-        self.assertIn("this.focusDays(r).some(day => day >= span[0] && day <= span[1])", html)
+        self.assertIn("if (!this.bookedIn(r, this.bookedSpan())) { return false; }", html)
 
-    def test_a_gown_the_shop_cancelled_has_no_day_in_records(self):
+    def test_a_gown_the_shop_cancelled_has_no_day(self):
+        """The "On this date" days of a booking (Active Reservations, Payments): a gown the shop cancelled never happens on them."""
         booking = make_booking(gowns=2, pickup=5, ret=9)
         last = ReservationItem.objects.filter(reservation=booking).order_by("-id").first()
         ReservationItem.objects.filter(pk=last.pk).update(stage=S.CANCELLED, rental_date=self.today + timedelta(days=40), return_date=self.today + timedelta(days=44))
-        response = self.client.get(reverse("arabela_admin:reservation_records"))
-        record = next(r for r in response.context["records"] if r["id"] == booking.id)
-        self.assertEqual(record["datesPickup"], [f"{self.today + timedelta(days=5):%Y-%m-%d}"])
-        self.assertNotIn(f"{self.today + timedelta(days=44):%Y-%m-%d}", record["datesReturn"])
+        days = admin_views._focus_dates(booking, list(ReservationItem.objects.filter(reservation=booking)))
+        self.assertEqual(days["datesPickup"], [f"{self.today + timedelta(days=5):%Y-%m-%d}"])
+        self.assertNotIn(f"{self.today + timedelta(days=44):%Y-%m-%d}", days["datesReturn"])
+        cancelled = make_booking(status=Reservation.Status.CANCELLED)
+        self.assertEqual(admin_views._focus_dates(cancelled, list(cancelled.items.all())), {"datesPickup": [], "datesReturn": [], "datesEvent": []})
 
     def test_rental_history_has_the_report_dates_instead_of_the_bar_and_each_gown_its_receipt(self):
         booking = make_booking(stage=S.RETURNED, pickup=-6, ret=-3, returned_on=-3)

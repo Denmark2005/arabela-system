@@ -61,7 +61,7 @@ class ViewWindowStructureTests(SimpleTestCase):
     def test_the_window_still_calls_the_same_actions(self):
         markup = window_markup()
         for needle in ("viewPhoto(receipt, viewing)", "timelineHtml(viewing)",
-                       "progressClass(viewing.progress)", "depositClass(viewing.depositStatus)", "openDetail = false",
+                       "stateKind(viewing.state)", "depositClass(viewing.depositStatus)", "openDetail = false",
                        "viewing.paymentProofUrl", "viewing.depositLink", "viewing.cancel", "viewing.awaitingPayment", "viewing.paymentIncomplete"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, markup)
@@ -71,8 +71,8 @@ class ViewWindowStructureTests(SimpleTestCase):
 
     def test_the_new_helpers_exist_and_history_starts_collapsed(self):
         html = page_text()
-        for needle in ("historyAll: false,", "this.historyAll = false;", "historyCount(record) {", "periodParts(r) {", "stageLabel(stage) {",
-                       "stageTone(stage) {", "copyText(text, event) {"):
+        for needle in ("historyAll: false,", "this.historyAll = false;", "historyCount(record) {", "periodParts(r) {", "stateKind(state) {",
+                       "notesText(r) {", "copyText(text, event) {"):
             with self.subTest(needle=needle):
                 self.assertEqual(html.count(needle), 1)
 
@@ -122,7 +122,7 @@ class DropdownLayoutTests(SimpleTestCase):
     def test_each_gown_is_one_line_that_opens_its_own_dates(self):
         markup = window_markup()
         for needle in ('class="rrd-gline"', "toggleGown(itemIndex)", ':aria-expanded="gownOpen === itemIndex', """:class="gownOpen === itemIndex ? 'is-open' : ''\"""",
-                       "gownDates(item)", "stageDot(item.stage)", "stageLabel(item.stage)", "gownSummary(viewing)", 'class="rrd-steps"', "Actually picked up", "Actually returned"):
+                       "gownDates(item)", "item.price", 'class="rrd-steps"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, markup)
         self.assertEqual(markup.count('class="rrd-gline"'), 1)               # one template row, drawn once per gown by x-for
@@ -137,7 +137,7 @@ class DropdownLayoutTests(SimpleTestCase):
 
     def test_the_new_state_and_helpers_exist_once_and_open_resets_them(self):
         html = page_text()
-        for needle in ("gownOpen: null,", "gownsAll: false,", "payOpen: false,", "historyOpen: false,", "stageDot(stage) {", "gownSummary(record) {",
+        for needle in ("gownOpen: null,", "gownsAll: false,", "payOpen: false,", "historyOpen: false,",
                        "toggleGown(index) {", "gownDates(item) {", "historyLatest(record) {"):
             with self.subTest(needle=needle):
                 self.assertEqual(html.count(needle), 1)
@@ -146,13 +146,14 @@ class DropdownLayoutTests(SimpleTestCase):
             with self.subTest(reset=reset):
                 self.assertIn(reset, opening)
 
-    def test_the_five_gown_states_each_have_their_own_circle(self):
-        dots = function_body("stageDot(stage)")
-        for stage in ("'Reserved'", "'Return'", "'Overdue'", "'Returned'", "'Cancelled'"):
-            self.assertIn(stage, dots)
-        css = self.css()
-        looks = {kind: re.search(r"\.rrd-dot\.is-%s \{ ([^}]*)\}" % kind, css).group(1) for kind in ("wait", "out", "late", "done", "void")}
-        self.assertEqual(len(set(looks.values())), 5)                         # five different looks
+    def test_the_window_shows_what_was_agreed_not_where_each_gown_is(self):
+        """The dates and prices as agreed; each gown's progress (waiting, out, late, back) is followed in Rental History and Active Reservations."""
+        markup = window_markup()
+        for gone in ("item.pickedUpOn", "item.returnedOn", "Actually picked up", "Actually returned", "stageLabel", "stageDot", "gownSummary", "rrd-dot", "is-done"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, markup)
+        self.assertIn("x-text=\"item.stage === 'Cancelled' ? 'Cancelled' : item.price\"", markup)     # a cancelled gown is a change to what was agreed
+        self.assertIn('aria-label="Agreed pick-up, event and return dates"', markup)
 
     def test_payment_and_history_are_closed_rows_with_a_summary_and_the_right_hooks(self):
         markup = window_markup()
@@ -190,12 +191,12 @@ class DropdownLayoutTests(SimpleTestCase):
     def test_the_new_buttons_rows_and_circles_have_a_dark_twin_and_the_phone_has_its_own_layout(self):
         css = self.css()
         lines = [line.strip() for line in css.splitlines()]
-        for light in (".rrd-ib {", ".rrd-cchip {", ".rrd-gl-dates {", ".rrd-acct {", ".rrd-accs {", ".rrd-accb {", ".rrd-gsum {"):
+        for light in (".rrd-ib {", ".rrd-cchip {", ".rrd-gl-dates {", ".rrd-acct {", ".rrd-accs {", ".rrd-accb {", ".rrd-gl-price {"):
             with self.subTest(light=light):
                 self.assertIn(True, [line.startswith(".dark " + light) for line in lines])
         self.assertIn(True, [line.startswith(".dark .rrd-glist, .dark .rrd-acc {") for line in lines])
         phone = css.split("@media (max-width: 620px)")[1]
-        for rule in ('grid-template-areas: "dot main chev" ". dates dates" ". stage stage"', 'grid-template-areas: "title chev" "sum sum"'):
+        for rule in ('grid-template-areas: "main chev" "dates dates" "price price"', 'grid-template-areas: "title chev" "sum sum"'):
             with self.subTest(rule=rule):
                 self.assertIn(rule, phone)
 

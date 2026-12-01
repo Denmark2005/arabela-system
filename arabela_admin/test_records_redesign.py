@@ -1,11 +1,10 @@
-"""All Bookings (Reservation Records), redesigned: the five counts are ONE strip of filter buttons (the Gown Catalog look, only the label and the number), the search and
-the filters and the list are ONE card, every booking is one short line (a status circle before the name, the booking number with "N gowns", the rental
-dates on one line) and everything else about it -- the status in words, the deposit, the receipts, who recorded it, each gown and the two icon buttons --
-is in the line's dropdown. The nine statuses each have their own circle colour, with a key. Nothing else changed: the filters, the counts, the links
-other pages send, the View window and the upload keep their own tests.
+"""All Bookings (Reservation Records), the record of every booking as a transaction: the five counts are ONE strip of filter buttons, the search, the
+filters, the date booked and the list are ONE card, and every booking is one short line of a table (date booked and number, customer, gowns, total,
+balance, Ongoing / Closed / Cancelled with a note). Opened: the gowns agreed and their prices, the money and the record. What happens to each gown is
+followed in Rental History and Active Reservations (the rules of the states and notes: test_booking_ledger).
 
 The rows are drawn by the page's script (Alpine) from the data the view sends, so what a server-side test can check is the page's markup, its script's
-hooks, its styles, and that the data it draws from is unchanged. The real clicks are in the browser check."""
+hooks, its styles, and the data it draws from. The real clicks are in the browser check."""
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -25,10 +24,7 @@ from reservations.models import Payment, Reservation, ReservationItem
 User = get_user_model()
 URL = reverse("arabela_admin:reservation_records")
 ADMIN = Path(settings.BASE_DIR) / "templates" / "arabela_admin"
-BUTTONS = ["Waiting for pick-up", "Out with customer", "Partly returned", "Overdue", "Not picked up", "Completed", "Returned with repair", "Not returned",
-           "No-show", "Cancelled"]
-# ... and the two words only a booking left over from the old approval step could still carry: it keeps its colour, and has no button.
-PROGRESS = BUTTONS + ["Pending approval", "Rejected"]
+STATES = ["Ongoing", "Closed", "Cancelled"]
 
 
 def source():
@@ -53,7 +49,8 @@ class StripTests(RecordsBase):
         _, html = self.page()
         strip = html[html.index('<div class="rr-strip">'):html.index('<div class="rr-card">')]
         self.assertEqual(strip.count("<button"), 5)
-        for mode, label in (("all", "All Reservations"), ("week", "This Week"), ("month", "This Month"), ("cancelled", "Cancelled"), ("needs", "Balance Due")):
+        for mode, label in (("all", "All Bookings"), ("week", "Booked This Week"), ("month", "Booked This Month"), ("cancelled", "Cancelled"),
+                            ("needs", "Balance Due")):
             with self.subTest(mode=mode):
                 self.assertIn(f'@click="applyCard(\'{mode}\')"', strip)                       # the same filter as before
                 self.assertIn(f":class=\"cardActive('{mode}') && 'is-on'\"", strip)
@@ -71,7 +68,7 @@ class StripTests(RecordsBase):
     def test_the_two_rules_that_matter_are_a_hover_tooltip(self):
         self.book("Tips", "09170000003", [(3, 6, P, {})])
         _, html = self.page()
-        for tip in ('title="Rentals out on any day this week"', 'title="Rentals out on any day this month"', 'title="Confirmed bookings that still have money to pay"'):
+        for tip in ('title="Bookings made this week"', 'title="Bookings made this month"', 'title="Confirmed bookings that still have money to pay"'):
             self.assertIn(tip, html)
 
     def test_the_strip_has_its_own_styles_and_a_phone_layout(self):
@@ -94,18 +91,17 @@ class CardTests(RecordsBase):
         self.assertNotIn('<table class="min-w-full">', html)
         self.assertNotRegex(html, r'<h3[^>]*>\s*Reservations\s*</h3>')                # no card title row either
 
-    def test_every_filter_is_still_bound_to_the_same_state(self):
+    def test_every_filter_is_bound_to_its_state(self):
         self.book("Bound", "09170000012", [(3, 6, P, {})])
         _, html = self.page()
         for needle in ('x-model="search"', '@click="statusFilter = option"', 'x-model="receiptFilter"', 'x-model="channelFilter"',
-                       'aria-label="From date"', 'aria-label="To date"', "dateKind = 'any'", "dateKind = 'pickup'", "dateKind = 'return'", "dateKind = 'event'",
-                       '@click="clearDates()"', "pickDay(arabelaDF.today())", "pickDay(arabelaDF.tomorrow())", "applyCard('week')", "applyCard('month')",
-                       'x-for="option in progressOptions"', 'clearCustomerFilter()', '@click="resetFilters()"'):
+                       'aria-label="Booked from"', 'aria-label="Booked to"', '@click="clearDates()"', "pickDay(arabelaDF.today())", "applyCard('week')",
+                       "applyCard('month')", 'x-for="option in statusOptions"', 'clearCustomerFilter()', '@click="resetFilters()"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, html)
         self.assertNotIn("All statuses", html)                                       # the status buttons took the dropdown's place
         for words in ("All payments", "Nothing to pay", "Balance due", "All channels", ">Online</option>", ">Walk-in</option>",
-                      "From:", "To:", ">Any day</button>", ">All dates</button>", "No reservations match these filters."):
+                      "Date booked:", ">All dates</button>", "No reservations match these filters."):
             self.assertIn(words, html)
 
     def test_there_is_one_date_bar_and_nothing_else_picks_dates(self):
@@ -114,10 +110,11 @@ class CardTests(RecordsBase):
         card = html[html.index('<div class="rr-card">'):html.index('class="ar-head rr-grid"')]
         self.assertEqual(card.count('class="df-bar"'), 1)
         self.assertEqual(card.count('type="date"'), 2)                                   # From and To
-        self.assertIn('aria-label="Show bookings by date"', card)
+        self.assertIn('aria-label="Show bookings by the date booked"', card)
         self.assertIn('x-text="dateWords()"', card)
         self.assertLess(card.index('class="df-bar"'), card.index('class="rr-toolbar2'))   # right under the search row
-        for gone in ("Rental dates:", "All time", "Pick dates", "Any year", "All months", "On this date", "customFrom", "pickupYearInput"):
+        for gone in ("Rental dates:", "All time", "Pick dates", "Any year", "All months", "On this date", "Any day", "customFrom", "pickupYearInput",
+                     "dateKind"):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, html[html.index("<main>"):])
 
@@ -126,15 +123,15 @@ class CardTests(RecordsBase):
         bar = html[html.index('class="df-bar"'):]
         bar = bar[:bar.index('aria-label="Quick dates"')]
         self.assertIn("On this date:", bar)
-        for new in ("Any day", 'aria-label="To date"', "From:", "isRange()"):
+        for new in ("Date booked", 'aria-label="Booked to"', "bookedFrom"):
             self.assertNotIn(new, bar)
 
-    def test_the_date_bar_judges_by_the_dates_chosen_both_counted(self):
+    def test_the_date_bar_judges_by_the_day_booked_both_days_counted(self):
         text = source()
-        for rule in ("if (this.dateKind === 'any') { return this.inRange(r, span); }",
-                     "return this.focusDays(r).some(day => day >= span[0] && day <= span[1]);",
+        for rule in ("bookedIn(r, span) { return !span || (r.bookedDay >= span[0] && r.bookedDay <= span[1]); },",
                      "return from <= to ? [from, to] : [to, from];",
-                     "if (!this.onDates(r, this.dateSpan())) { return false; }",
+                     "if (!this.bookedIn(r, this.bookedSpan())) { return false; }",
+                     "return this.scopedRecords.filter(r => this.bookedIn(r, range)).length;",
                      "const range = this.cardRange(mode);"):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
@@ -145,7 +142,7 @@ class CardTests(RecordsBase):
         for gone in ("this.filtering", "filterTimeout", "flash(", 'x-show="filtering"', 'style="height: 240px;"'):
             self.assertNotIn(gone, html)
         self.assertIn('data-arpg=".ar-booking" data-arpg-noun="reservations" data-arpg-top="off" data-arpg-count="#rr-count"', html)
-        self.assertRegex(html, r'<div class="custom-scrollbar overflow-y-auto" style="max-height: 760px;" data-arpg=')
+        self.assertRegex(html, r'<div class="custom-scrollbar overflow-y-auto rr-cq" style="max-height: 760px;" data-arpg=')
 
     def test_the_heading_is_gone_but_the_breadcrumb_stays(self):
         self.book("Head", "09170000014", [(3, 6, P, {})])
@@ -155,46 +152,48 @@ class CardTests(RecordsBase):
 
 
 class RowTests(RecordsBase):
-    def test_a_line_is_the_circle_the_name_the_number_the_gown_count_and_the_dates(self):
+    def test_a_line_is_the_day_booked_the_customer_the_gowns_the_money_and_the_state(self):
         self.book("Row", "09170000021", [(3, 6, P, {})])
         _, html = self.page()
         row = row_template(html)
         closed = row[:row.index('<div class="ar-panel"')]
-        for needle in ('class="ar-booking"', ':data-booking-id="r.id"', '@click="toggleRow(r.id)"', 'x-text="r.customer"', 'x-text="r.reference"', 'x-text="datesLine(r)"',
-                       "'rr-dot--' + statusKind(r.progress)", ':title="statusTip(r.progress)"', 'role="img"', 'x-show="liveGownCount(r) > 1"', "' gowns'"):
+        order = ['x-text="r.booked"', 'x-text="r.reference"', 'x-text="r.customer"', 'x-text="gownsText(r)"', 'x-text="r.total"', 'x-text="r.balanceWords"',
+                 'x-text="r.state"', 'x-for="(note, n) in r.notes"', 'class="ar-chev"']
+        spots = [closed.index(needle) for needle in order]
+        self.assertEqual(spots, sorted(spots))
+        for needle in ('class="ar-booking"', ':data-booking-id="r.id"', '@click="toggleRow(r.id)"', '@click.stop="toggleRow(r.id)"',
+                       "'rr-chipstate--' + stateKind(r.state)"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, closed)
-        self.assertLess(closed.index("rr-dot--"), closed.index('x-text="r.customer"'))     # the circle comes first
         self.assertEqual(closed.count('class="ar-chev"'), 1)
-        self.assertIn('@click.stop="toggleRow(r.id)"', closed)
 
     def test_the_closed_line_leaves_the_rest_for_the_dropdown(self):
         self.book("Closed", "09170000022", [(3, 6, P, {})])
         _, html = self.page()
         row = row_template(html)
         closed = row[:row.index('<div class="ar-panel"')]
-        for gone in ("r.depositStatus", "r.deposit", "r.receipts", "r.booked", "r.cancel", "r.gownSummary", "startUpload", "openRecord", "rr-badge", "rr-channel"):
+        for gone in ("r.depositStatus", "r.deposit", "r.receipts", "r.cancel", "r.gownSummary", "r.progress", "datesLine", "startUpload", "openRecord", "rr-badge"):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, closed)
 
-    def test_the_dropdown_has_the_facts_the_gowns_and_two_icon_buttons(self):
+    def test_the_dropdown_has_the_gowns_the_money_the_record_and_three_buttons(self):
         self.book("Panel", "09170000023", [(3, 6, P, {})])
         _, html = self.page()
         row = row_template(html)
         panel = row[row.index('<div class="ar-panel"'):]
-        for needle in ("<dt>Status</dt>", "<dt>Deposit</dt>", "<dt>Payment</dt>", "<dt>Booked</dt>", 'progressClass(r.progress)', 'depositClass(r.depositStatus)', 'x-text="receiptsText(r)"',
-                       'x-text="r.channelLabel"', "Not paid yet", "r.paymentIncomplete", 'x-for="(item, n) in r.items"', "shortRange(item.pickup, item.ret)", "stageLabel(item.stage)",
-                       "stageTone(item.stage)", "No gowns on this booking."):
+        for needle in ('>Gowns</h3>', '>Money</h3>', '>Record</h3>', "<dt>Rental fee</dt>", "<dt>Security deposit</dt>", "<dt>Total</dt>", "<dt>Payment</dt>",
+                       "<dt>Deposit</dt>", "depositClass(r.depositStatus)", "<dt>Booked</dt>", "r.channelLabel", "<dt>Recorded by</dt>", "<dt>Valid ID</dt>",
+                       "<dt>Cancelled by</dt>", "<dt>Reason</dt>", 'x-for="(item, n) in r.items"', 'x-text="item.price"', "No gowns on this booking.",
+                       "arabelaReceipt.open(r.id)", '@click.stop="openRecord(r)"', ':href="trackUrl(r)"', 'x-show="r.inHistory"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, panel)
-        eye = re.search(r'<button[^>]*title="View details"[^>]*>(.*?)</button>', panel, re.S)
-        self.assertIn('@click.stop="openRecord(r)"', eye.group(0))
+        actions = panel[panel.index('<div class="rr-acts">'):]
+        words = [re.sub(r"<[^>]+>", "", body).strip() for body in re.findall(r"<(?:button|a) [^>]*>(.*?)</(?:button|a)>", actions, re.S)]
+        self.assertEqual(words, ["Receipt", "Details", "Track gowns"])
         self.assertNotIn("startUpload", panel)                       # no receipt photo upload any more: payments are recorded in Payments
         self.assertNotIn("Upload receipt", panel)
-        for button in (eye,):
-            self.assertEqual(re.sub(r"<[^>]+>", "", button.group(1)).strip(), "")             # an icon, no words
-            self.assertIn('class="ar-ib"', button.group(0))
-            self.assertIn(":aria-label=", button.group(0))
+        for gone in ("stageLabel", "stageTone", "item.pickup", "item.ret"):                 # where each gown is: Rental History and Active Reservations
+            self.assertNotIn(gone, panel)
 
     def test_the_old_wording_buttons_are_gone_from_the_list(self):
         self.book("Words", "09170000024", [(3, 6, P, {})])
@@ -212,48 +211,37 @@ class RowTests(RecordsBase):
         self.assertIn("isRowOpen(id) {", text)
 
 
-class StatusCircleTests(RecordsBase):
-    def test_each_of_the_nine_statuses_has_its_own_colour_and_its_own_words(self):
+class StateButtonTests(RecordsBase):
+    def test_each_state_has_its_own_colour_its_own_words_and_a_button(self):
         text = source()
-        kinds = re.search(r"statusKind\(progress\) \{\s*return \(\{(.*?)\}\)\[progress\]", text, re.S).group(1)
-        mapped = dict(re.findall(r"'([^']+)': '([a-z]+)'", kinds))
-        self.assertEqual(sorted(mapped), sorted(PROGRESS))
-        self.assertEqual(len(set(mapped.values())), 12)                                 # no two statuses share a circle
-        tips = re.search(r"statusTip\(progress\) \{\s*return \(\{(.*?)\}\)\[progress\]", text, re.S).group(1)
-        for status in PROGRESS:
-            self.assertIn(f"'{status}': '{status}:", tips)                              # each hover starts with the status's own name
-        self.assertIn("progressOptions: [" + ", ".join(f"'{status}'" for status in BUTTONS) + "],", text)
+        kinds = re.search(r"stateKind\(state\) \{\s*return \(\{(.*?)\}\)\[state\]", text, re.S).group(1)
+        self.assertEqual(dict(re.findall(r"'([^']+)': '([a-z]+)'", kinds)), {"Ongoing": "ongoing", "Closed": "closed", "Cancelled": "cancelled"})
+        tips = re.search(r"stateTip\(state\) \{\s*return \(\{(.*?)\}\)\[state\]", text, re.S).group(1)
+        for state in STATES:
+            self.assertIn(f"'{state}': '{state}:", tips)                                  # each hover starts with the state's own name
+        self.assertIn("statusOptions: [" + ", ".join(f"'{state}'" for state in STATES) + "],", text)
 
-    def test_the_nine_circles_are_nine_different_looks(self):
+    def test_the_circles_and_chips_are_different_looks_in_both_modes(self):
         text = source()
-        looks = {}
-        for kind in ("pending", "pickup", "out", "partly", "overdue", "missed", "done", "repair", "lost", "noshow", "rejected", "cancelled"):
-            rule = re.search(r"\.rr-dot--%s \{([^}]*)\}" % kind, text).group(1)
-            looks[kind] = re.sub(r"\s+", " ", rule.strip())
-        self.assertEqual(len(set(looks.values())), 12, looks)
-        self.assertIn("border: 2px solid #98a2b3", looks["cancelled"])                   # Cancelled is the empty ring
-        self.assertIn("background: transparent", looks["cancelled"])
-        for kind in ("pending", "pickup", "out", "partly", "overdue", "missed", "done", "repair", "lost", "noshow", "rejected"):
-            self.assertRegex(looks[kind], r"^background: #[0-9a-f]{6};$")
+        circles = {kind: re.search(r"\.rr-dot--%s \{([^}]*)\}" % kind, text).group(1).strip() for kind in ("ongoing", "closed", "cancelled")}
+        self.assertEqual(len(set(circles.values())), 3)
+        self.assertIn("border: 2px solid #98a2b3", circles["cancelled"])                   # Cancelled is the empty ring
+        for kind in ("ongoing", "closed", "cancelled"):
+            with self.subTest(kind=kind):
+                self.assertRegex(text, r"(?m)^\s*\.rr-chipstate--%s \{" % kind)
+                self.assertRegex(text, r"(?m)^\s*\.dark \.rr-chipstate--%s \{" % kind)
 
-    def test_every_status_has_a_button_and_the_buttons_are_the_key(self):
+    def test_every_state_has_a_button_and_nothing_else_does(self):
         self.book("Key", "09170000031", [(3, 6, P, {})])
         _, html = self.page()
         group = html[html.index('class="ar-filters rr-statuses"'):html.index('class="ar-head rr-grid"')]
-        for needle in ("statusFilter = 'All'", 'x-text="countStatus(\'All\')"', 'x-for="option in progressOptions"', '@click="statusFilter = option"',
-                       'x-text="countStatus(option)"', ':title="statusTip(option)"', "'rr-dot--' + statusKind(option)",
-                       "'ar-filter--hot': option === 'Overdue' &amp;&amp; countStatus(option) > 0"):
+        for needle in ("statusFilter = 'All'", 'x-text="countStatus(\'All\')"', 'x-for="option in statusOptions"', '@click="statusFilter = option"',
+                       'x-text="countStatus(option)"', ':title="stateTip(option)"', "'rr-dot--' + stateKind(option)"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, group)
-        for gone in ("Colour key", "rr-key", "What the circles mean", "All statuses", "Show one status"):
+        for gone in ("Colour key", "rr-key", "What the circles mean", "All statuses", "Waiting for pick-up", "Overdue", "Pending approval", "Rejected"):
             with self.subTest(gone=gone):
-                self.assertNotIn(gone, html[html.index("<main>"):])
-
-    def test_pending_approval_and_rejected_have_no_button(self):
-        text = source()
-        listed = re.search(r"progressOptions: \[(.*?)\],", text, re.S).group(1)
-        self.assertNotIn("Pending approval", listed)
-        self.assertNotIn("Rejected", listed)
+                self.assertNotIn(gone, html[html.index("<main>"):html.index('class="ar-head rr-grid"')])
 
     def test_a_button_counts_exactly_what_it_lists(self):
         """countStatus judges with the very rule the list uses, with only the status swapped."""
@@ -261,6 +249,7 @@ class StatusCircleTests(RecordsBase):
         self.assertIn("matches(r, status = this.statusFilter) {", text)
         self.assertIn("return this.records.filter(r => this.matches(r, status)).length;", text)
         rule = text[text.index("matches(r, status = this.statusFilter) {"):text.index("// The reasons of the cancelled bookings in view")]
+        self.assertIn("if (status !== 'All' && r.state !== status) { return false; }", rule)
         self.assertEqual(rule.count("this.statusFilter"), 1)                             # only the default: every check reads `status`
         self.assertIn("const why = status === 'Cancelled' ? this.reasonFilter : 'All';", rule)
 
@@ -330,10 +319,11 @@ class MoneyWordsTests(RecordsBase):
 class UnchangedLogicTests(RecordsBase):
     def test_the_script_keeps_every_rule_and_link_it_had(self):
         text = source()
-        for needle in ("applyCard(mode) {", "cardActive(mode) {", "countFor(mode) {", "cardRange(mode) {", "dateSpan() {", "onDates(r, span) {",
+        for needle in ("applyCard(mode) {", "cardActive(mode) {", "countFor(mode) {", "cardRange(mode) {", "bookedSpan() {", "bookedIn(r, span) {",
                        "clearCustomerFilter() {", "resetFilters() {", "needsReceipt(r) {", "matches(r, status = this.statusFilter) {", "get visibleRecords()", "get scopedRecords()",
-                       "params.get('search')", "params.get('customer')", "params.get('month')", "params.get('year')", "params.get('to')", "syncUrl() {",
-                       "startUpload(record) {", "submitUpload() {", "openRecord(r) {", "isHighlighted(r) {", "progressClass(progress) {", "depositClass(status) {"):
+                       "params.get('search')", "params.get('customer')", "params.get('month')", "params.get('year')", "params.get('booked_from')",
+                       "params.get('booked_to')", "syncUrl() {", "startUpload(record) {", "submitUpload() {", "openRecord(r) {", "isHighlighted(r) {",
+                       "stateKind(state) {", "trackUrl(r) {", "depositClass(status) {"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
         self.assertIn("this.statusFilter = 'Cancelled';", text)
@@ -354,7 +344,8 @@ class UnchangedLogicTests(RecordsBase):
         [record] = [r for r in response.context["records"] if r["customer"] == "Data"]
         for field in ("id", "reference", "customer", "customerId", "email", "phone", "bookedAs", "booked", "progress", "start", "end", "startDisplay", "endDisplay", "pickupMonth",
                       "countsAsRental", "gownSummary", "items", "subtotal", "deposit", "total", "depositStatus", "depositLink", "cancel", "receipts", "channel", "channelLabel",
-                      "staffRecorded", "awaitingPayment", "paymentIncomplete", "q"):
+                      "staffRecorded", "awaitingPayment", "paymentIncomplete", "q", "state", "notes", "balanceWords", "balanceTone", "extraOwed",
+                      "bookedDay", "gownCount", "inHistory"):
             with self.subTest(field=field):
                 self.assertIn(field, record)
         self.assertEqual(record["items"][0]["stage"], P)
@@ -407,7 +398,7 @@ class SharedStylesTests(SimpleTestCase):
         self.assertNotRegex(self.text, r"(?m)^\s*\.ar-line \{")                          # the shared line rule is not copied here
 
     def test_no_column_is_sized_per_row(self):
-        rule = re.search(r"\.ar-head\.rr-grid, \.ar-line\.rr-grid \{ grid-template-columns: ([^;]+); \}", self.text).group(1)
+        rule = re.search(r"\.ar-head\.rr-grid, \.ar-line\.rr-grid \{ grid-template-columns: ([^;]+);", self.text).group(1)
         self.assertNotIn("auto", rule)
 
     def test_the_styles_the_old_table_used_are_gone(self):
