@@ -17,8 +17,8 @@ from django.utils.formats import date_format
 
 from accounts.models import UserProfile
 
-TERMS_UPDATED_ON = date(2026, 12, 1)         # pick-up and return 1-7 PM; a pick-up day is missed at 7 PM
-TERMS_UPDATED_TIME = time(0, 3)
+TERMS_UPDATED_ON = date(2026, 12, 1)         # the shop's details; number 7 case by case; lost gown, flagged account, what counts, 5 gowns
+TERMS_UPDATED_TIME = time(16, 46)
 
 
 def label():

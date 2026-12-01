@@ -112,6 +112,31 @@ class CancelEndpointTests(Base):
         self.cancel(reservation)
         self.assertEqual(count_cancellations(self.customer), before + 1)
 
+    def test_a_cancellation_that_is_the_shops_fault_does_not_count_against_the_customer(self):
+        profile, _ = UserProfile.objects.get_or_create(user=self.customer)
+        for number in range(4):                                                         # one short of the first lock
+            earlier, _ = self.booking(number_from=200 + number * 10)
+            self.assertEqual(self.cancel(earlier).status_code, 200)
+        reservation, _ = self.booking(number_from=300)
+        self.assertEqual(self.cancel(reservation, reason="shop").status_code, 200)
+        reservation.refresh_from_db()
+        profile.refresh_from_db()
+        self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
+        self.assertEqual((count_cancellations(self.customer), profile.cancel_lockout_until), (4, None))
+        self.client.force_login(User.objects.create_superuser("cancel_owner_cl", "cancel_owner_cl@example.com", "x"))
+        listed = next(c for c in self.client.get(reverse("arabela_admin:clients")).context["customers"] if c.pk == self.customer.pk)
+        self.assertEqual((listed.submitted_cancellations, listed.cancellation_count), (4, 4))      # Client List says the same number
+
+    def test_any_other_reason_still_counts_and_the_fifth_locks_for_a_while(self):
+        for number, reason in enumerate(("no_show", "customer_asked", "other", "no_show")):
+            earlier, _ = self.booking(number_from=400 + number * 10)
+            self.assertEqual(self.cancel(earlier, reason=reason, note="Moved away").status_code, 200)
+        self.assertEqual(count_cancellations(self.customer), 4)
+        reservation, _ = self.booking(number_from=500)
+        self.assertEqual(self.cancel(reservation, reason="customer_asked").status_code, 200)
+        self.assertEqual(count_cancellations(self.customer), 5)
+        self.assertIsNotNone(UserProfile.objects.get(user=self.customer).cancel_lockout_until)
+
     def test_a_whole_booking_with_several_gowns_is_cancelled_together(self):
         reservation, items = self.booking(gowns=3)
         self.assertEqual(self.cancel(reservation).status_code, 200)

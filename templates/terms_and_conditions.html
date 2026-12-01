@@ -45,6 +45,8 @@
     <a class="terms-pdf" href="{% url 'gowns:terms_and_conditions_pdf' %}" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg>Download PDF</a>
   </header>
 
+  <div class="terms-reveal">{% include "partials/terms_shop.html" %}</div>
+
   <nav class="terms-toc terms-reveal" aria-label="Sections of the Terms and Conditions">
     <p class="terms-toc-title">On this page</p>
     <ol>

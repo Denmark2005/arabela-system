@@ -28,11 +28,22 @@ The amounts follow the owner's settings (gowns/context_processors.py).
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">6</span>
-      <p><strong>Damaged, lost or not returned.</strong> The charge depends on how bad the damage is. It is taken from your deposit, and anything over it is paid at the shop. A lost gown, or one 7 or more days overdue, is charged at its replacement value.</p>
+      <p><strong>Damaged, lost or not returned.</strong> The charge depends on how bad the damage is. It is taken from your deposit, and anything over it is paid at the shop{% if paymongo_enabled %} or online from your booking page{% endif %}. A lost gown, or one 7 or more days overdue, is charged at its replacement value.</p>
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">7</span>
-      <p><strong>Cancelling: when the deposit is refunded.</strong> All of it within 24 hours of booking (before your pick-up time ends). Booked 9 days or fewer before pick-up: all of it if you cancel before the pick-up day, then {{ site_late_fee_php_short }} per gown per day is kept. Booked 10 days or more before: not refunded, though you may ask within 3 days (not promised). Your rental is always returned. Not coming can be marked as a no-show.</p>
+      <div class="ara-terms__item">
+        <p><strong>Cancelling: your security deposit is refundable.</strong> How much is refunded depends on when you booked and when you cancel:</p>
+        <ul class="ara-terms__keys-sub">
+          <li><strong>Within 24 hours of booking</strong> (before your pick-up time ends): all of it is refunded.</li>
+          <li><strong>Booked 9 days or fewer before pick-up, cancelled before the pick-up day:</strong> all of it is refunded.</li>
+          <li><strong>Booked 9 days or fewer before pick-up, cancelled on the pick-up day or later:</strong> {{ site_late_fee_php_short }} per gown is kept for each pick-up day. The rest is refunded.</li>
+          <li><strong>Booked 10 days or more before pick-up</strong> (after the first 24 hours): it is not refunded. You may ask the shop within 3 days (not promised).</li>
+          <li><strong>If the shop cannot give you the gown:</strong> everything is refunded.</li>
+          <li><strong>Your rental payment</strong> is always returned.</li>
+        </ul>
+        <p>If you do not come for your gown, it can be marked as a no-show (section 07).</p>
+      </div>
     </li>
   </ol>
   <p class="ara-terms__keys-note">These are only the main points. The full Terms and Conditions follow. Please read them to the end.</p>

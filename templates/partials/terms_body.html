@@ -49,7 +49,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
     <li>You may return the gown one (1) day after your event or on the second day after it. Both are free.</li>
     <li>Only days when the gown is free can be chosen. After every rental the gown rests for five (5) days to be checked and cleaned. Until it is back, the website counts those days from your booked return date.</li>
   </ul>
-  <p>All pick-ups and returns are done in person at the Arabela Gown Rental shop, <span class="terms-strong">from 1:00 PM to 7:00 PM</span>, on your booked dates. Pick-ups and returns outside shop hours cannot be accommodated. Arabela Gown Rental does not offer delivery or courier services.</p>
+  <p>All pick-ups and returns are done in person at the Arabela Gown Rental shop, <span class="terms-strong">from 1:00 PM to 7:00 PM</span>, on your booked dates. Pick-ups and returns outside these hours cannot be accommodated. Arabela Gown Rental does not offer delivery or courier services.</p>
   <p>A pick-up day is <span class="terms-strong">missed</span> when you have not taken your gown by 7:00 PM that day. See Late Pick-up (section 03) and Missed Pick-up and No-show (section 07).</p>
 </article>
 
@@ -119,7 +119,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <ul class="terms-list">
     <li>If the gown is returned with stains, tears, or any form of damage beyond normal wear, our staff will check it. <span class="terms-strong">The charge depends on how bad the damage is</span>: it is what the repair costs.</li>
     <li>The charge is deducted from your security deposit, and your receipt and booking page show the amount and the reason. If it is <span class="terms-strong">more than your deposit</span>, you pay the difference at the shop{% if paymongo_enabled %} or online from your booking page{% endif %}.</li>
-    <li>If the gown is lost, the amount to be deducted depends on the gown and will be agreed with you at the shop.</li>
+    <li>If the gown is lost, you are charged its <span class="terms-strong">replacement value</span>, set by the shop for that gown. It is taken from your security deposit, and anything over it is paid at the shop{% if paymongo_enabled %} or online from your booking page{% endif %}.</li>
     <li>Always return the gown regardless of its condition so we can determine whether it can be repaired. You are liable for all repair and replacement costs.</li>
   </ul>
   <p class="terms-sub">Gown not returned</p>
@@ -135,11 +135,11 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <h2 class="terms-h"><span class="terms-n">07</span>Rental Fee, Cancellation and No-show</h2>
   {% if paymongo_enabled %}<p>The rental fee can be paid in full online when you book, online from your booking page any time before pick-up, or at the shop on the day of pickup in cash or by scanning the shop's QR code (GCash, Maya or QR Ph).</p>{% else %}<p>Upon confirming a reservation, the full rental fee is to be paid separately on the day of pickup either at the shop in person or via GCash.</p>{% endif %}
   <p class="terms-sub">Cancellations</p>
-  <p>You may cancel your reservation through the website at any time before you pick up your gown, including a reservation that has already been confirmed and paid for, or ask the shop to cancel it. The <span class="terms-strong">rental fee and everything else you paid</span> (extra days, or a change of dates) is always returned to you. How much of the <span class="terms-strong">security deposit</span> is refunded depends on when you booked:</p>
+  <p>You may cancel your reservation through the website at any time before you pick up your gown, including a reservation that has already been confirmed and paid for, or ask the shop to cancel it. The <span class="terms-strong">rental fee and everything else you paid</span> (extra days, or a change of dates) is always returned to you. Your <span class="terms-strong">security deposit is refundable</span> too; how much of it is refunded depends on when you booked and when you cancel:</p>
   <ul class="terms-list">
     <li><span class="terms-strong">Within 24 hours of booking</span>, while your pick-up time has not ended: the whole deposit is refunded.</li>
-    <li><span class="terms-strong">Booked 10 days or more</span> before your pick-up day: the deposit is <span class="terms-strong">not refunded</span>.</li>
     <li><span class="terms-strong">Booked 9 days or fewer</span> before your pick-up day: the whole deposit is refunded when you cancel <span class="terms-strong">before the pick-up day</span>. Cancel on the pick-up day and {{ site_late_fee_php }} per gown is kept; later, {{ site_late_fee_php }} per gown for each pick-up day that has ended, never more than that gown's deposit. The rest is refunded.</li>
+    <li><span class="terms-strong">Booked 10 days or more</span> before your pick-up day (after those 24 hours): the deposit is <span class="terms-strong">not refunded</span>. You may still ask the shop for it (see Asking for your deposit back).</li>
     <li>When the cancellation is the <span class="terms-strong">shop's fault</span> (the gown cannot be given to you), everything is refunded.</li>
   </ul>
   <p>The days are counted from the day you booked to the pick-up day you first booked, so changing your dates later does not change which rule applies. The cancel window shows the exact amounts before you confirm. Money coming back is returned by the shop to your GCash or Maya account when you paid that way, otherwise at the shop. When you cancel on the website, you are asked why. You can cancel <span class="terms-strong">up to five (5) bookings online in one day</span>; after that, cancel the next day or call the shop. To get a different gown you do not need to cancel: change it instead.</p>
@@ -165,9 +165,9 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
     <li>The shop may also return more without being asked.</li>
   </ul>
   <p>If only one gown of your booking is cancelled, its rental fee is no longer charged and any rental you paid for it is returned to you. Your security deposit stays with the booking, except what a no-show keeps. A cancelled reservation stays on record at the shop, so please contact Arabela if you would like to book again.</p>
-  <p>Cancellation attempts are recorded on your account. Both of the following count toward that total, every time:</p>
+  <p>Cancellation attempts are recorded on your account. Both of the following count toward that total:</p>
   <ul class="terms-list">
-    <li>Cancelling a reservation you already submitted — at any stage, including one already confirmed and paid for and awaiting pick-up</li>
+    <li>A booking of yours that is cancelled — by you, at any stage, including one already confirmed and paid for and awaiting pick-up, or by the shop, for example as a no-show. A cancellation that is the <span class="terms-strong">shop's fault does not count</span></li>
     <li>Holding a selection and leaving without submitting it — whether you press Cancel on the countdown or simply let it run out</li>
   </ul>
   <p>Repeated attempts lead to escalating, automatic consequences:</p>
@@ -176,8 +176,9 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
     <li><span class="terms-strong">10 attempts</span> — a further temporary lockout of 2 hours</li>
     <li><span class="terms-strong">15 attempts</span> — your account is automatically flagged for review by our staff</li>
   </ul>
-  <p>A flagged account can still browse the collection and submit reservations, but our staff will review the account before confirming any further bookings. If you believe your account was flagged in error, please contact us and an administrator can lift the flag.</p>
+  <p>A flagged account can still browse the collection and book. It is marked for our staff to review, and we may contact you about it. If you believe your account was flagged in error, please contact us and an administrator can lift the flag.</p>
   <p class="terms-sub">Reservation hold</p>
+  <p>One booking made on the website can have up to <span class="terms-strong">five (5) gowns</span>.</p>
   <p>When you proceed to the reservation page, your selection is held for twenty (20) minutes so that you can complete your details and pay the {{ site_deposit_php }} security deposit. A countdown is shown at the bottom of the screen while the hold is active. If the hold runs out or you cancel it before you submit, your selection is released and becomes available to other customers again — you are free to select your items and start a new reservation, subject to the cancellation limits above. If you choose a different item while a hold is already active, you will be asked to confirm: doing so releases your current hold (counted as a cancellation attempt, as above) and starts a fresh twenty-minute hold for the new selection.</p>
   <p class="terms-sub">Unpaid security deposits</p>
   {% if paymongo_enabled %}<p>Your reservation is made only once your online payment is received. If the payment is not completed in time, nothing is booked and your selection is released.</p>{% else %}<p>Your reservation stays in Pending status until the {{ site_deposit_php }} security deposit is paid and verified by our staff. If your proof of payment is missing, you can upload it from your Reservations page while the reservation is still pending. Reservations left unpaid may be cancelled by our staff, and those cancellations count toward the fifteen (15) attempt review threshold described above.</p>{% endif %}
@@ -217,7 +218,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <ul class="terms-list">
     <li>Online, the check is done by the shop's verification service, Didit: you photograph your ID and take a selfie, which are compared to confirm the ID is yours. At the shop, staff may instead look at your original ID and, with your agreement, keep a picture of it.</li>
     <li>Arabela keeps only the result, the type of ID, and the pictures of its front and back. <span class="terms-strong">Only the shop owner can see the pictures.</span></li>
-    <li>The pictures are deleted <span class="terms-strong">30 days after your last return</span> (a check made at the shop that never became a booking: after 12 hours).</li>
+    <li>The pictures are deleted <span class="terms-strong">30 days after your last return</span>. If you verified online and never booked, they are deleted 30 days after the check; a check made at the shop that never became a booking, after 12 hours.</li>
     <li>Arabela does not keep your selfie or your ID number.</li>
   </ul>
 </article>

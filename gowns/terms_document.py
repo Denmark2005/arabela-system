@@ -7,7 +7,7 @@ small example tables are understood; decoration (the free-days dots) is left out
 The PDF fonts have no peso sign, so it is written "PHP"."""
 from html.parser import HTMLParser
 from io import BytesIO
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 from django.template.loader import render_to_string
 from reportlab.lib.colors import HexColor
@@ -34,6 +34,8 @@ _STYLES = {
     "h": ParagraphStyle("h", _BODY, fontName="Helvetica-Bold", fontSize=12, leading=16, spaceBefore=6, spaceAfter=6),
     "sub": ParagraphStyle("sub", _BODY, fontName="Helvetica-Bold", fontSize=8.2, textColor=GREY, spaceBefore=4, spaceAfter=3),
     "li": ParagraphStyle("li", _BODY, leftIndent=16, bulletIndent=3, spaceAfter=3.5),
+    "li2": ParagraphStyle("li2", _BODY, leftIndent=32, bulletIndent=20, spaceAfter=2.5),        # a case inside an item of a list
+    "li_more": ParagraphStyle("li_more", _BODY, leftIndent=16, spaceAfter=3.5),                 # words of an item after its cases
     "cell": ParagraphStyle("cell", _BODY, fontSize=8.8, leading=12.4, spaceAfter=0),
     "amount": ParagraphStyle("amount", _BODY, fontSize=8.8, leading=12.4, spaceAfter=0, alignment=TA_RIGHT),
     "end": ParagraphStyle("end", _BODY, fontSize=8.2, textColor=GREY, spaceBefore=10),
@@ -42,8 +44,8 @@ _VOID_TAGS = {"br", "hr", "img", "meta", "input", "link"}
 
 
 class _Node:
-    def __init__(self, tag, classes):
-        self.tag, self.classes, self.children = tag, classes, []
+    def __init__(self, tag, classes, href=""):
+        self.tag, self.classes, self.children, self.href = tag, classes, [], href
 
     def elements(self):
         return [c for c in self.children if isinstance(c, _Node)]
@@ -62,7 +64,8 @@ class _Tree(HTMLParser):
         if tag in ("style", "script"):
             self.skipping += 1
             return
-        node = _Node(tag, set((dict(attrs).get("class") or "").split()))
+        attributes = dict(attrs)
+        node = _Node(tag, set((attributes.get("class") or "").split()), attributes.get("href") or "")
         self.stack[-1].children.append(node)
         if tag not in _VOID_TAGS:
             self.stack.append(node)
@@ -97,6 +100,8 @@ def _inline(node):
             parts.append("<br/>")
         elif child.tag in ("strong", "b") or "terms-strong" in child.classes:
             parts.append(f"<b>{_inline(child)}</b>")
+        elif child.tag == "a" and child.href.startswith(("https://", "http://", "tel:")):
+            parts.append(f'<a href={quoteattr(child.href)}><u>{_inline(child)}</u></a>')
         else:
             parts.append(_inline(child))
     return "".join(parts)
@@ -129,6 +134,25 @@ def _table(node):
     return [table, Spacer(1, 7)]
 
 
+def _list(node, out, depth=0):
+    """A list's items in order. An item with cases of its own (number 7 of the short list) is its first words, the cases indented under it, then
+    whatever else it says."""
+    for number, item in enumerate((c for c in node.elements() if c.tag == "li"), start=1):
+        body = next((c for c in item.elements() if "ara-terms__item" in c.classes), item)
+        parts = [c for c in body.elements() if c.tag in ("p", "ul", "ol")]
+        lead = next((c for c in parts if c.tag == "p"), body)
+        out.append(Paragraph(_words(lead), _STYLES["li2" if depth else "li"], bulletText=f"{number}." if node.tag == "ol" else "\u2022"))
+        if not any(c.tag in ("ul", "ol") for c in parts):
+            continue
+        for part in parts:
+            if part is lead:
+                continue
+            if part.tag == "p":
+                out.append(Paragraph(_words(part), _STYLES["li_more"]))
+            else:
+                _list(part, out, depth + 1)
+
+
 def _flow(node, out):
     """Turn the tree into the PDF's blocks, in reading order."""
     for child in node.elements():
@@ -143,7 +167,7 @@ def _flow(node, out):
             out.append(CondPageBreak(28 * mm))                      # a heading never sits alone at the foot of a page
             out.append(Paragraph(lead + _words(rest), _STYLES["h"]))
         elif child.tag == "p":
-            if "ara-terms__keys-title" in classes:
+            if classes & {"ara-terms__keys-title", "ara-shop__title"}:
                 out.append(Paragraph(_words(child), _STYLES["h"]))
             elif classes & {"terms-sub", "terms-example-title"}:
                 out.append(CondPageBreak(22 * mm))
@@ -151,9 +175,7 @@ def _flow(node, out):
             else:
                 out.append(Paragraph(_words(child), _STYLES["body"]))
         elif child.tag in ("ul", "ol"):
-            for number, item in enumerate((c for c in child.elements() if c.tag == "li"), start=1):
-                paragraph = next((c for c in item.elements() if c.tag == "p"), item)
-                out.append(Paragraph(_words(paragraph), _STYLES["li"], bulletText=f"{number}." if child.tag == "ol" else "•"))
+            _list(child, out)
         elif child.tag == "table":
             out.extend(_table(child))
         elif child.tag == "article":

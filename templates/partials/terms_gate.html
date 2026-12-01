@@ -59,9 +59,14 @@ Self-contained (.ara-terms* styles, no Tailwind needed for the sheet itself) lik
   .ara-terms__keys { margin-top: 1.25rem; padding: 1.25rem 1.3rem 0.4rem; background: #f7f6f3; border: 1px solid rgba(11, 12, 12, 0.07); border-radius: 8px; }
   .ara-terms__keys-title { margin: 0 0 1rem; font-size: 0.625rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.18em; color: #615e57; }
   .ara-terms__keys-list { margin: 0; padding: 0; list-style: none; }
-  .ara-terms__keys-list li { display: flex; gap: 0.9rem; margin: 0 0 1rem; }
+  .ara-terms__keys-list > li { display: flex; gap: 0.9rem; margin: 0 0 1rem; }
   .ara-terms__keys-list p { margin: 0; font-size: 0.85rem; line-height: 1.65; color: #43413c; }
   .ara-terms__keys-list strong { color: #1b1c1c; font-weight: 600; }
+  /* an item with cases of its own (number 7): each case on its own line */
+  .ara-terms__item { flex: 1 1 auto; min-width: 0; }
+  .ara-terms__keys-sub { margin: 0.55rem 0 0.6rem; padding-left: 1.1rem; list-style: disc; }
+  .ara-terms__keys-sub li { margin: 0.45rem 0; font-size: 0.85rem; line-height: 1.6; color: #43413c; }
+  .ara-terms__keys-sub li::marker { color: #9a958c; }
   .ara-terms__num {
     flex: none; width: 1.5rem; height: 1.5rem; margin-top: 0.1rem; border-radius: 999px; background: #0b0c0c; color: #fff;
     font-size: 0.72rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center;
@@ -144,6 +149,7 @@ Self-contained (.ara-terms* styles, no Tailwind needed for the sheet itself) lik
     </header>
 
     <div class="ara-terms__scroll" id="ara-terms-scroll" tabindex="0" role="region" aria-label="Terms and Conditions. Scroll down to read them to the end.">
+      {% include "partials/terms_shop.html" %}
       {% include "partials/terms_summary.html" %}
       <div class="ara-terms__text font-body">
         {% include "partials/terms_body.html" %}

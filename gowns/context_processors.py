@@ -359,6 +359,9 @@ def site_settings(request):
         "site_gcash_manager_holder_id": s.manager_gcash_holder_id or "",
         "site_gcash_manager_holder_name": SimpleLazyObject(lambda: _holder_name(s)),
         "site_shop_address_line": address_line,
+        "site_shop_address_text": ", ".join(                          # as people read it (the Terms' "The shop" block)
+            p for p in [s.shop_street, s.shop_city, s.shop_country, s.shop_postal_code] if p
+        ),
         # The security deposit per gown the owner set (gowns/deposit.py): the pages' scripts and the FAQ / How It Works / Terms wording
         # all read these, so changing the setting changes every place at once.
         "site_deposit_per_gown": deposit_per_gown,

@@ -37,14 +37,16 @@ def count_cancellations(user) -> int:
     """Cancelled reservations for this customer.
 
     Derived from the Reservation rows rather than a stored counter, so it can
-    never drift out of sync. Only customer-initiated CANCELLED rows count --
-    REJECTED is an admin decision and must not be held against the customer.
+    never drift out of sync. Every CANCELLED booking counts (the customer's own
+    cancel, or the shop's, such as a no-show) except one cancelled because it was
+    the SHOP's fault. REJECTED is an admin decision and must not be held against
+    the customer. (The Terms and the FAQ say exactly this.)
     """
-    from reservations.models import Reservation
+    from reservations.models import CancellationRecord, Reservation
 
     return Reservation.objects.filter(
         customer=user, status=Reservation.Status.CANCELLED
-    ).count()
+    ).exclude(cancel_record__reason=CancellationRecord.Reason.SHOP).count()
 
 
 def count_abandoned_holds(user) -> int:
@@ -112,9 +114,9 @@ def sync_cancellation_flag(user) -> int:
             category=CustomerMessage.Category.ACCOUNT_FLAGGED,
             body=(
                 f"Your account has been flagged automatically after {count} cancelled "
-                f"or abandoned reservations. You can still browse the collection, but "
-                f"our staff will review your account before your next reservation is "
-                f"confirmed. If you think this is a mistake, please contact us."
+                f"or abandoned reservations. You can still browse the collection and book. "
+                f"Your account is marked for our staff to review, and we may contact you "
+                f"about it. If you think this is a mistake, please contact us."
             ),
         )
         return count

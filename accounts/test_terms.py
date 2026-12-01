@@ -6,6 +6,7 @@ import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal
+from html import unescape
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,11 +17,14 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts import terms
+from accounts import services, terms
 from accounts.models import UserProfile
 from accounts.tests import _ensure_google_social_app
-from gowns.models import Gown
+from gowns import availability, reservation_limits, terms_document
+from gowns.context_processors import RESERVATION_HOLD_MINUTES
+from gowns.models import COOLDOWN_DAYS, Gown, SiteSettings
 from gowns.sample_images import TINY_JPEG
+from reservations import cancellation, date_requests, gown_changes, identity, not_returned, pickup_rules
 from reservations.models import Reservation
 from gowns.sample_payment import TYPED_AMOUNT, typed_reference
 
@@ -212,7 +216,7 @@ class WhoSeesThePopupTests(TestCase):
         html = re.sub(r"\s+", " ", self.html())
         self.assertIn("The charge depends on how bad the damage is", html)
         self.assertIn("The charge is deducted from your security deposit", html)
-        self.assertIn("If the gown is lost, the amount to be deducted depends on the gown and will be agreed with you at the shop", html)
+        self.assertIn('If the gown is lost, you are charged its <span class="terms-strong">replacement value</span>, set by the shop for that gown', html)
 
     def test_a_customer_who_agreed_gets_neither(self):
         self.client.force_login(agree(customer("agreed")))
@@ -272,6 +276,159 @@ class OneTextTests(TestCase):
         self.assertNotIn("full retail price", page.lower())
         self.assertNotIn("billed to your account", page.lower())
         self.assertNotIn("full retail", (ROOT / "ai_recommendation" / "views.py").read_text(encoding="utf8").lower())
+
+
+def words(html):
+    """What a reader sees: no tags, no style sheets, spaces made single."""
+    html = re.sub(r"(?is)<(style|script)[^>]*>.*?</\1>", " ", html)
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", html)))
+
+
+class ThreePlaces(TestCase):
+    """The Terms page, the pop-up and the downloadable PDF."""
+
+    def page(self):
+        html = self.client.get(reverse("gowns:terms_and_conditions")).content.decode()
+        return html[html.index('id="terms-page"'):html.index("</section>", html.index('id="terms-page"'))]
+
+    def popup(self):
+        self.client.force_login(customer(f"reader{User.objects.count()}"))
+        html = self.client.get(reverse("gowns:homepage")).content.decode()
+        self.client.logout()
+        return html[html.index('id="ara-terms-scroll"'):html.index('class="ara-terms__end"')]
+
+    def pdf(self):
+        response = self.client.get(reverse("gowns:terms_and_conditions_pdf"))
+        self.assertEqual((response.status_code, response["Content-Type"]), (200, "application/pdf"))
+        return response.content
+
+    def pdf_words(self):
+        """The PDF's paragraphs, read back from what the builder was given (its pages are compressed)."""
+        written = []
+        real = terms_document.Paragraph
+
+        def keep(text, style, **kwargs):
+            written.append((style.name, re.sub(r"<[^>]+>", "", unescape(text))))
+            return real(text, style, **kwargs)
+
+        with patch.object(terms_document, "Paragraph", side_effect=keep):
+            self.pdf()
+        return written
+
+
+class ShopDetailsTests(ThreePlaces):
+    def test_the_page_the_popup_and_the_pdf_say_who_and_where_the_shop_is(self):
+        pdf = " | ".join(text for _, text in self.pdf_words())
+        for where, text in (("page", words(self.page())), ("popup", words(self.popup())), ("pdf", pdf)):
+            with self.subTest(where=where):
+                for fact in ("Arabela Gown Rental", "3rd Flr Park Place Bldg Centre, Antipolo, Philippines, 1830", "Monday to Sunday, 10:00 AM to 7:00 PM",
+                             "1:00 PM to 7:00 PM", "09635215485", "Arabela Gown Rental - Antipolo", "Open in Google Maps"):
+                    self.assertIn(fact, text)
+
+    def test_the_details_are_the_ones_the_owner_saved(self):
+        shop = SiteSettings.load()
+        shop.shop_street, shop.shop_city, shop.shop_postal_code = "12 Sample St, Brgy. Uno", "Antipolo City, Rizal", "1870"
+        shop.phone, shop.facebook_url = "09170001111", "https://www.facebook.com/arabela.sample"
+        shop.save()
+        for html in (self.page(), self.popup()):
+            self.assertIn("12 Sample St, Brgy. Uno, Antipolo City, Rizal, Philippines, 1870", words(html))
+            self.assertIn('href="tel:+639170001111"', html)
+            self.assertIn('href="https://www.facebook.com/arabela.sample"', html)
+            self.assertIn("query=12%20Sample%20St%2C%20Brgy.%20Uno%20Antipolo%20City%2C%20Rizal%20Philippines%201870", html)
+            self.assertNotIn("Park Place", html[html.index('class="ara-shop"'):html.index("</ul>", html.index('class="ara-shop"'))])
+        self.assertIn("09170001111", " | ".join(text for _, text in self.pdf_words()))
+
+    def test_a_detail_the_owner_cleared_is_left_out_not_shown_empty(self):
+        shop = SiteSettings.load()
+        shop.shop_street = shop.shop_city = shop.shop_country = shop.shop_postal_code = shop.phone = shop.facebook_url = ""
+        shop.save()
+        block = self.page()
+        block = block[block.index('class="ara-shop"'):block.index("</ul>", block.index('class="ara-shop"'))]
+        for label in ("Address:", "Phone:", "Facebook:"):
+            self.assertNotIn(label, block)
+        self.assertIn("Monday to Sunday", block)
+        self.assertTrue(self.pdf().startswith(b"%PDF"))
+
+    def test_the_opening_hours_are_the_contact_pages(self):
+        contact = words(self.client.get(reverse("gowns:contact")).content.decode()).lower()
+        self.assertIn("10:00 am — 7:00 pm", contact)
+        self.assertIn("10:00 am to 7:00 pm", words(self.page()).lower())
+
+
+class NumberSevenTests(ThreePlaces):
+    CASES = (
+        "Within 24 hours of booking (before your pick-up time ends): all of it is refunded.",
+        "Booked 9 days or fewer before pick-up, cancelled before the pick-up day: all of it is refunded.",
+        "Booked 9 days or fewer before pick-up, cancelled on the pick-up day or later: Php 200 per gown is kept for each pick-up day. The rest is refunded.",
+        "Booked 10 days or more before pick-up (after the first 24 hours): it is not refunded. You may ask the shop within 3 days (not promised).",
+        "If the shop cannot give you the gown: everything is refunded.",
+        "Your rental payment is always returned.",
+    )
+
+    def test_every_case_is_a_line_of_its_own_in_the_popup(self):
+        popup = self.popup()
+        self.assertIn("Cancelling: your security deposit is refundable.", words(popup))
+        sub = popup[popup.index('class="ara-terms__keys-sub"'):]
+        sub = sub[:sub.index("</ul>")]
+        self.assertEqual([words(line).strip() for line in re.findall(r"<li>(.*?)</li>", sub, re.S)], list(self.CASES))
+
+    def test_every_case_is_a_line_of_its_own_in_the_pdf(self):
+        written = self.pdf_words()
+        self.assertEqual([text for style, text in written if style == "li2"], list(self.CASES))
+        seven = next(n for n, (style, text) in enumerate(written) if text.startswith("Cancelling: your security deposit is refundable."))
+        self.assertEqual(written[seven + 1][0], "li2")                                                  # its cases come right under it
+        self.assertEqual(written[seven + len(self.CASES) + 1], ("li_more", "If you do not come for your gown, it can be marked as a no-show (section 07)."))
+        numbered = [text for style, text in written if style == "li"]
+        self.assertEqual(sum(text.startswith("Security deposit.") for text in numbered), 1)             # the other six are unchanged lines
+
+    def test_the_lines_say_what_the_code_does(self):
+        self.assertEqual((pickup_rules.GRACE.total_seconds(), pickup_rules.LONG_NOTICE_DAYS, cancellation.ASK_DAYS), (24 * 3600, 10, 3))
+
+
+class TermsMatchTheSystemTests(ThreePlaces):
+    """A number written in the Terms is the number the code works with: change one and this says so."""
+
+    def test_the_limits_in_the_text_are_the_limits_in_the_code(self):
+        text = words(self.page())
+        expected = {
+            "up to five (5) gowns": reservation_limits.GOWNS_PER_BOOKING == 5,
+            "rests for five (5) days": COOLDOWN_DAYS == 5,
+            "held for twenty (20) minutes": RESERVATION_HOLD_MINUTES == 20,
+            "two (2) times for each gown": gown_changes.CUSTOMER_LIMIT == 2,
+            "three (3) days before the pick-up": gown_changes.CUSTOMER_DAYS_BEFORE == 3,
+            "up to five (5) bookings online in one day": cancellation.DAILY_LIMIT == 5,
+            "within three (3) days after": cancellation.ASK_DAYS == 3,
+            "seven (7) or more days overdue": not_returned.REPORT_AFTER_DAYS == 7,
+            "Booked 10 days or more": pickup_rules.LONG_NOTICE_DAYS == 10,
+            "within 24 hours": date_requests.HOLD_HOURS == 24,
+            "30 days after your last return": identity.PHOTOS_KEEP.days == 30,
+            "after 12 hours": identity.WALKIN_CHECK_LIFE.total_seconds() == 12 * 3600,
+            "twelve (12) months": identity.VALID_FOR.days == 365,
+            "from 1:00 PM to 7:00 PM": (availability.PICKUP_OPENS.hour, availability.PICKUP_CLOSES.hour) == (13, 19),
+            "5 attempts — your account is temporarily locked from starting a new reservation for 30 minutes":
+                (services.CANCELLATION_LOCKOUT_TIER_1, services.CANCELLATION_LOCKOUT_TIER_1_MINUTES) == (5, 30),
+            "10 attempts — a further temporary lockout of 2 hours": (services.CANCELLATION_LOCKOUT_TIER_2, services.CANCELLATION_LOCKOUT_TIER_2_HOURS) == (10, 2),
+            "15 attempts — your account is automatically flagged": services.CANCELLATION_FLAG_THRESHOLD == 15,
+        }
+        for sentence, same in expected.items():
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, text)
+                self.assertTrue(same, "the rule in the code changed: change the Terms too")
+
+    def test_what_the_system_does_not_do_is_no_longer_promised(self):
+        everywhere = " ".join([words(self.page()), words(self.popup())] +
+                              [words(self.client.get(reverse(name)).content.decode()) for name in ("gowns:faqs", "gowns:contact")])
+        for promise in ("before confirming any further bookings", "before confirming further bookings", "agreed with you at the shop",
+                        "outside shop hours"):
+            self.assertNotIn(promise, everywhere)
+        self.assertIn("A cancellation that is the shop's fault does not count", words(self.page()).replace("A cancellation", "A cancellation", 1))
+        chat = (ROOT / "ai_recommendation" / "views.py").read_text(encoding="utf8")
+        self.assertNotIn("agreed at the shop", chat)
+
+    def test_lost_is_charged_the_same_way_in_the_short_list_and_in_section_six(self):
+        popup = words(self.popup())
+        self.assertIn("A lost gown, or one 7 or more days overdue, is charged at its replacement value.", popup)
+        self.assertIn("If the gown is lost, you are charged its replacement value, set by the shop for that gown.", popup)
 
 
 class WiringTests(SimpleTestCase):

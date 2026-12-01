@@ -367,8 +367,9 @@ def cancel_by_staff(reservation_id, *, staff_name, reason_key, note, typed_code,
         before = ledger.statement(_with_money(reservation))
         _cancel_whole(reservation, live, staff_name=staff_name, reason_key=reason_key, note=note, before=before, all_items=items, now=as_of)
 
-    # Counts toward the customer's cancellation limits like any cancelled reservation (see accounts.services).
-    sync_cancellation_flag(reservation.customer)
+    # Counts toward the customer's cancellation limits like any cancelled reservation (see accounts.services) -- never the shop's own fault.
+    if reason_key != CancellationRecord.Reason.SHOP:
+        sync_cancellation_flag(reservation.customer)
     return reservation
 
 
@@ -493,7 +494,7 @@ def cancel_gowns_by_staff(reservation_id, item_ids, *, staff_name, reason_key, n
                 payments.sync_settled(reservation.pk)
             result = GownCancelResult(reservation, chosen, booking_cancelled=False, booking_complete=complete)
 
-    if result.booking_cancelled:
+    if result.booking_cancelled and reason_key != CancellationRecord.Reason.SHOP:
         # Counts toward the customer's cancellation limits like any cancelled reservation (see accounts.services).
         sync_cancellation_flag(reservation.customer)
     return result

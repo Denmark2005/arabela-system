@@ -754,8 +754,8 @@ def sample_data(kind):
                  "Arabela as soon as possible -- overdue rentals may affect your security deposit refund. "
                  "Reference: RSV-2026-0054.",
         ACCOUNT_FLAGGED: "Your account has been flagged automatically after 15 cancelled or abandoned reservations. "
-                         "You can still browse the collection, but our staff will review your account before your next "
-                         "reservation is confirmed. If you think this is a mistake, please contact us.",
+                         "You can still browse the collection and book. Your account is marked for our staff to review, and we "
+                         "may contact you about it. If you think this is a mistake, please contact us.",
         ACCOUNT_UNFLAGGED: "Your account is no longer flagged.",
         PAYMENT_NOTICE: "Payment received ₱2,000.00 for RSV-2026-0054 (Deposit, Cash). Receipt PR-2026-000123. "
                         "Balance still to pay at the shop: ₱3,500.00.",

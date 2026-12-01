@@ -1,0 +1,26 @@
+{% comment %}
+Who the customer rents from: the shop's name, address, hours and contacts, at the top of the Terms (the Terms page, the pop-up and the PDF).
+The address, phone and Facebook link are the owner's own (Edit Profile -> gowns/context_processors.site_settings), so a change there shows
+here too; an empty one is left out. The opening hours are the same as on the Contact page: change both together.
+{% endcomment %}
+<style>
+  .ara-shop { margin: 1.25rem 0 2rem; padding: 1.15rem 1.3rem 0.9rem; border: 1px solid rgba(11, 12, 12, 0.09); border-radius: 8px; background: #ffffff; font-size: 0.85rem; line-height: 1.65; color: #43413c; text-align: left; }
+  .ara-shop__title { margin: 0 0 0.6rem; font-size: 0.625rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.18em; color: #615e57; }
+  .ara-shop__name { margin: 0 0 0.35rem; font-size: 0.95rem; }
+  .ara-shop strong { color: #1b1c1c; font-weight: 600; }
+  .ara-shop__list { margin: 0 0 0.35rem; padding: 0; list-style: none; }
+  .ara-shop__list li { margin: 0.2rem 0; overflow-wrap: anywhere; }
+  .ara-shop a { color: #1b1c1c; text-decoration: underline; text-underline-offset: 4px; }
+  .ara-shop a:hover { color: #0b0c0c; text-decoration-thickness: 2px; }
+</style>
+<div class="ara-shop">
+  <p class="ara-shop__title">The shop</p>
+  <p class="ara-shop__name"><strong>Arabela Gown Rental</strong></p>
+  <ul class="ara-shop__list">
+    {% if site_shop_address_text %}<li><strong>Address:</strong> {{ site_shop_address_text }}<br><a href="https://www.google.com/maps/search/?api=1&amp;query={{ site_shop_address_line|urlencode:'' }}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a></li>{% endif %}
+    <li><strong>Open:</strong> Monday to Sunday, 10:00 AM to 7:00 PM</li>
+    <li><strong>Pick-up and return:</strong> 1:00 PM to 7:00 PM</li>
+    {% if site_phone %}<li><strong>Phone:</strong> <a href="{{ site_phone_tel }}">{{ site_phone }}</a></li>{% endif %}
+    {% if site_facebook_url %}<li><strong>Facebook:</strong> <a href="{{ site_facebook_url }}" target="_blank" rel="noopener noreferrer">Arabela Gown Rental - Antipolo</a></li>{% endif %}
+  </ul>
+</div>

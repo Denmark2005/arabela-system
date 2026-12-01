@@ -4543,7 +4543,7 @@ def clients_view(request):
         .prefetch_related(
             Prefetch(
                 "reservations",
-                queryset=Reservation.objects.order_by("-created_at"),
+                queryset=Reservation.objects.select_related("cancel_record").order_by("-created_at"),
                 to_attr="ordered_reservations",
             )
         )
@@ -4563,10 +4563,12 @@ def clients_view(request):
         # Counted from the already-prefetched rows rather than a second
         # annotate() -- a Count over the same relation as reservation_count
         # risks join multiplication, and this costs no extra query.
+        # The same rule as accounts.services.count_cancellations: a cancellation that was the shop's fault does not count.
         c.submitted_cancellations = sum(
             1
             for r in c.ordered_reservations
             if r.status == Reservation.Status.CANCELLED
+            and getattr(reservation_cancellation.record_of(r), "reason", "") != "shop"
         )
         c.abandoned_holds = profile.hold_abandon_count if profile else 0
         # What actually drives the auto-flag: cancelled reservations plus
