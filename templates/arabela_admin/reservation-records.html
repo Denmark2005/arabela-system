@@ -41,16 +41,11 @@
 
       /* The search and the filters. */
       .ar-search-input.rr-select { flex: 0 0 9.5rem; width: 9.5rem; padding-left: .8rem; }
-      .ar-search-input.rr-year { flex: none; width: 5.75rem; padding-left: .8rem; }
-      .ar-search-input.rr-date { flex: none; width: 9.5rem; padding-left: .7rem; color-scheme: light; }
-      .dark .ar-search-input.rr-date { color-scheme: dark; }
-      .ar-search-input:disabled { opacity: .5; cursor: not-allowed; }
       .rr-toolbar2 { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .9rem; padding: 0 1.25rem .85rem; }
       .rr-lbl { font-size: .8125rem; color: #667085; }
       .dark .rr-lbl { color: #98a2b3; }
       .rr-fine { font-size: 0.8125rem; color: #667085; }
       .dark .rr-fine { color: #98a2b3; }
-      .rr-pickup { gap: .5rem; }
       .rr-countrow { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .75rem; }
 
       /* The status buttons (partials/ar_list_styles.html), under the count line. */
@@ -145,15 +140,6 @@
         .ar-gl.rr-gl > .ar-gdates { grid-area: dates; }
         .ar-gl.rr-gl > .rr-gstate { grid-area: state; }
       }
-      .rr-filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
-      .rr-seg { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border-radius: .75rem; background: #f2f4f7; }
-      .dark .rr-seg { background: rgba(255,255,255,.05); }
-      .rr-seg button { padding: .45rem .8rem; border-radius: .55rem; font-size: .8125rem; font-weight: 500; color: #667085; white-space: nowrap; }
-      .rr-seg button.is-on { background: #fff; color: #1d2939; box-shadow: 0 1px 2px rgba(16,24,40,.08); }
-      .dark .rr-seg button { color: #98a2b3; }
-      .dark .rr-seg button.is-on { background: #1d2939; color: #fff; }
-      .rr-date { color-scheme: light; }
-      .dark .rr-date { color-scheme: dark; }
       .rr-badge { display: inline-flex; align-items: center; border-radius: 999px; padding: .125rem .625rem; font-size: 0.8125rem; font-weight: 500; white-space: nowrap; }
       /* How a staff-recorded booking came in (Walk-in / Facebook / Phone call), and its payment warning. */
       .rr-channel { display: inline-flex; align-items: center; margin-top: .25rem; margin-right: .25rem; border-radius: 999px; padding: .0625rem .5rem; font-size: 0.8125rem; font-weight: 600; white-space: nowrap; background: #eef4ff; color: #3538cd; }
@@ -581,16 +567,15 @@
           progressOptions: ['Waiting for pick-up', 'Out with customer', 'Partly returned', 'Overdue', 'Not picked up', 'Completed', 'Returned with repair', 'Not returned', 'No-show', 'Cancelled'],
 
           search: '',
-          // The "On this date" bar: one exact day and what it means (pick-up / return / event). Combines with every other filter.
+          // The date bar (partials/date_focus.html, span=True): From and To ('' or YYYY-MM-DD; one of them alone means that one day) and what the dates
+          // mean: 'any' (a day of the rental falls on them), or the pick-up / return / event day.
           dateFocus: '',
+          dateTo: '',
           // ?rentals=1&first_from=&first_to= (the dashboard's Reservations number): only rentals, by the day of their first pick-up.
           rentalsOnly: false,
           firstFrom: '',
           firstTo: '',
-          dateKind: 'pickup',
-          dateFilter: 'all',
-          customFrom: '',
-          customTo: '',
+          dateKind: 'any',
           statusFilter: 'All',
           receiptFilter: 'All',
           // Why a cancelled booking was cancelled (only offered while Cancelled bookings are listed): 'All', a reason, or '__asked'.
@@ -599,23 +584,8 @@
           channelFilter: 'All',
           customerFilter: null,
           customerFilterName: '',
-          // Pick-up year/month browser -- 'YYYY' and zero-padded 'MM', or '' for either.
-          // A month only means anything once a year is picked (cascading, like a
-          // country/state pair) -- see pickupYearChanged(). pickupYear is the ACTUAL
-          // applied filter, only ever written by pickupYearChanged() after validating
-          // it's a real 4-digit year -- never bound directly to the year text field.
-          // pickupYearInput is the raw, unvalidated text the field is bound to; it's
-          // free to be "2", "20", garbage, or empty while the customer is mid-keystroke
-          // without ever touching the actual filter or flashing the list empty.
-          // pickupYearChanged() resyncs it to match pickupYear directly and
-          // unconditionally on commit, so invalid text never stays visibly on screen --
-          // see the comment on that function for why that can't be left to a $watch.
-          // init()'s $watch('pickupYear', ...) additionally mirrors it for every OTHER
-          // way pickupYear can change (Clear filters, a quick-view card, a date range,
-          // a deep link) -- those only ever write pickupYear directly, so a plain
-          // mirror is correct and sufficient for them.
+          // Only from a link: ?month=YYYY-MM (the dashboard) or ?year=YYYY, the rentals first picked up then -- 'YYYY' and zero-padded 'MM', or ''.
           pickupYear: '',
-          pickupYearInput: '',
           pickupMonthNum: '',
           // Which lines are opened (see isRowOpen). Display only.
           openRows: [],
@@ -656,9 +626,14 @@
             const params = new URLSearchParams(window.location.search);
             const presetSearch = params.get('search');
             if (presetSearch) { this.search = presetSearch; }
-            // ?date=YYYY-MM-DD&kind=pickup|return|event (a link such as the dashboard's); anything malformed is ignored.
+            // ?date= (From) and ?to= with &kind=any|pickup|return|event; an older link with only a date means that pick-up day. Anything malformed is ignored.
             const presetDate = arabelaDF.clean(params.get('date'));
-            if (presetDate) { this.dateFocus = presetDate; this.dateKind = arabelaDF.kind(params.get('kind')); }
+            const presetTo = arabelaDF.clean(params.get('to'));
+            if (presetDate || presetTo) {
+              this.dateFocus = presetDate;
+              this.dateTo = presetTo;
+              this.dateKind = ['any', 'pickup', 'return', 'event'].includes(params.get('kind')) ? params.get('kind') : 'pickup';
+            }
             if (params.get('rentals') === '1') {
               this.rentalsOnly = true;
               this.firstFrom = arabelaDF.clean(params.get('first_from'));
@@ -684,19 +659,15 @@
                 this.pickupYear = presetYear;
               }
             }
-            // Mirror whatever the deep link (or the '' default) resolved to before
-            // watching -- $watch only fires on FUTURE changes, not the value already
-            // set above.
-            this.pickupYearInput = this.pickupYear;
-
             // Keep the address bar matching what's on screen, so a reload lands back here.
             this.$watch('search', () => { this.syncUrl(); this.autoDismissed = []; });
             this.$watch('statusFilter', value => { if (value !== 'Cancelled') { this.reasonFilter = 'All'; } });
             this.$watch('customerFilter', () => this.syncUrl());
             this.$watch('pickupYear', () => this.syncUrl());
-            this.$watch('pickupYear', value => { this.pickupYearInput = value; });
             this.$watch('pickupMonthNum', () => this.syncUrl());
-            this.$watch('dateFocus', () => this.syncUrl());
+            // One date choice at a time: dates chosen in the bar end the dates a link came with.
+            this.$watch('dateFocus', value => { if (value) { this.dropLinkDates(); } this.syncUrl(); });
+            this.$watch('dateTo', value => { if (value) { this.dropLinkDates(); } this.syncUrl(); });
             this.$watch('rentalsOnly', () => this.syncUrl());
             this.$watch('dateKind', () => this.syncUrl());
           },
@@ -715,7 +686,9 @@
               params.delete('month');
               params.delete('year');
             }
-            if (this.dateFocus) { params.set('date', this.dateFocus); params.set('kind', this.dateKind); } else { params.delete('date'); params.delete('kind'); }
+            this.dateFocus ? params.set('date', this.dateFocus) : params.delete('date');
+            this.dateTo ? params.set('to', this.dateTo) : params.delete('to');
+            this.dateSpan() ? params.set('kind', this.dateKind) : params.delete('kind');
             ['rentals', 'first_from', 'first_to'].forEach(name => params.delete(name));
             if (this.rentalsOnly) {
               params.set('rentals', '1');
@@ -802,21 +775,46 @@
             return m ? decodeURIComponent(m[1]) : '';
           },
 
-          // [from, to] as YYYY-MM-DD strings, or null for "all time". A single custom
-          // date (only one box filled) means just that day.
-          dateRange(mode) {
-            switch (mode) {
-              case 'today': return [this.ranges.today, this.ranges.today];
-              case 'week': return [this.ranges.weekStart, this.ranges.weekEnd];
-              case 'month': return [this.ranges.monthStart, this.ranges.monthEnd];
-              case 'custom': {
-                const from = this.customFrom || this.customTo;
-                const to = this.customTo || this.customFrom;
-                if (!from) { return null; }
-                return from <= to ? [from, to] : [to, from];
-              }
-              default: return null;
-            }
+          // The dates behind the "This Week" and "This Month" boxes: [first, last], or null for the other boxes.
+          cardRange(mode) {
+            if (mode === 'week') { return [this.ranges.weekStart, this.ranges.weekEnd]; }
+            if (mode === 'month') { return [this.ranges.monthStart, this.ranges.monthEnd]; }
+            return null;
+          },
+
+          // ---- The date bar ----
+          // A date counts once it is finished: a half-typed year such as 0020 is not a date yet.
+          goodDay(value) {
+            const day = arabelaDF.clean(value);
+            return day && day >= '2000-01-01' && day <= '2100-12-31' ? day : '';
+          },
+          // [first, last] of the dates chosen, both counted and in order; one box alone is that one day; null = every date.
+          dateSpan() {
+            const from = this.dateFocus || this.dateTo, to = this.dateTo || this.dateFocus;
+            if (!from) { return null; }
+            return from <= to ? [from, to] : [to, from];
+          },
+          isRange() { const span = this.dateSpan(); return !!span && span[0] !== span[1]; },
+          isOnly(day) { const span = this.dateSpan(); return !!span && span[0] === day && span[1] === day; },
+          pickDay(day) { this.dateTo = ''; this.dateFocus = day; },
+          stepDay(days) { this.pickDay(arabelaDF.shift(this.dateFocus || this.dateTo, days)); },
+          // The dates a link came with (?month=, ?year=, ?rentals=1).
+          linkDates() { return this.rentalsOnly || this.pickupYear !== ''; },
+          dropLinkDates() { this.rentalsOnly = false; this.pickupYear = ''; this.pickupMonthNum = ''; },
+          clearDates() { this.dateFocus = ''; this.dateTo = ''; this.dropLinkDates(); },
+          // Does the booking belong to these dates? "Any day": a day of its rental falls inside them (the This Week / This Month boxes count this way).
+          onDates(r, span) {
+            if (!span) { return true; }
+            if (this.dateKind === 'any') { return this.inRange(r, span); }
+            return this.focusDays(r).some(day => day >= span[0] && day <= span[1]);
+          },
+          // The sentence under the bar: what the list shows (nothing while a link's own label says it).
+          dateWords() {
+            const span = this.dateSpan();
+            if (!span) { return this.linkDates() ? '' : 'Showing every date. Pick a From date, and a To date for more than one day.'; }
+            const when = span[0] === span[1] ? 'on ' + arabelaDF.label(span[0]) : 'from ' + arabelaDF.label(span[0]) + ' to ' + arabelaDF.label(span[1]);
+            const what = { any: 'with a rental day', pickup: 'with a gown picked up', 'return': 'with a gown coming back', event: 'with an event' }[this.dateKind];
+            return 'Showing bookings ' + what + ' ' + when;
           },
 
           // A reservation belongs to a date range when any day of its rental
@@ -830,7 +828,7 @@
             return !!r.paymentIncomplete;
           },
 
-          // The days of the kind the "On this date" bar is set to (pick-up, return or event) for one booking.
+          // The days of the kind the date bar is set to (pick-up, return or event) for one booking.
           focusDays(r) {
             return this.dateKind === 'return' ? r.datesReturn : (this.dateKind === 'event' ? r.datesEvent : r.datesPickup);
           },
@@ -850,8 +848,7 @@
             if (this.receiptFilter === 'has' && (r.paymentIncomplete || !(r.depositStatus === 'Held' || r.depositStatus === 'Return due' || r.depositStatus === 'Returned'))) { return false; }
             if (this.receiptFilter === 'needs' && !this.needsReceipt(r)) { return false; }
             if (this.channelFilter !== 'All' && r.channel !== this.channelFilter) { return false; }
-            if (!this.inRange(r, this.dateRange(this.dateFilter))) { return false; }
-            if (this.dateFocus && !arabelaDF.hit(this.focusDays(r), this.dateFocus)) { return false; }
+            if (!this.onDates(r, this.dateSpan())) { return false; }
             if (this.rentalsOnly) {
               if (!r.pickupDay || (this.firstFrom && r.pickupDay < this.firstFrom) || (this.firstTo && r.pickupDay > this.firstTo)) { return false; }
               if (status === 'All' && !r.countsAsRental) { return false; }
@@ -897,43 +894,6 @@
             return this.records.filter(r => this.inCustomerScope(r));
           },
 
-          // Real count for whatever year is currently applied, shown as a small live hint
-          // next to the year field (there's no longer a list of options to write a count
-          // into). Same two fields matches() filters on above, and follows the customer
-          // filter, like the quick-view cards -- so this always agrees with what
-          // choosing that year alone (no month) actually shows.
-          get pickupYearTotal() {
-            if (!this.pickupYear) { return 0; }
-            return this.scopedRecords.filter(
-              r => r.pickupMonth && r.countsAsRental && r.pickupMonth.slice(0, 4) === this.pickupYear
-            ).length;
-          },
-
-          // All 12 months of whichever year is picked, always in order and always all
-          // twelve -- unlike the Year dropdown, a month with zero bookings is still worth
-          // seeing (that's the whole point of being able to check "did anything happen in
-          // January"), not just the ones with data. Empty until a year is chosen: a month
-          // number alone is ambiguous about which year it belongs to.
-          get pickupMonthOptions() {
-            if (!this.pickupYear) { return []; }
-            const counts = {};
-            for (let m = 1; m <= 12; m++) { counts[String(m).padStart(2, '0')] = 0; }
-            this.scopedRecords.forEach(r => {
-              if (r.pickupMonth && r.countsAsRental && r.pickupMonth.slice(0, 4) === this.pickupYear) {
-                const mm = r.pickupMonth.slice(5, 7);
-                counts[mm] += 1;
-              }
-            });
-            const thisYear = this.ranges.thisMonth.slice(0, 4);
-            const thisMonthNum = this.ranges.thisMonth.slice(5, 7);
-            return Object.keys(counts).sort().map(mm => ({
-              key: mm,
-              label: this.monthNumLabel(mm),
-              count: counts[mm],
-              isCurrent: this.pickupYear === thisYear && mm === thisMonthNum,
-            }));
-          },
-
           // '09' -> 'September'. A plain lookup table rather than Date-based formatting
           // (as the old single-dropdown version used) -- there is no real calendar date
           // to build here, just a month number picked independently of any year.
@@ -943,101 +903,44 @@
             return names[parseInt(mm, 10) - 1] || mm;
           },
 
-          // Fires when the year field loses focus (or Enter is pressed) with its text
-          // actually changed -- not on every keystroke, so a list never flashes empty
-          // while someone is mid-way through typing "2026". Validates what was typed
-          // against a generous but real sanity range (1900-2100 -- "any year", not "any
-          // string") and only ever writes to the real pickupYear if it's a clean 4-digit
-          // year; anything else -- blank, "20", letters, "99999" -- commits '' instead.
-          //
-          // pickupYearInput is resynced HERE, directly and unconditionally, rather than
-          // left to the $watch('pickupYear', ...) in init() -- that watch only fires when
-          // pickupYear's VALUE actually changes, and "already blank, type garbage, still
-          // blank" is not a change by that measure. Relying on it alone was a real bug:
-          // rejected text would sit visibly in the box looking accepted, even though the
-          // underlying filter was correctly untouched. The line below is what actually
-          // guarantees invalid input never stays on screen, in every case, not just the
-          // ones where pickupYear happens to move away from its previous value.
-          //
-          // Also resets whatever month was picked for the PREVIOUS year (September only
-          // means something once you know which year's September), so it never silently
-          // keeps a year+month combination that was never actually chosen together.
-          pickupYearChanged() {
-            const typed = (this.pickupYearInput || '').trim();
-            const asNumber = parseInt(typed, 10);
-            const isValidYear = /^\d{4}$/.test(typed) && asNumber >= 1900 && asNumber <= 2100;
-            this.pickupYear = isValidYear ? typed : '';
-            this.pickupYearInput = this.pickupYear;
-            this.pickupMonthNum = '';
-            this.pickupPeriodChanged();
-          },
-
-          // The Year/Month dropdowns and the "Rental dates" buttons are two different
-          // ways of picking dates, so choosing one switches the other off (setDateFilter
-          // does the reverse). Search, status and receipts still combine with either,
-          // the same way the other dropdowns combine with each other.
-          pickupPeriodChanged() {
-            if (this.pickupYear) {
-              this.rentalsOnly = false;
-              this.dateFilter = 'all';
-              this.customFrom = '';
-              this.customTo = '';
-            }
-          },
-
           // Card counts follow the customer filter too, so arriving from Client List
           // shows THAT customer's totals.
           countFor(mode) {
             if (mode === 'cancelled') { return this.scopedRecords.filter(r => r.progress === 'Cancelled' || r.progress === 'No-show').length; }
             if (mode === 'needs') { return this.scopedRecords.filter(r => this.needsReceipt(r)).length; }
-            const range = this.dateRange(mode);
+            const range = this.cardRange(mode);
             return this.scopedRecords.filter(r => this.inRange(r, range)).length;
           },
 
           // A card is a quick view: it clears the other filters so the rows shown are
           // exactly the number on the card (the customer filter, if any, stays).
           applyCard(mode) {
-            this.rentalsOnly = false;
-            this.dateFocus = '';
+            this.clearDates();
+            this.dateKind = 'any';
             this.search = '';
             this.channelFilter = 'All';
             this.statusFilter = 'All';
             this.reasonFilter = 'All';
-            this.customFrom = '';
-            this.customTo = '';
-            this.pickupYear = '';
-            this.pickupMonthNum = '';
-            if (mode === 'cancelled') {
-              this.dateFilter = 'all';
-              this.receiptFilter = 'All';
-              this.statusFilter = 'Cancelled';
-            } else if (mode === 'needs') {
-              this.dateFilter = 'all';
-              this.receiptFilter = 'needs';
-            } else {
-              this.dateFilter = mode;
-              this.receiptFilter = 'All';
-            }
+            this.receiptFilter = mode === 'needs' ? 'needs' : 'All';
+            if (mode === 'cancelled') { this.statusFilter = 'Cancelled'; }
+            const range = this.cardRange(mode);
+            if (range) { this.dateFocus = range[0]; this.dateTo = range[1]; }
           },
 
+          // A box is lit while the list shows exactly what it counts.
           cardActive(mode) {
-            if (this.channelFilter !== 'All' || this.dateFocus || this.rentalsOnly) { return false; }
-            if (mode === 'cancelled') {
-              return this.statusFilter === 'Cancelled' && !this.search && !this.pickupYear
-                && this.dateFilter === 'all' && this.receiptFilter === 'All';
-            }
-            if (this.search || this.statusFilter !== 'All' || this.pickupYear) { return false; }
-            if (mode === 'needs') { return this.receiptFilter === 'needs' && this.dateFilter === 'all'; }
-            return this.dateFilter === mode && this.receiptFilter === 'All';
+            if (this.channelFilter !== 'All' || this.linkDates() || this.search) { return false; }
+            const span = this.dateSpan(), range = this.cardRange(mode);
+            if (range ? !(span && this.dateKind === 'any' && span[0] === range[0] && span[1] === range[1]) : span) { return false; }
+            if (mode === 'cancelled') { return this.statusFilter === 'Cancelled' && this.receiptFilter === 'All'; }
+            if (this.statusFilter !== 'All') { return false; }
+            return this.receiptFilter === (mode === 'needs' ? 'needs' : 'All');
           },
 
-          // A date range and a pick-up year/month are two different ways of picking
-          // dates, so choosing one replaces the other -- never both at once.
-          setDateFilter(mode) {
-            this.rentalsOnly = false;
-            this.dateFilter = mode;
-            this.pickupYear = '';
-            this.pickupMonthNum = '';
+          // The label of a link's month or year.
+          monthWords() {
+            if (!this.pickupYear) { return ''; }
+            return 'Showing rentals first picked up in ' + (this.pickupMonthNum ? this.monthNumLabel(this.pickupMonthNum) + ' ' : '') + this.pickupYear;
           },
 
           clearCustomerFilter() {
@@ -1055,18 +958,13 @@
           },
 
           resetFilters() {
-            this.rentalsOnly = false;
-            this.dateFocus = '';
+            this.clearDates();
+            this.dateKind = 'any';
             this.search = '';
             this.channelFilter = 'All';
-            this.dateFilter = 'all';
-            this.customFrom = '';
-            this.customTo = '';
             this.statusFilter = 'All';
             this.reasonFilter = 'All';
             this.receiptFilter = 'All';
-            this.pickupYear = '';
-            this.pickupMonthNum = '';
           },
 
           progressClass(progress) {
@@ -2553,59 +2451,9 @@
                 </select>
               </div>
 
-              <!-- Two ways to pick dates (choosing one switches the other off): the quick "Rental dates" buttons, or a pick-up year and month. Cascading
-                   like a country / state pair: the month is empty and disabled until a year is typed, since a month alone does not say which year's
-                   September it means. Each count uses the same rule as the dashboard tile (see pickupYearTotal / pickupMonthOptions). -->
-              <div class="rr-toolbar2">
-                <span class="rr-lbl">Rental dates:</span>
-                <div class="rr-seg" role="group" aria-label="Rental date range">
-                  <button type="button" :class="dateFilter === 'all' && !pickupYear && 'is-on'" @click="setDateFilter('all')">All time</button>
-                  <button type="button" :class="dateFilter === 'today' && 'is-on'" @click="setDateFilter('today')">Today</button>
-                  <button type="button" :class="dateFilter === 'week' && 'is-on'" @click="setDateFilter('week')">This week</button>
-                  <button type="button" :class="dateFilter === 'month' && 'is-on'" @click="setDateFilter('month')">This month</button>
-                  <button type="button" :class="dateFilter === 'custom' && 'is-on'" @click="setDateFilter('custom')">Pick dates</button>
-                </div>
-                <template x-if="dateFilter === 'custom'">
-                  <div class="rr-filters">
-                    <input type="date" x-model="customFrom" aria-label="From date" class="ar-search-input rr-date">
-                    <span class="rr-lbl">to</span>
-                    <input type="date" x-model="customTo" aria-label="To date" class="ar-search-input rr-date">
-                    <span x-show="!customFrom && !customTo" class="rr-fine">Pick one day, or a from/to range</span>
-                  </div>
-                </template>
-                <div class="rr-filters rr-pickup">
-                  <span class="rr-lbl">Pick-up:</span>
-                  <input
-                    type="text"
-                    inputmode="numeric"
-                    pattern="[0-9]*"
-                    maxlength="4"
-                    x-model="pickupYearInput"
-                    @change="pickupYearChanged()"
-                    placeholder="Any year"
-                    aria-label="Pick-up year"
-                    class="ar-search-input rr-year"
-                  >
-                  <select
-                    x-model="pickupMonthNum"
-                    @change="pickupPeriodChanged()"
-                    :disabled="!pickupYear"
-                    :title="!pickupYear ? 'Choose a year first' : ''"
-                    aria-label="Pick-up month"
-                    class="ar-search-input rr-select"
-                  >
-                    <option value="">All months</option>
-                    <template x-for="m in pickupMonthOptions" :key="m.key">
-                      <option
-                        :value="m.key"
-                        :selected="pickupMonthNum === m.key"
-                        x-text="m.label + ' (' + m.count + (m.count === 1 ? ' reservation)' : ' reservations)')"
-                      ></option>
-                    </template>
-                  </select>
-                  <span x-show="pickupYear" x-cloak class="rr-fine" x-text="pickupYearTotal === 1 ? '1 reservation' : pickupYearTotal + ' reservations'"></span>
-                </div>
-              </div>
+              <!-- The page's one date choice: From and To (one alone = that day), what the dates mean, and quick days. The top "This Week" and
+                   "This Month" boxes fill these same two boxes. -->
+              {% include "arabela_admin/partials/date_focus.html" with span=True %}
 
               <!-- Cancelled bookings: why they were cancelled. A tap lists only those; the numbers show what happens most. -->
               <template x-if="statusFilter === 'Cancelled' && reasonCounts.length">
@@ -2621,12 +2469,20 @@
                 </div>
               </template>
 
-              {% include "arabela_admin/partials/date_focus.html" %}
-
               <div class="rr-toolbar2" x-show="customerFilter !== null" x-cloak>
                 <span class="rr-chip">
                   <span x-text="'Showing ' + customerFilterName + '\'s reservations'"></span>
                   <button type="button" @click="clearCustomerFilter()" aria-label="Show every customer">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                  </button>
+                </span>
+              </div>
+
+              <!-- A link that came with its own dates (the Dashboard's month or period) says so; choosing dates in the bar ends it. -->
+              <div class="rr-toolbar2" x-show="pickupYear" x-cloak>
+                <span class="rr-chip">
+                  <span x-text="monthWords()"></span>
+                  <button type="button" @click="clearDates()" aria-label="Show every booking">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
                   </button>
                 </span>

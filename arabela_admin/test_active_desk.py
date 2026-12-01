@@ -45,14 +45,17 @@ class SearchTests(Desk):
 
 class DateButtonTests(Desk):
     def test_all_dates_is_always_there_and_today_and_tomorrow_switch_off_again(self):
-        for name in ("active_reservations", "reservation_records"):
+        # (the page, how "All dates" knows it is on, what pressing Today or Tomorrow does); All Bookings has a From and a To, so it asks its own helpers
+        pages = (("active_reservations", "!dateFocus", "dateFocus = dateFocus === arabelaDF.{day} ? '' : arabelaDF.{day}"),
+                 ("reservation_records", "!dateSpan() && !linkDates()", "isOnly(arabelaDF.{day}) ? clearDates() : pickDay(arabelaDF.{day})"))
+        for name, nothing_chosen, press in pages:
             with self.subTest(page=name):
                 html = self.client.get(reverse(f"arabela_admin:{name}")).content.decode()
                 bar = html[html.index('class="df-quick"'):]
                 bar = bar[:bar.index("Tomorrow</button>") + 20]
-                self.assertRegex(bar, r'<button[^>]*:class="!dateFocus && \'is-on\'"[^>]*>All dates</button>')
+                self.assertRegex(bar, r'<button[^>]*:class="' + re.escape(nothing_chosen) + r" && 'is-on'\"[^>]*>All dates</button>")
                 for day in ("today()", "tomorrow()"):                                   # pressed again, each goes back to every date
-                    self.assertIn(f"@click=\"dateFocus = dateFocus === arabelaDF.{day} ? \'\' : arabelaDF.{day}\"", bar)
+                    self.assertIn(f'@click="{press.format(day=day)}"', bar)
                 self.assertNotIn("Any date", html)
                 self.assertNotIn('x-show="dateFocus" x-cloak @click', bar)
 

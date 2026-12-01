@@ -230,7 +230,7 @@ class DateBarWiringTests(Base):
         self.assertEqual((by_id[cancelled.id]["datesPickup"], by_id[cancelled.id]["datesReturn"], by_id[cancelled.id]["datesEvent"]), ([], [], []))
         html = response.content.decode()
         self.assertIn('class="df-bar"', html)
-        self.assertIn("arabelaDF.hit(this.focusDays(r), this.dateFocus)", html)
+        self.assertIn("this.focusDays(r).some(day => day >= span[0] && day <= span[1])", html)
 
     def test_a_gown_the_shop_cancelled_has_no_day_in_records(self):
         booking = make_booking(gowns=2, pickup=5, ret=9)

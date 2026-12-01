@@ -97,16 +97,47 @@ class CardTests(RecordsBase):
     def test_every_filter_is_still_bound_to_the_same_state(self):
         self.book("Bound", "09170000012", [(3, 6, P, {})])
         _, html = self.page()
-        for needle in ('x-model="search"', '@click="statusFilter = option"', 'x-model="receiptFilter"', 'x-model="channelFilter"', 'x-model="pickupYearInput"',
-                       'x-model="pickupMonthNum"', '@change="pickupYearChanged()"', '@change="pickupPeriodChanged()"', 'x-model="customFrom"', 'x-model="customTo"',
-                       "setDateFilter('all')", "setDateFilter('today')", "setDateFilter('week')", "setDateFilter('month')", "setDateFilter('custom')",
-                       'x-for="option in progressOptions"', 'x-for="m in pickupMonthOptions"', 'clearCustomerFilter()', '@click="resetFilters()"'):
+        for needle in ('x-model="search"', '@click="statusFilter = option"', 'x-model="receiptFilter"', 'x-model="channelFilter"',
+                       'aria-label="From date"', 'aria-label="To date"', "dateKind = 'any'", "dateKind = 'pickup'", "dateKind = 'return'", "dateKind = 'event'",
+                       '@click="clearDates()"', "pickDay(arabelaDF.today())", "pickDay(arabelaDF.tomorrow())", "applyCard('week')", "applyCard('month')",
+                       'x-for="option in progressOptions"', 'clearCustomerFilter()', '@click="resetFilters()"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, html)
         self.assertNotIn("All statuses", html)                                       # the status buttons took the dropdown's place
-        for words in ("All payments", "Nothing to pay", "Balance due", "All channels", ">Online</option>", ">Walk-in</option>", "All months",
-                      "Rental dates:", "All time", "Pick dates", 'placeholder="Any year"', "No reservations match these filters."):
+        for words in ("All payments", "Nothing to pay", "Balance due", "All channels", ">Online</option>", ">Walk-in</option>",
+                      "From:", "To:", ">Any day</button>", ">All dates</button>", "No reservations match these filters."):
             self.assertIn(words, html)
+
+    def test_there_is_one_date_bar_and_nothing_else_picks_dates(self):
+        self.book("One Bar", "09170000014", [(3, 6, P, {})])
+        _, html = self.page()
+        card = html[html.index('<div class="rr-card">'):html.index('class="ar-head rr-grid"')]
+        self.assertEqual(card.count('class="df-bar"'), 1)
+        self.assertEqual(card.count('type="date"'), 2)                                   # From and To
+        self.assertIn('aria-label="Show bookings by date"', card)
+        self.assertIn('x-text="dateWords()"', card)
+        self.assertLess(card.index('class="df-bar"'), card.index('class="rr-toolbar2'))   # right under the search row
+        for gone in ("Rental dates:", "All time", "Pick dates", "Any year", "All months", "On this date", "customFrom", "pickupYearInput"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, html[html.index("<main>"):])
+
+    def test_active_reservations_keeps_its_own_one_day_bar(self):
+        html = self.client.get(reverse("arabela_admin:active_reservations")).content.decode()
+        bar = html[html.index('class="df-bar"'):]
+        bar = bar[:bar.index('aria-label="Quick dates"')]
+        self.assertIn("On this date:", bar)
+        for new in ("Any day", 'aria-label="To date"', "From:", "isRange()"):
+            self.assertNotIn(new, bar)
+
+    def test_the_date_bar_judges_by_the_dates_chosen_both_counted(self):
+        text = source()
+        for rule in ("if (this.dateKind === 'any') { return this.inRange(r, span); }",
+                     "return this.focusDays(r).some(day => day >= span[0] && day <= span[1]);",
+                     "return from <= to ? [from, to] : [to, from];",
+                     "if (!this.onDates(r, this.dateSpan())) { return false; }",
+                     "const range = this.cardRange(mode);"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
 
     def test_the_fake_spinner_is_gone_and_the_pager_still_reads_the_list(self):
         self.book("Spin", "09170000013", [(3, 6, P, {})])
@@ -299,14 +330,14 @@ class MoneyWordsTests(RecordsBase):
 class UnchangedLogicTests(RecordsBase):
     def test_the_script_keeps_every_rule_and_link_it_had(self):
         text = source()
-        for needle in ("applyCard(mode) {", "cardActive(mode) {", "countFor(mode) {", "setDateFilter(mode) {", "pickupYearChanged() {", "pickupPeriodChanged() {",
-                       "clearCustomerFilter() {", "resetFilters() {", "needsReceipt(r) {", "matches(r, status = this.statusFilter) {", "get visibleRecords()", "get scopedRecords()", "get pickupYearTotal()",
-                       "get pickupMonthOptions()", "params.get('search')", "params.get('customer')", "params.get('month')", "params.get('year')", "syncUrl() {",
+        for needle in ("applyCard(mode) {", "cardActive(mode) {", "countFor(mode) {", "cardRange(mode) {", "dateSpan() {", "onDates(r, span) {",
+                       "clearCustomerFilter() {", "resetFilters() {", "needsReceipt(r) {", "matches(r, status = this.statusFilter) {", "get visibleRecords()", "get scopedRecords()",
+                       "params.get('search')", "params.get('customer')", "params.get('month')", "params.get('year')", "params.get('to')", "syncUrl() {",
                        "startUpload(record) {", "submitUpload() {", "openRecord(r) {", "isHighlighted(r) {", "progressClass(progress) {", "depositClass(status) {"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
         self.assertIn("this.statusFilter = 'Cancelled';", text)
-        self.assertIn("this.receiptFilter = 'needs';", text)
+        self.assertIn("this.receiptFilter = mode === 'needs' ? 'needs' : 'All';", text)
 
     def test_the_view_window_is_still_there_and_the_receipt_upload_window_is_gone(self):
         text = source()
