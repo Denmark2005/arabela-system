@@ -597,7 +597,7 @@ class EverywhereElseTests(Base):
         self.assertEqual(len(calls), 1)
         self.assertIn("09171234567", calls[0]["actor"])
         self.assertEqual(calls[0]["subject"], reservation.reference_code)
-        waiting = next(i for i in items if i["key"] == f"reservation:{pending.reference_code}")
+        waiting = next(i for i in items if i["key"] == f"reservation:{pending.reference_code}:{pending.pk}")
         self.assertIn("walk-in booking waiting for payment", waiting["text"])
 
     @override_settings(**EMAILS_ON)

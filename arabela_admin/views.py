@@ -2316,6 +2316,28 @@ def admin_notifications_feed_view(request):
     return response
 
 
+@require_http_methods(["POST"])
+def admin_notifications_read_view(request):
+    """{"keys": [...]}: the notifications this admin account just clicked, or cleared with "Mark all as read". They leave ITS bell only; nothing
+    about any booking changes, so it is not an audited action. Needs the page's CSRF token like every other change."""
+    if not _is_admin_staff(request):
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+    from arabela_admin import notifications
+
+    try:
+        data = json.loads(request.body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = None
+    keys = notifications.valid_keys(data.get("keys")) if isinstance(data, dict) else None
+    if keys is None:
+        return JsonResponse({"error": "Invalid request."}, status=400)
+    try:
+        notifications.mark_read(request.user, keys)
+    except notifications.NotReady:
+        return JsonResponse({"error": "Notifications can't be saved yet: the database needs its update."}, status=503)
+    return JsonResponse({"success": True})
+
+
 @_require_admin_staff
 def gown_catalog_view(request):
     today = timezone.localdate()

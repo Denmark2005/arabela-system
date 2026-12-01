@@ -19,8 +19,9 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
 # Left out on purpose: they are rebuilt by `migrate` (content types, permissions), are only the current logins (sessions), the
-# admin's own click log, or are temporary (failed-login counters would re-lock people when restored).
-EXCLUDED = ["contenttypes", "auth.permission", "sessions", "admin.logentry", "accounts.loginthrottle"]
+# admin's own click log, or are temporary (failed-login counters would re-lock people when restored; which bell notifications each account has
+# clicked is only what its screen still shows).
+EXCLUDED = ["contenttypes", "auth.permission", "sessions", "admin.logentry", "accounts.loginthrottle", "accounts.notificationread"]
 FILE_PATTERN = re.compile(r"^arabela-backup-\d{8}-\d{6}\.json\.gz$")
 
 

@@ -73,7 +73,8 @@ def what_text(request):
     """What the request is about, in words: the whole booking or the gowns."""
     if request.is_whole_booking:
         return "the whole booking"
-    names = list(request.reservation.items.filter(id__in=request.item_id_list).values_list("gown_name", flat=True))
+    wanted = set(request.item_id_list)
+    names = [item.gown_name for item in request.reservation.items.all() if item.id in wanted]        # no question of its own when they are loaded
     return ", ".join(names) if names else "some gowns"
 
 

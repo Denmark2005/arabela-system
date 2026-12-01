@@ -86,6 +86,16 @@ pop-up). Everything the script needs is in the data-notif-* attributes on the ro
   .anf-icon-btn .anf-off { display: none; }
   .anf-icon-btn[aria-pressed="false"] .anf-on { display: none; }
   .anf-icon-btn[aria-pressed="false"] .anf-off { display: inline; }
+  /* ---- mark all as read (a second press confirms) ---- */
+  .anf-readall {
+    display: block; width: 100%; margin-top: .5rem; padding: .45rem; border: 0; border-radius: .5rem; background: transparent;
+    color: #465fff; font-size: 0.8125rem; font-weight: 600; cursor: pointer;
+  }
+  .anf-readall:hover { background: rgba(70, 95, 255, .08); }
+  .anf-readall[data-armed="1"] { background: #465fff; color: #fff; }
+  .anf-readall:disabled { opacity: .6; cursor: default; }
+  .anf-readall--inline { display: inline-block; width: auto; margin: 0 0 0 auto; padding: .25rem .75rem; }
+  .dark .anf-readall { color: #9cb9ff; } .dark .anf-readall:hover { background: rgba(70, 95, 255, .18); } .dark .anf-readall[data-armed="1"] { color: #fff; }
   /* ---- filter tabs ---- */
   .anf-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
   .anf-tab {
@@ -158,6 +168,7 @@ pop-up). Everything the script needs is in the data-notif-* attributes on the ro
   @arabela-open-bell.window="dropdownOpen = true"
   @arabela-open-all.window="dropdownOpen = false; isAllNotificationsModal = true"
   data-notif-feed="{% url 'arabela_admin:admin_notifications_feed' %}"
+  data-notif-read="{% url 'arabela_admin:admin_notifications_read' %}"
   data-notif-login="{% url 'arabela_admin:admin_login' %}"
   data-notif-user="{{ admin_notification_user }}"
   data-notif-version="{{ admin_notification_version }}"
@@ -248,6 +259,7 @@ pop-up). Everything the script needs is in the data-notif-* attributes on the ro
   </div>
   <!-- All Notifications Modal End -->
   {{ admin_notification_keys|json_script:"arabela-notif-keys" }}
+  {% csrf_token %}{# saving a clicked notification needs it #}
 </div>
 <!-- Notification Menu Area -->
 <script defer src="{% static 'arabela_admin/notifications-live.js' %}?v={{ admin_asset_version }}"></script>

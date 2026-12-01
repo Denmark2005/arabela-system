@@ -275,7 +275,7 @@ class LongTextIsOnlyInsideAQuestionMarkTests(ActiveDropdownBase):
 
     def test_the_notifications_window_says_it_in_one_short_line(self):
         html = render_to_string("arabela_admin/partials/notif_modal_body.html", {"admin_notification_count": 3})
-        self.assertIn("Most urgent first. Click one to open the page where you act on it.", html)
+        self.assertIn("What customers just did comes first. Click one to open it: it then leaves your list.", html)
         self.assertNotIn("Everything waiting on you right now", html)
 
     def test_the_gown_catalogs_sentences(self):

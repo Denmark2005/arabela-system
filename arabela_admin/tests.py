@@ -1442,9 +1442,10 @@ class AdminNotificationsTests(TestCase):
         self.assertIn("staff", owner_kinds)
         self.assertNotIn("staff", staff_kinds)
 
-    def test_critical_notifications_sort_before_everything_else(self):
+    def test_what_customers_did_comes_first_then_the_urgent_work_and_stock_alerts_last(self):
         from reservations.models import Reservation, ReservationItem
-        # An "info"-level reservation notification, freshly created (newest).
+        _make_gown(status=Gown.Status.OUT_OF_STOCK)
+        # What a customer just did: a new booking waiting for an answer.
         Reservation.objects.create(customer=self.customer, customer_name="Info Notif Customer")
         # A "critical"-level overdue item (a gown that is OUT and late back), from days ago (older by timestamp).
         reservation = Reservation.objects.create(
@@ -1455,7 +1456,8 @@ class AdminNotificationsTests(TestCase):
             return_date=date.today() - timedelta(days=3),
         )
         notifications = self._notifications_as(self.staff)
-        self.assertEqual(notifications[0]["level"], "critical")
+        self.assertEqual([(n["kind"], n["level"]) for n in notifications],
+                         [("reservation", "info"), ("overdue", "critical"), ("inventory", "info")])
 
 
 class LiveNotificationFeedTests(TestCase):
@@ -1528,8 +1530,8 @@ class LiveNotificationFeedTests(TestCase):
         second = [i["key"] for i in self._feed().json()["items"]]
         self.assertEqual(first, second)
         self.assertEqual(len(first), len(set(first)))
-        self.assertIn(f"reservation:{reservation.reference_code}", first)
-        self.assertIn(f"payment:{reservation.reference_code}", first)
+        self.assertIn(f"reservation:{reservation.reference_code}:{reservation.pk}", first)
+        self.assertIn(f"payment:{reservation.reference_code}:{reservation.pk}", first)
         self.assertTrue(any(k.startswith("overdue:") for k in first))
 
     def test_only_things_other_people_cause_alert(self):
@@ -1566,13 +1568,13 @@ class LiveNotificationFeedTests(TestCase):
         reservation = self._reserve("Brand New Customer")
         data = self._feed(v=version).json()
         self.assertNotEqual(data["version"], version)
-        self.assertIn(f"reservation:{reservation.reference_code}", [i["key"] for i in data["items"]])
+        self.assertIn(f"reservation:{reservation.reference_code}:{reservation.pk}", [i["key"] for i in data["items"]])
         self.assertIn("Brand New Customer", data["items"][0]["title"])
         self.assertEqual(data["count"], 1)
 
     def test_a_handled_notification_disappears(self):
         reservation = self._reserve()
-        key = f"reservation:{reservation.reference_code}"
+        key = f"reservation:{reservation.reference_code}:{reservation.pk}"
         self.assertIn(key, [i["key"] for i in self._feed().json()["items"]])
         reservation.status = Reservation.Status.CONFIRMED
         reservation.save(update_fields=["status"])
@@ -1596,7 +1598,7 @@ class LiveNotificationFeedTests(TestCase):
         reservation = self._reserve("Same Markup Customer")
         page = self.client.get(reverse("arabela_admin:dashboard")).content.decode()
         html = self._feed().json()["html"]
-        row = f'<li data-key="reservation:{reservation.reference_code}"'
+        row = f'<li data-key="reservation:{reservation.reference_code}:{reservation.pk}"'
         self.assertIn(row, page)
         self.assertIn(row, html["list"])
         self.assertIn(row, html["modal"])
@@ -1666,8 +1668,10 @@ class LiveNotificationFeedTests(TestCase):
             self.assertEqual(self._feed().status_code, 200)
         # 18: one more than before for the "pick-ups today with a balance" check, one for the online payments that need a look, one for
         # deposit refunds PayMongo could not send, one for date change requests paid or not paid and one for money to give back to a
-        # cancelled booking, and one for customers cancellations and deposit requests (each a single query however many bookings there are)
-        self.assertLessEqual(len(queries), 19, [q["sql"][:80] for q in queries])      # + the gowns customers changed
+        # cancelled booking, and one for customers cancellations and deposit requests (each a single query however many bookings there are),
+        # + the gowns customers changed, + what customers paid online, + the notifications this account has clicked (in a test, inside a
+        # savepoint: two more)
+        self.assertLessEqual(len(queries), 23, [q["sql"][:80] for q in queries])
 
     # ---- the page ---------------------------------------------------------------------------------
     def test_every_admin_page_carries_what_the_bell_script_needs(self):
@@ -1681,7 +1685,7 @@ class LiveNotificationFeedTests(TestCase):
             self.assertIn('id="arabela-notif-keys"', html, name)
             for region in ("badge", "chip", "list", "footer", "modal"):
                 self.assertIn(f'data-notif-region="{region}"', html, f"{name}: {region}")
-            self.assertIn(f"reservation:{reservation.reference_code}", html, name)
+            self.assertIn(f"reservation:{reservation.reference_code}:{reservation.pk}", html, name)
 
     def test_the_page_and_the_feed_agree_on_the_version(self):
         self._reserve("Version Customer")

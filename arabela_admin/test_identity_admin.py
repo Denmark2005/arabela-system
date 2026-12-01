@@ -204,13 +204,14 @@ class BellTests(Base):
         staff_page = self.staff_client.get(reverse("arabela_admin:dashboard")).content.decode()
         self.assertNotIn("has an ID waiting for your review", staff_page)
 
-    def test_at_most_ten_are_listed_and_they_are_the_ten_that_have_waited_longest(self):
+    def test_every_waiting_check_is_listed(self):
         made = []
         for index in range(12):
             user = User.objects.create_user(f"ida_bell_{index}", f"ida.bell{index}@gmail.com", "x")
             made.append(self.in_review(user))
         listed = self.items(self.owner)
-        self.assertEqual({i["key"] for i in listed}, {f"idcheck:{c.pk}" for c in made[:10]})       # the queue works from the oldest (the bell then shows newest first)
+        # all of them: an entry goes when it is clicked, so a short list would only pull the next one in
+        self.assertEqual({i["key"] for i in listed}, {f"idcheck:{c.pk}" for c in made})
 
 
 # ---------------------------------------------------------------- the page

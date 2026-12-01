@@ -144,6 +144,7 @@ from .views import (
     email_preview_render_view,
     email_test_send_view,
     admin_notifications_feed_view,
+    admin_notifications_read_view,
 )
 
 app_name = "arabela_admin"
@@ -188,6 +189,7 @@ urlpatterns = [
     path("rental-history/report/<str:kind>/", rental_report_download_view, name="rental_report_download"),
     path("security-deposits/", security_deposits_view, name="security_deposits"),
     path("api/notifications/", admin_notifications_feed_view, name="admin_notifications_feed"),
+    path("api/notifications/read/", admin_notifications_read_view, name="admin_notifications_read"),
     path("api/receipts/upload/", receipt_upload_view, name="receipt_upload"),
     path("api/receipts/<int:receipt_id>/replace/", receipt_replace_view, name="receipt_replace"),
     path("api/receipts/<int:receipt_id>/delete/", receipt_delete_view, name="receipt_delete"),

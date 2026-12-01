@@ -9,7 +9,7 @@ urgency is readable at a glance without relying on colour alone (the module tag 
 wording still say what it is).
 
 data-key is the notification's stable identity; the bell's script uses it (with data-alert)
-to decide which rows are NEW to this person and to pin those to the top. The "New" pill is
+to decide which rows are NEW to this person and to pin those to the top, and saves it when the row is clicked so it leaves this account's bell. The "New" pill is
 only revealed by the script (li[data-new="1"]) -- see the style block in notifications.html.
 {% endcomment %}
 <li data-key="{{ n.key }}" data-kind="{{ n.kind }}" data-group="{{ n.group }}" data-alert="{% if n.alert %}1{% else %}0{% endif %}"{% if index > 6 %} hidden{% endif %}>

@@ -274,3 +274,19 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f'{self.created_at:%Y-%m-%d %H:%M} {self.actor_name}: {self.summary}'
+
+
+class NotificationRead(models.Model):
+    """A notification of the admin bell that ONE admin account clicked, or cleared with "Mark all as read": it is left out of THAT account's bell
+    from then on, while everyone else still sees it (arabela_admin/notifications.py). Only the notification's key is kept, never what it said: the
+    bell itself is still worked out from the shop's real data every time."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    key = models.CharField(max_length=160)
+    read_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'key'], name='uniq_notification_read_per_account')]
+
+    def __str__(self):
+        return f'{self.user_id}: {self.key}'

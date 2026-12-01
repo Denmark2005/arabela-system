@@ -7,14 +7,18 @@
  * something changed it swaps the fresh HTML into the bell, and for anything NEW it plays a
  * chime, shows a toast, flags the tab title and -- if switched on -- raises a desktop pop-up.
  *
+ * CLICKING a notification (in the bell, in "View all", on a toast or on a desktop pop-up) saves it as read for this account and then opens
+ * its page, so it is already gone there. "Mark all as read" saves every one listed (a second press confirms).
+ *
  * What it relies on (all in templates/arabela_admin/partials/notifications.html):
  *   - #arabela-notifier             the bell's root; its data-notif-* attributes are the settings
  *   - [data-notif-region="..."]     badge, chip, list, footer, modal: the parts that get swapped
- *   - li[data-key][data-alert]      every notification row (stable identity + whether it alerts)
+ *   - li[data-key][data-alert]      every notification row (stable identity + whether it alerts); its link opens the page
+ *   - [name="csrfmiddlewaretoken"]  in the bell: needed to save a click (data-notif-read is where it is saved)
  *   - [data-notif-action] / [data-notif-filter]   the buttons inside the swapped HTML
  *
- * Nothing here is stored on the server. What each person has already seen/heard lives in their
- * own browser (localStorage), so it needs no database and works the same on every admin page.
+ * What each person has already seen/heard (the "New" pill, the chime) lives in their own browser (localStorage). What they CLICKED is saved
+ * on the server, so it is gone on every page and device they use.
  */
 (function () {
   'use strict';
@@ -24,6 +28,7 @@
 
   var cfg = {
     feed: root.getAttribute('data-notif-feed'),
+    read: root.getAttribute('data-notif-read'),
     login: root.getAttribute('data-notif-login'),
     user: root.getAttribute('data-notif-user') || '0',
     sound: root.getAttribute('data-notif-sound'),
@@ -40,10 +45,12 @@
   var TOAST_MS = 9000;
   var MAX_TOASTS = 3;
   var ANNOUNCED_TTL_MS = 6 * 60 * 60 * 1000;
+  var SAVE_WAIT_MS = 2500;           // a click waits this long, at most, to be saved before its page opens
+  var CONFIRM_MS = 4000;             // "Mark all as read": the second press has this long
 
   // ------------------------------------------------------------------ storage (per browser)
   var NS = 'arabela.notif.';
-  var SEEN_KEY = 'seen.' + cfg.user;            // keys of the notifications this person has looked at
+  var SEEN_KEY = 'seen2.' + cfg.user;           // keys of the notifications this person has looked at
   var ANNOUNCED_KEY = 'announced.' + cfg.user;  // what has already been heard / toasted (shared by tabs)
   var PREFS_KEY = 'prefs';                      // { sound, desktop } -- per browser
 
@@ -149,6 +156,27 @@
 
   function bellOpen() { return isOpen.dropdown || isOpen.modal; }
 
+  // The drop-down hangs from the bell. Where that would put part of it off the screen (a phone), it is moved back inside and kept short enough
+  // for its foot ("View all", "Mark all as read") to stay in view.
+  var EDGE = 8;
+  function fitDropdown() {
+    var box = root.querySelector('.anf-dropdown');
+    if (!box || !isOpen.dropdown) { return; }
+    box.style.marginRight = '';
+    box.style.maxHeight = '';
+    box.style.maxWidth = '';
+    var width = document.documentElement.clientWidth;
+    box.style.maxWidth = (width - 2 * EDGE) + 'px';
+    var rect = box.getBoundingClientRect();
+    if (!rect.width) { return; }
+    var shift = rect.right > width - EDGE ? rect.right - (width - EDGE) : (rect.left < EDGE ? rect.left - EDGE : 0);
+    if (shift) { box.style.marginRight = shift + 'px'; }
+    rect = box.getBoundingClientRect();
+    var room = window.innerHeight - rect.top - EDGE;
+    if (room > 220 && rect.height > room) { box.style.maxHeight = room + 'px'; }
+  }
+  window.addEventListener('resize', function () { fitDropdown(); });
+
   // Called by the bell (Alpine $watch) whenever the dropdown or the "View all" window opens/closes.
   function onToggle(which, open) {
     isOpen[which] = !!open;
@@ -158,6 +186,7 @@
       var ul = which === 'dropdown' ? region('list') : modalList();
       visibleNew = new Set(rowsOf(ul).filter(function (li) { return !li.hidden && isFresh(li); }).map(keyOf));
       commitSeen(shownKeys(which));
+      if (which === 'dropdown') { window.setTimeout(fitDropdown, 0); }       // after it is shown, so it can be measured
     } else {
       visibleNew = new Set();
       applyPending();
@@ -200,15 +229,18 @@
   function swapRegions(html) {
     setHtml(html, 'badge');
     setHtml(html, 'chip');
-    if (interacting()) { pendingHtml = html; return; }
+    if (interacting() && !swapNow) { pendingHtml = html; return; }
+    swapNow = false;
     pendingHtml = null;
     var list = region('list');
     var modalScroll = root.querySelector('.anf-modal-scroll');
     var listTop = list ? list.scrollTop : 0;
     var modalTop = modalScroll ? modalScroll.scrollTop : 0;
     ['list', 'footer', 'modal'].forEach(function (name) { setHtml(html, name); });
+    dropRows(dismissed);            // an answer asked for before a click was saved must not bring the row back
     decorate();
     applyFilter();
+    fitDropdown();
     if (list) { list.scrollTop = listTop; }
     modalScroll = root.querySelector('.anf-modal-scroll');
     if (modalScroll) { modalScroll.scrollTop = modalTop; }
@@ -243,6 +275,112 @@
     void button.offsetWidth;   // restart the animation
     button.classList.add('anf-ring');
     setTimeout(function () { button.classList.remove('anf-ring'); }, 1300);
+  }
+
+  // ------------------------------------------------------------------ clicked notifications leave this account's bell
+  var dismissed = new Set();        // clicked here and not yet gone from the server's answers
+  var swapNow = false;              // the next answer redraws the list even under the pointer (after "Mark all as read")
+  var again = false;                // a fresh check was asked for while one was running
+
+  function csrfToken() {
+    var match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    if (match) { return decodeURIComponent(match[1]); }
+    var input = root.querySelector('input[name="csrfmiddlewaretoken"]');
+    return input ? input.value : '';
+  }
+
+  function dropRows(keys) {
+    if (!keys.size) { return; }
+    Array.prototype.forEach.call(root.querySelectorAll('li[data-key]'), function (li) {
+      if (keys.has(keyOf(li))) { li.parentNode.removeChild(li); }
+    });
+  }
+  // ... and the dropdown's next row moves up into view.
+  function removeRows(keys) { dropRows(keys); decorate(); applyFilter(); }
+
+  // Saves the keys as read. Resolves true when the server saved them. `keepalive`: it still arrives when the page is being left.
+  function markRead(keys) {
+    keys.forEach(function (key) { dismissed.add(key); });
+    return fetch(cfg.read, {
+      method: 'POST', credentials: 'same-origin',
+      keepalive: keys.length < 100,          // the browser limits how much a request that outlives its page may carry; a click is one key
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': csrfToken() },
+      body: JSON.stringify({ keys: keys })
+    }).then(function (res) {
+      if (res.status === 401 || res.status === 403) { throw new Error('signed out'); }
+      if (!res.ok) { throw new Error('http ' + res.status); }
+      return true;
+    }).catch(function () {
+      keys.forEach(function (key) { dismissed.delete(key); });      // not saved: the next check shows it again
+      return false;
+    });
+  }
+
+  // Asks the feed again at once (the version is forgotten, so the whole bell is drawn afresh).
+  function refreshBell() {
+    version = '';
+    if (inFlight) { again = true; return; }       // asked again as soon as the running check ends
+    lastPoll = 0;
+    schedule(0);
+  }
+
+  // Save the click first, then open the page -- so the notification is already gone on the page it opens. Never stuck: after a moment the
+  // page opens anyway.
+  function openNotification(key, href) {
+    var gone = false;
+    function go() { if (!gone) { gone = true; window.location.assign(href); } }
+    var timer = setTimeout(go, SAVE_WAIT_MS);
+    markRead([key]).then(function () { clearTimeout(timer); removeRows(new Set([key])); go(); });
+  }
+
+  // A click on a notification's link, wherever it is. A new-tab click (Ctrl, Shift, middle button) is left to the browser.
+  function linkClicked(e, key, href) {
+    if (e.defaultPrevented) { return; }
+    var newTab = e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey;
+    if (newTab) { markRead([key]).then(function (ok) { if (ok) { removeRows(new Set([key])); refreshBell(); } }); return; }
+    if (e.button !== 0 || e.altKey) { return; }
+    e.preventDefault();
+    openNotification(key, href);
+  }
+
+  function rowLink(target) {
+    var link = target && target.closest ? target.closest('li[data-key] > a') : null;
+    return link && root.contains(link) ? link : null;
+  }
+
+  // "Mark all as read": the first press asks "press again", the second saves every notification listed now.
+  var armTimer = null;
+  function disarm() {
+    clearTimeout(armTimer);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-notif-action="read-all"]'), function (b) {
+      b.removeAttribute('data-armed');
+      b.disabled = false;
+      b.textContent = 'Mark all as read';
+    });
+  }
+  function readAll(button) {
+    var keys = rowsOf(modalList()).map(keyOf);
+    if (!keys.length) { return; }
+    if (!button.hasAttribute('data-armed')) {
+      disarm();
+      button.setAttribute('data-armed', '1');
+      button.textContent = 'Press again to clear all ' + keys.length;
+      armTimer = setTimeout(disarm, CONFIRM_MS);
+      return;
+    }
+    clearTimeout(armTimer);
+    button.disabled = true;
+    button.textContent = 'Clearing...';
+    markRead(keys).then(function (ok) {
+      disarm();
+      // a pop-up: it shows over the "View all" window too
+      if (!ok) { toast({ kicker: 'Notifications', text: 'That could not be saved. Please try again.' }); return; }
+      dismissToasts();
+      pendingHtml = null;
+      swapNow = true;
+      removeRows(new Set(keys));
+      refreshBell();
+    });
   }
 
   // ------------------------------------------------------------------ sound
@@ -346,6 +484,11 @@
         link.className = 'anf-toast-btn';
         link.href = opts.href;
         link.textContent = opts.hrefLabel || 'View';
+        if (opts.key) {
+          var clicked = function (e) { linkClicked(e, opts.key, link.href); if (e.defaultPrevented || e.button === 1) { close(); } };
+          link.addEventListener('click', clicked);
+          link.addEventListener('auxclick', function (e) { if (e.button === 1) { clicked(e); } });
+        }
         actions.appendChild(link);
       }
       if (opts.onAction) {
@@ -406,7 +549,7 @@
     }
     if (items.length <= 2) {
       items.forEach(function (item, i) {
-        toast({ kicker: item.module, text: item.title, chip: chipFor(item.key), href: item.url, hrefLabel: 'View', note: i === 0 ? note : '' });
+        toast({ kicker: item.module, text: item.title, chip: chipFor(item.key), href: item.url, key: item.key, hrefLabel: 'View', note: i === 0 ? note : '' });
       });
     } else {
       toast({ kicker: 'New notifications', text: items.length + ' new things need your attention.', onAction: openBell, actionLabel: 'Open', note: note });
@@ -443,7 +586,7 @@
       });
       n.onclick = function () {
         try { window.focus(); } catch (e) { /* ignore */ }
-        if (one) { window.location.href = items[0].url; } else { openBell(); }
+        if (one) { openNotification(items[0].key, items[0].url); } else { openBell(); }
         n.close();
       };
     } catch (e) { /* some browsers only allow pop-ups from a service worker */ }
@@ -553,7 +696,10 @@
     updateDot();
     version = data.version || version;   // only once the swap worked, so a failed one is retried
     var items = data.items || [];
-    var fresh = items.filter(function (i) { return i.alert && !known.has(i.key); });
+    var fresh = items.filter(function (i) { return i.alert && !known.has(i.key) && !dismissed.has(i.key); });
+    // a clicked one the server no longer lists is done with
+    var listed = new Set(items.map(function (i) { return i.key; }));
+    dismissed.forEach(function (key) { if (!listed.has(key)) { dismissed.delete(key); } });
     // Something came or went (not just "5 min ago" ticking over): tell the page, so the lists and numbers it shows are refreshed too.
     var changed = items.length !== known.size || items.some(function (i) { return !known.has(i.key); });
     known = new Set(items.map(function (i) { return i.key; }));   // a key that left and comes back counts as new again
@@ -573,6 +719,7 @@
     if (inFlight || stopped) { return Promise.resolve(); }
     if (!force && Date.now() - lastPoll < MIN_GAP_MS) { schedule(nextDelay()); return Promise.resolve(); }
     inFlight = true;
+    again = false;
     lastPoll = Date.now();
     var controller = window.AbortController ? new AbortController() : null;
     var abort = setTimeout(function () { if (controller) { controller.abort(); } }, REQUEST_TIMEOUT_MS);
@@ -594,6 +741,7 @@
     }).then(function () {
       clearTimeout(abort);
       inFlight = false;
+      if (again) { again = false; version = ''; lastPoll = 0; schedule(250); return; }
       schedule(nextDelay());
     });
   }
@@ -668,13 +816,21 @@
   }
 
   root.addEventListener('click', function (e) {
+    var link = rowLink(e.target);
+    if (link) { linkClicked(e, keyOf(link.parentNode), link.href); return; }
     var el = e.target && e.target.closest ? e.target.closest('[data-notif-action],[data-notif-filter]') : null;
     if (!el || !root.contains(el)) { return; }
     var action = el.getAttribute('data-notif-action');
-    if (action === 'open-all') { window.dispatchEvent(new CustomEvent('arabela-open-all')); }
+    if (action === 'read-all') { readAll(el); }
+    else if (action === 'open-all') { window.dispatchEvent(new CustomEvent('arabela-open-all')); }
     else if (action === 'toggle-sound') { toggleSound(); }
     else if (action === 'toggle-desktop') { toggleDesktop(); }
     else if (el.hasAttribute('data-notif-filter')) { filter = el.getAttribute('data-notif-filter'); applyFilter(); }
+  });
+
+  root.addEventListener('auxclick', function (e) {          // the middle button opens a new tab
+    var link = e.button === 1 ? rowLink(e.target) : null;
+    if (link) { linkClicked(e, keyOf(link.parentNode), link.href); }
   });
 
   // ------------------------------------------------------------------ go

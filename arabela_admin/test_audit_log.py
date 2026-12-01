@@ -264,7 +264,9 @@ class CoverageTests(TestCase):
         "admin_login", "google_finish", "admin_logout", "dashboard", "rental_schedule", "calendar",
         "new_booking", "payment_verification", "rental_history", "security_deposits", "reservation_records", "active_reservations",
         "pending_approval", "gown_catalog", "categories", "clients", "staff_management", "audit_log", "audit_log_export", "email_preview",
-        "email_preview_render", "admin_notifications_feed", "admin_search", "page", "booking_gown_search", "availability_check",
+        "email_preview_render", "admin_notifications_feed", "admin_search",
+        # Clicking a bell notification only hides it from that account's own bell: no booking, money or setting changes.
+        "admin_notifications_read", "page", "booking_gown_search", "availability_check",
         "availability_calendar", "booking_customer_hint", "booking_account_search", "receipt_reservation_search", "gown_block_release_preview",
         "category_cover_preview",
         # A walk-in customer paying on their phone: this only READS the payment's state (the booking is made, and audited, by the payment's confirmation).

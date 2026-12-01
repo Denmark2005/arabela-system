@@ -240,7 +240,7 @@ class TheOwnersBellTests(OwnerCheckBase):
         reservation, _ = self.booking()
         items = [i for i in self.feed(self.owner)["items"] if i["key"].startswith("gcashcheck:")]
         self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]["key"], f"gcashcheck:{reservation.reference_code}")
+        self.assertEqual(items[0]["key"], f"gcashcheck:{reservation.reference_code}:{reservation.pk}")
         self.assertIn("has a payment for you to check in your GCash", items[0]["title"])
         self.assertIn(reservation.reference_code, items[0]["title"])
         self.assertIn("check=owner", items[0]["url"])

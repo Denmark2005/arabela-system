@@ -275,8 +275,9 @@ class EveryExistingPageStillWorksTests(Base):
     def test_a_paid_booking_is_not_in_pending_approval_or_waiting_for_the_owner(self):
         booking = self.booked()
         self.client.force_login(self.owner)
-        html = self.client.get(reverse("arabela_admin:pending_approval")).content.decode()
-        self.assertNotIn(booking.reference_code, html)
+        response = self.client.get(reverse("arabela_admin:pending_approval"))
+        # not in the page's list (the bell on every page does say that the customer booked and paid online)
+        self.assertNotIn(booking.pk, [row.pk for row in response.context["reservations"]])
         self.assertEqual(booking.status, Reservation.Status.CONFIRMED)
         self.assertFalse(booking.waiting_for_owner)
         self.assertEqual(booking.owner_check, "")

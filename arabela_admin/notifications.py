@@ -10,24 +10,30 @@ Because both come from the same function -- and the live feed's HTML is rendered
 same small templates the page itself includes -- a live bell can never disagree with a refreshed
 page.
 
-Deliberately DERIVED from current data rather than stored as rows: every entry is something that
-still needs doing, so the count falls on its own as staff work through it (approve a reservation
-and it disappears) and can never drift out of sync with reality. There is no per-user read state
-for the same reason -- 'unread' here means 'unhandled', which is the more useful signal for a
-shop floor. (Which entries are NEW to a given person is tracked in their own browser, see
-static/arabela_admin/notifications-live.js; nothing about it is stored on the server.)
+Deliberately DERIVED from current data rather than stored as rows: every entry is something true right now, so the list can never drift out
+of sync with reality (approve a reservation and its entry disappears). The one thing stored is what an account has already CLICKED
+(accounts.NotificationRead, mark_read): such an entry is left out of that account's bell, while everyone else still sees it. An entry that gets
+worse (a gown reaching 7 days overdue, a missed pick-up whose event has passed) or changes (another amount owed back) has a new key, so it
+shows again. The work itself stays on its page either way. (Which entries are NEW to a given person -- the "New" pill and the chime -- is tracked
+in their own browser, see static/arabela_admin/notifications-live.js.)
+
+Order: what customers just did, newest first; then the shop's work, most urgent first; what staff caused themselves last.
 """
 import hashlib
+import logging
+import re
+from contextlib import nullcontext
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
 
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Q
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import AuditLog, UserProfile
-from arabela_admin.views import _SCHEDULED_STATUSES, _staff_display_name
+from accounts.models import AuditLog, NotificationRead, UserProfile
+from arabela_admin.views import _SCHEDULED_STATUSES, _staff_display_name, _why_not_listed
 from gowns.models import Gown
 from reservations import cancel_requests as reservation_cancel_requests
 from reservations import gateway
@@ -71,9 +77,26 @@ _KIND_GROUP = {
 }
 
 # Things staff themselves cause (marking a gown Out-of-Stock, deactivating an account) still
-# appear in the bell, but they never chime, pop a toast or light the "New" pill -- announcing
+# appear in the bell, at the bottom, but they never chime, pop a toast or light the "New" pill -- announcing
 # someone's own action back to them is just noise.
 SILENT_KINDS = frozenset({"inventory", "staff"})
+
+logger = logging.getLogger("arabela.notifications")
+
+# The most one list can hold. High on purpose: an entry goes when it is clicked, so the number on the bell has to go down by one -- a short list
+# would only pull the next one in.
+MOST = 100
+# What customers do online (a paid booking, a balance paid) is announced from this moment on, so nothing older floods the bell the day it arrives,
+# and for a week.
+ONLINE_NEWS_SINCE = timezone.make_aware(datetime(2026, 12, 1, 15, 0))
+NEWS_FOR = timedelta(days=7)
+# Conditions that can end and later come back under the same key (the same gown out of stock again): a click is forgotten once it is over.
+STATE_PREFIXES = ("inventory:", "customer:", "staff:")
+# What a notification's key may look like, and how many one request may mark as read (mark_read).
+KEY_PATTERN = re.compile(r"[a-z_-]{1,30}:[A-Za-z0-9_.:-]{0,128}")
+KEY_MAX = 160
+READ_AT_ONCE = 3000                  # more than the bell can ever list (MOST in each of its queues)
+_warned = set()
 
 
 def _ago(when):
@@ -121,7 +144,25 @@ def _searchable(url_name, value):
     return f"{reverse(url_name)}?{urlencode({'search': value})}"
 
 
-def _item(*, key, kind, level, actor, text, subject, module, url, when, sort):
+def _booking_url(reservation, *, open_gown=False):
+    """The page that LISTS this booking now, filtered to it: Pending Approval while it waits for an answer, Active Reservations while it is
+    running (the search opens it), else All Bookings. `open_gown`: the caller knows a gown of it is still waiting or out; otherwise
+    `reservation.items` should be loaded already (_why_not_listed reads them)."""
+    if reservation.status == Reservation.Status.PENDING:
+        name = "arabela_admin:pending_approval"
+    elif reservation.status in _SCHEDULED_STATUSES and (open_gown or not _why_not_listed(reservation)):
+        name = "arabela_admin:active_reservations"
+    else:
+        name = "arabela_admin:reservation_records"
+    return _searchable(name, reservation.reference_code)
+
+
+def _payments_url(reservation_id):
+    """The Payments page with that booking's window open."""
+    return reverse("arabela_admin:payments") + "?" + urlencode({"open": reservation_id})
+
+
+def _item(*, key, kind, level, actor, text, subject, module, url, when, sort, news=False, alert=None):
     return {
         # Stable identity of THIS piece of work (the reservation's reference code, the booking
         # line's id...). The bell's script calls an entry "new" when it sees a key it has not
@@ -131,7 +172,8 @@ def _item(*, key, kind, level, actor, text, subject, module, url, when, sort):
         "group": _KIND_GROUP[kind],
         "level": level,
         "icon": kind,
-        "alert": kind not in SILENT_KINDS,
+        "alert": kind not in SILENT_KINDS if alert is None else alert,
+        "news": news,                 # something a customer just did: listed first, newest on top
         "actor": actor,
         "text": text,
         "subject": subject,
@@ -151,7 +193,8 @@ def _user_is_owner(user, profile):
 
 
 def build_items(user):
-    """Live work-queue notifications for the admin panel header, most urgent first.
+    """The bell's notifications for this account: what customers just did first, then the shop's work, most urgent first -- without the ones the
+    account has already clicked.
 
     Each notification carries the URL of the module it belongs to, so clicking one lands
     on the page where the work is actually done.
@@ -170,12 +213,16 @@ def build_items(user):
     for r in (
         Reservation.objects.filter(status=Reservation.Status.PENDING)
         .select_related("customer__profile")
-        .order_by("-created_at")[:10]
+        .order_by("-created_at")[:MOST]
     ):
+        # (a booking staff recorded and not yet paid is the shop's own to-do: it does not chime and is not "customer news")
+        by_staff = bool(r.is_staff_recorded and not r.payment_proof_url)
         items.append(_item(
-            key=f"reservation:{r.reference_code}",
+            key=f"reservation:{r.reference_code}:{r.pk}",
             kind="reservation",
             level="info",
+            news=not by_staff,
+            alert=not by_staff,
             actor=r.display_customer_name,
             # A booking staff recorded at the counter (or from Facebook / a phone call) that is still unpaid: the thing to do
             # is take the payment, not check an online proof.
@@ -195,12 +242,13 @@ def build_items(user):
         Reservation.objects.filter(status=Reservation.Status.PENDING)
         .exclude(payment_proof_url="")
         .select_related("customer__profile")
-        .order_by("-created_at")[:10]
+        .order_by("-created_at")[:MOST]
     ):
         items.append(_item(
-            key=f"payment:{r.reference_code}",
+            key=f"payment:{r.reference_code}:{r.pk}",
             kind="payment",
             level="warning",
+            news=True,
             actor=r.display_customer_name,
             text="uploaded payment proof for",
             subject=r.reference_code,
@@ -216,9 +264,9 @@ def build_items(user):
     # Only a real owner, by the SAME test the endpoint enforces (a superuser, or the OWNER role): an admin with no profile row counts as an owner for
     # the other items here, but the server would refuse her answer, so she must not be shown a task she cannot do.
     if user.is_superuser or (profile is not None and profile.role == UserProfile.Role.OWNER):
-        for r in reservation_owner_check.awaiting().select_related("customer__profile")[:10]:
+        for r in reservation_owner_check.awaiting().select_related("customer__profile")[:MOST]:
             items.append(_item(
-                key=f"gcashcheck:{r.reference_code}",
+                key=f"gcashcheck:{r.reference_code}:{r.pk}",
                 kind="payment",
                 level="warning",
                 actor=r.display_customer_name,
@@ -234,11 +282,12 @@ def build_items(user):
     # The owner sees every waiting request (same owner test the approve/decline endpoints make); it turns critical after 48 hours.
     # A staff member sees the answer when the owner DECLINED theirs (with her note), for three days.
     if user.is_superuser or (profile is not None and profile.role == UserProfile.Role.OWNER):
-        for w in reservation_cancel_requests.pending()[:10]:
+        for w in reservation_cancel_requests.pending().prefetch_related("reservation__items")[:MOST]:
+            late = reservation_cancel_requests.is_overdue(w)
             items.append(_item(
-                key=f"cancelreq:{w.id}",
+                key=f"cancelreq:{w.id}:late" if late else f"cancelreq:{w.id}",
                 kind="reservation",
-                level="critical" if reservation_cancel_requests.is_overdue(w) else "warning",
+                level="critical" if late else "warning",
                 actor=w.requested_by_name,
                 text="asked you to cancel",
                 subject=f"{w.reservation.reference_code} ({reservation_cancel_requests.what_text(w)})",
@@ -250,7 +299,7 @@ def build_items(user):
     for w in (
         CancelRequest.objects.filter(
             requested_by=user, status=CancelRequest.Status.DECLINED, decided_at__gte=timezone.now() - timedelta(days=3))
-        .select_related("reservation").order_by("-decided_at")[:5]
+        .select_related("reservation").prefetch_related("reservation__items").order_by("-decided_at")[:MOST]
     ):
         items.append(_item(
             key=f"cancelreq-declined:{w.id}",
@@ -260,7 +309,7 @@ def build_items(user):
             text=f"declined your request to cancel {w.reservation.reference_code}: \u201c{w.decision_note}\u201d",
             subject="",
             module="Reservations",
-            url=_searchable("arabela_admin:active_reservations", w.reservation.reference_code),
+            url=_booking_url(w.reservation),
             when=w.decided_at,
             sort=w.decided_at,
         ))
@@ -269,11 +318,12 @@ def build_items(user):
     # One entry per waiting check, oldest first; it stays until she approves or declines it in ID Checks (so the count falls by itself). The same owner test as
     # the ID Checks page and its Approve / Decline endpoints, so nobody is shown a task they cannot do. Clicking it opens that check.
     if user.is_superuser or (profile is not None and profile.role == UserProfile.Role.OWNER):
-        for check in IdentityCheck.objects.filter(status=IdentityCheck.Status.REVIEW).select_related("customer__profile").order_by("updated_at", "id")[:10]:
+        for check in IdentityCheck.objects.filter(status=IdentityCheck.Status.REVIEW).select_related("customer__profile").order_by("updated_at", "id")[:MOST]:
             items.append(_item(
                 key=f"idcheck:{check.pk}",
                 kind="customer",
                 level="warning",
+                news=True,
                 actor=reservation_identity.who(check),
                 text="has an ID waiting for your review",
                 subject="",
@@ -293,23 +343,24 @@ def build_items(user):
             Reservation.Status.CANCELLED,
         ])
         .select_related("reservation__customer__profile")
-        .order_by("return_date")[:10]
+        .order_by("return_date")[:MOST]
     )
     for it in overdue_items:
         days_late = (today - it.return_date).days
         # From the 7th day overdue the gown can be reported as not returned (reservations/not_returned.py): said as a new entry, on the booking.
         report = not_returned.can_report(it, today)
+        # (the return date is part of the key: a date moved later that is missed again is a new notification)
+        key = f"overdue:{it.id}:{it.return_date:%Y-%m-%d}"
         items.append(_item(
-            key=f"overdue:{it.id}:report" if report else f"overdue:{it.id}",
+            key=f"{key}:report" if report else key,
             kind="overdue",
             level="critical",
             actor=it.gown_name,
             text=(f"is {days_late} days overdue and can be reported as not returned:" if report
                   else f"is {days_late} day{'s' if days_late != 1 else ''} overdue for return from"),
             subject=it.reservation.display_customer_name,
-            module="Schedule",
-            url=(_searchable("arabela_admin:active_reservations", it.reservation.reference_code) if report
-                 else reverse("arabela_admin:rental_schedule")),
+            module="Reservations",
+            url=_booking_url(it.reservation, open_gown=True),
             when=it.return_date,
             # A plain date has no time; midnight is close enough for ordering, and the
             # sort only ever calls .timestamp() on each key in isolation.
@@ -347,7 +398,7 @@ def build_items(user):
         .exclude(stage__in=[ReservationItem.Stage.PICKUP, ReservationItem.Stage.CANCELLED])
         .values_list("reservation_id", flat=True)
     )
-    for reservation_id, group in list(late_by_booking.items())[:10]:
+    for reservation_id, group in list(late_by_booking.items())[:MOST]:
         reservation = group[0].reservation
         count = len(group)
         first_day = group[0].rental_date
@@ -356,7 +407,7 @@ def build_items(user):
         if event_over_by > 0 and reservation_id not in partly_out:
             plural = "s" if event_over_by != 1 else ""
             items.append(_item(
-                key=f"late_pickup:{reservation_id}:decide",
+                key=f"late_pickup:{reservation_id}:{first_day:%Y-%m-%d}:decide",
                 kind="late_pickup",
                 level="critical",
                 actor=reservation.display_customer_name,
@@ -371,7 +422,7 @@ def build_items(user):
             continue
         gowns = group[0].gown_name if count == 1 else f"{group[0].gown_name} and {count - 1} more"
         items.append(_item(
-            key=f"late_pickup:{reservation_id}",
+            key=f"late_pickup:{reservation_id}:{first_day:%Y-%m-%d}",
             kind="late_pickup",
             level="warning",
             actor=gowns,
@@ -390,21 +441,21 @@ def build_items(user):
         ReservationItem.objects.filter(
             stage=ReservationItem.Stage.PICKUP, rental_date=today, reservation__status__in=_SCHEDULED_STATUSES,
         ).order_by("id").values_list("reservation_id", flat=True)
-    ))[:10]
+    ))[:MOST]
     if due_today_ids:
         for reservation in Reservation.objects.filter(id__in=due_today_ids).select_related("customer__profile").prefetch_related(
                 "items", "payments", "deductions", "receipt_records"):
             balance = reservation_ledger.statement(reservation, today).balance_due
             if balance > 0:
                 items.append(_item(
-                    key=f"payment:balance:{reservation.id}",
+                    key=f"payment:balance:{reservation.id}:{today:%Y-%m-%d}",
                     kind="payment",
                     level="warning",
                     actor=reservation.display_customer_name,
                     text=f"picks up today and still has {reservation_ledger.peso(balance)} to pay. Record it in Payments:",
                     subject=reservation.reference_code,
                     module="Payments",
-                    url=reverse("arabela_admin:payments") + "?" + urlencode({"open": reservation.id}),
+                    url=_payments_url(reservation.id),
                     when=today,
                     sort=datetime.combine(today, time.min),
                 ))
@@ -412,12 +463,12 @@ def build_items(user):
     # --- Online payments that need a person ----------------------------------------------------------------------------------------------
     # Money that arrived on PayMongo's page with no booking behind it, or a refund that did not go through (PaymentAttempt.needs_a_look). It stays
     # until someone sends it back or marks it handled on the Payments page's Online payments tab.
-    for attempt in PaymentAttempt.objects.filter(PaymentAttempt.attention_filter()).order_by("-created_at")[:10]:
+    for attempt in PaymentAttempt.objects.filter(PaymentAttempt.attention_filter()).order_by("-created_at")[:MOST]:
         refund_failed = attempt.status == PaymentAttempt.Status.REFUNDED
         existing = attempt.source == PaymentAttempt.Source.SHOP or attempt.date_change_id          # the booking was there already
         unmade = "paid online but the payment is not recorded yet:" if existing else "paid online but has no booking yet:"
         items.append(_item(
-            key=f"online:{attempt.id}",
+            key=f"online:{attempt.id}:refund" if refund_failed else f"online:{attempt.id}",
             kind="payment",
             level="warning",
             actor=attempt.customer_name or "A customer",
@@ -435,7 +486,9 @@ def build_items(user):
     failed_returns = (
         Payment.objects.filter(direction=Payment.Direction.OUT, provider__in=gateway.PROVIDERS, status=Payment.Status.VOID, voided_by_name__in=list(gateway.LABELS.values()),
                                voided_at__gte=timezone.now() - timedelta(days=30))
-        .select_related("reservation__customer__profile").order_by("-voided_at")[:5]
+        .select_related("reservation__customer__profile")
+        .prefetch_related("reservation__items", "reservation__payments", "reservation__deductions", "reservation__receipt_records")
+        .order_by("-voided_at")[:20]
     )
     for failed in failed_returns:
         reservation = failed.reservation
@@ -449,7 +502,7 @@ def build_items(user):
             text=f"has a deposit {gateway.label()} could not send back automatically. Hand it back for",
             subject=reservation.reference_code,
             module="Payments",
-            url=reverse("arabela_admin:payments") + "?" + urlencode({"open": reservation.id}),
+            url=_payments_url(reservation.id),
             when=failed.voided_at,
             sort=failed.voided_at,
         ))
@@ -458,7 +511,7 @@ def build_items(user):
     recent = timezone.now() - timedelta(days=3)
     finished = (
         DateChangeRequest.objects.filter(status__in=(DateChangeRequest.Status.APPLIED, DateChangeRequest.Status.EXPIRED), finished_at__gte=recent)
-        .select_related("reservation__customer__profile", "item", "payment").order_by("-finished_at")[:10]
+        .select_related("reservation__customer__profile", "item", "payment").prefetch_related("reservation__items").order_by("-finished_at")[:MOST]
     )
     for row in finished:
         paid = row.status == DateChangeRequest.Status.APPLIED
@@ -466,14 +519,15 @@ def build_items(user):
             continue                                       # cash taken at the counter: staff did that themselves
         reservation = row.reservation
         items.append(_item(
-            key=f"datereq:{row.id}",
+            key=f"datereq:{row.id}:{row.status}",
             kind="payment",
             level="info" if paid else "warning",
+            news=paid,
             actor=reservation.display_customer_name,
             text=(f"paid ₱{row.amount:,.2f}: the new dates are saved on" if paid else f"did not pay ₱{row.amount:,.2f} in time: the old dates stay on"),
             subject=reservation.reference_code,
             module="Active Reservations",
-            url=reverse("arabela_admin:active_reservations") + "?" + urlencode({"search": reservation.reference_code}),
+            url=_booking_url(reservation),
             when=row.finished_at,
             sort=row.finished_at,
         ))
@@ -485,7 +539,7 @@ def build_items(user):
               updated_at__gte=timezone.now() - timedelta(days=60))
             | Q(status__in=_SCHEDULED_STATUSES, items__rental_dropped=True),
             reviewed_at__isnull=False, payments__isnull=False)
-        .distinct().select_related("customer__profile").prefetch_related("items", "payments", "deductions", "receipt_records")[:20]
+        .distinct().select_related("customer__profile").prefetch_related("items", "payments", "deductions", "receipt_records")[:MOST]
     )
     for reservation in owed_back:
         statement = reservation_ledger.statement(reservation)
@@ -495,7 +549,7 @@ def build_items(user):
             continue
         when = reservation.updated_at if cancelled else max(i.updated_at for i in reservation.items.all() if i.rental_dropped)
         items.append(_item(
-            key=f"{'overback' if cancelled else 'rentalback'}:{reservation.id}",
+            key=f"{'overback' if cancelled else 'rentalback'}:{reservation.id}:{back:.2f}",
             kind="payment",
             level="warning",
             actor=reservation.display_customer_name,
@@ -503,7 +557,7 @@ def build_items(user):
                   else f"is owed ₱{back:,.2f} back (rental of a cancelled gown) on"),
             subject=reservation.reference_code,
             module="Payments",
-            url=reverse("arabela_admin:payments") + "?" + urlencode({"open": reservation.id}),
+            url=_payments_url(reservation.id),
             when=when,
             sort=when,
         ))
@@ -532,13 +586,13 @@ def build_items(user):
         what = "pickup" if it.stage == ReservationItem.Stage.PICKUP else "return"
         day = it.rental_date if what == "pickup" else it.return_date
         call_groups.setdefault((it.reservation_id, what, day), []).append(it)
-    for (reservation_id, what, day), group in list(call_groups.items())[:10]:
+    for (reservation_id, what, day), group in list(call_groups.items())[:MOST]:
         reservation = group[0].reservation
         when_text = "today" if day == today else "tomorrow"
         gowns = group[0].gown_name if len(group) == 1 else f"{group[0].gown_name} and {len(group) - 1} more"
         phone = reservation.phone or "no phone on file"
         items.append(_item(
-            key=f"call:{what}:{reservation_id}:{day.isoformat()}",
+            key=f"call:{what}:{reservation_id}:{day.isoformat()}" + (":today" if day == today else ""),
             kind="call",
             level="warning" if day == today else "info",
             actor=f"Call {reservation.display_customer_name} ({phone}):",
@@ -553,12 +607,12 @@ def build_items(user):
     # --- Inventory needing attention ----------------------------------------------
     for g in (
         Gown.objects.filter(status=Gown.Status.OUT_OF_STOCK)
-        .order_by("-updated_at")[:6]
+        .order_by("-updated_at")[:MOST]
     ):
         items.append(_item(
             key=f"inventory:{g.id}",
             kind="inventory",
-            level="critical",
+            level="info",
             actor=g.gown_id,
             text="is marked",
             subject=g.status,
@@ -576,29 +630,31 @@ def build_items(user):
         CancellationRecord.objects.filter(
             Q(asked_at__isnull=False, decision="", reservation__status=Reservation.Status.CANCELLED)
             | Q(by=CancellationRecord.By.CUSTOMER, cancelled_at__gte=recently))
-        .select_related("reservation__customer__profile").order_by("-cancelled_at", "-id")[:60])
-    for record in [r for r in cancellations if r.waiting][:10]:
+        .select_related("reservation__customer__profile").order_by("-cancelled_at", "-id")[:MOST * 2])
+    for record in [r for r in cancellations if r.waiting][:MOST]:
         booking = record.reservation
         items.append(_item(
             key=f"depositask:{booking.id}",
             kind="payment",
             level="warning",
+            news=True,
             actor=booking.display_customer_name,
             text="asks for the security deposit back on",
             subject=booking.reference_code,
             module="Payments",
-            url=reverse("arabela_admin:payments") + "?" + urlencode({"open": booking.id}),
+            url=_payments_url(booking.id),
             when=record.asked_at,
             sort=record.asked_at,
         ))
     # (a booking with a request is heard of as the request above, and once it is answered it is done)
     for record in [r for r in cancellations if r.by == CancellationRecord.By.CUSTOMER and r.cancelled_at >= recently
-                   and r.asked_at is None][:10]:
+                   and r.asked_at is None][:MOST]:
         booking = record.reservation
         items.append(_item(
             key=f"cancelled:{booking.id}",
             kind="reservation",
             level="info",
+            news=True,
             actor=booking.display_customer_name,
             text=f"cancelled ({record.get_reason_display().lower()}):",
             subject=booking.reference_code,
@@ -610,25 +666,28 @@ def build_items(user):
 
     # --- A customer changed a gown on the website (reservations/gown_changes.py): prepare the new one. Three days. -------------------
     for change in (GownChange.objects.filter(by=GownChange.By.CUSTOMER, created_at__gte=recently)
-                   .select_related("reservation__customer__profile").order_by("-created_at", "-id")[:10]):
+                   .select_related("reservation__customer__profile").prefetch_related("reservation__items").order_by("-created_at", "-id")[:MOST]):
         booking = change.reservation
         items.append(_item(
             key=f"gownchange:{change.id}",
             kind="reservation",
             level="info",
+            news=True,
             actor=booking.display_customer_name,
             text=f"changed to {change.new_gown_name} on",
             subject=booking.reference_code,
             module="Reservations",
-            url=_searchable("arabela_admin:active_reservations", booking.reference_code),
+            url=_booking_url(booking),
             when=change.created_at,
             sort=change.created_at,
         ))
 
+    items.extend(_online_news())
+
     # --- Flagged customers ---------------------------------------------------------
     for p in (
         UserProfile.objects.filter(is_flagged=True)
-        .select_related("user")[:6]
+        .select_related("user")[:MOST]
     ):
         items.append(_item(
             key=f"customer:{p.user_id}",
@@ -661,7 +720,7 @@ def build_items(user):
             role__in=[UserProfile.Role.MANAGER, UserProfile.Role.STAFF],
             user__is_staff=True,
             user__is_active=False,
-        ).select_related("user")[:5]
+        ).select_related("user")[:MOST]
         for p in inactive_staff:
             items.append(_item(
                 key=f"staff:{p.user_id}",
@@ -703,14 +762,94 @@ def build_items(user):
                 sort=row.created_at,
             ))
 
-    # Critical first, then newest -- an overdue gown should never sit below a routine
-    # approval just because the approval happens to be more recent.
+    # What customers just did comes first, newest on top. Then the shop's work, critical first, then newest. What staff caused themselves is last.
     level_rank = {"critical": 0, "warning": 1, "info": 2}
-    items.sort(key=lambda n: (
-        level_rank.get(n["level"], 3),
-        -(n["sort"].timestamp() if n["sort"] is not None else 0),
-    ))
+
+    def order(n):
+        group = 2 if n["kind"] in SILENT_KINDS else (0 if n["news"] else 1)
+        return (group, 0 if group == 0 else level_rank.get(n["level"], 3), -(n["sort"].timestamp() if n["sort"] is not None else 0))
+
+    items.sort(key=order)
+    return _unread(user, items)
+
+
+def _online_news():
+    """A booking a customer paid for online (it is saved as Confirmed, so no other entry announces it), and money a customer paid online on a
+    booking they already had. Only the customer's own online payments: staff know about what they took at the counter."""
+    since = max(ONLINE_NEWS_SINCE, timezone.now() - NEWS_FOR)
+    attempts = (
+        PaymentAttempt.objects.filter(source=PaymentAttempt.Source.ONLINE, status=PaymentAttempt.Status.BOOKED, date_change__isnull=True,
+                                      reservation__isnull=False, finished_at__gte=since)
+        .select_related("reservation__customer__profile").prefetch_related("reservation__items").order_by("-finished_at", "-id")[:MOST]
+    )
+    items = []
+    for attempt in attempts:
+        payload = attempt.payload or {}
+        if payload.get("date_change"):
+            continue                                            # said as a date change request
+        booking = attempt.reservation
+        paid = reservation_ledger.peso(attempt.paid_amount or attempt.amount)
+        common = {"level": "info", "news": True, "actor": booking.display_customer_name, "subject": booking.reference_code,
+                  "when": attempt.finished_at, "sort": attempt.finished_at}
+        if payload.get("booking_balance"):
+            items.append(_item(key=f"paidonline:{attempt.id}", kind="payment", text=f"paid {paid} online on", module="Payments",
+                               url=_payments_url(booking.id), **common))
+        elif booking.status in _SCHEDULED_STATUSES and not _why_not_listed(booking):
+            # (one cancelled or finished since is told by its own entry, or needs nothing)
+            gowns = sorted(booking.items.all(), key=lambda i: i.id)
+            what = "a gown" if not gowns else gowns[0].gown_name + (f" and {len(gowns) - 1} more" if len(gowns) > 1 else "")
+            items.append(_item(key=f"newbooking:{booking.id}", kind="reservation", text=f"booked {what} and paid {paid} online:",
+                               module="Reservations", url=_booking_url(booking), **common))
     return items
+
+
+def _guard():
+    """A savepoint when already inside a transaction, so a failed question about clicks cannot spoil the page's own work."""
+    return transaction.atomic() if connection.in_atomic_block else nullcontext()
+
+
+def _unread(user, items):
+    """`items` without the ones this account has clicked. If the table for that is not there yet (the database update not run), nothing is hidden
+    and the page still works. A click on a condition that is over (STATE_PREFIXES) is forgotten, so it is told again if it comes back."""
+    keys = {n["key"] for n in items}
+    wanted = Q(key__in=keys)
+    for prefix in STATE_PREFIXES:
+        wanted |= Q(key__startswith=prefix)
+    try:
+        with _guard():
+            clicked = set(NotificationRead.objects.filter(wanted, user=user).values_list("key", flat=True))
+            over = [key for key in clicked if key.startswith(STATE_PREFIXES) and key not in keys]
+            if over:
+                NotificationRead.objects.filter(user=user, key__in=over).delete()
+    except DatabaseError as exc:
+        if "read" not in _warned:
+            _warned.add("read")
+            logger.warning("Clicked notifications cannot be read (run: python manage.py migrate accounts): %s", exc)
+        return items
+    return [n for n in items if n["key"] not in clicked]
+
+
+class NotReady(Exception):
+    """The database has no table for clicked notifications yet."""
+
+
+def valid_keys(keys):
+    """The keys of one "mark as read" request, without repeats, or None when it is not a proper list of notification keys."""
+    if not isinstance(keys, list) or not 0 < len(keys) <= READ_AT_ONCE:
+        return None
+    if not all(isinstance(key, str) and len(key) <= KEY_MAX and KEY_PATTERN.fullmatch(key) for key in keys):
+        return None
+    return list(dict.fromkeys(keys))
+
+
+def mark_read(user, keys):
+    """This account clicked (or cleared) these notifications: they leave its bell. Saying it twice is harmless. Raises NotReady."""
+    try:
+        with _guard():
+            NotificationRead.objects.bulk_create([NotificationRead(user=user, key=key) for key in keys], ignore_conflicts=True)
+    except DatabaseError as exc:
+        logger.warning("A clicked notification could not be saved (run: python manage.py migrate accounts): %s", exc)
+        raise NotReady() from exc
 
 
 def feed_version(items):

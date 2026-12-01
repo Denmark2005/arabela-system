@@ -5,7 +5,7 @@ notification to filter) and the full list.
 {% endcomment %}<div class="px-2 pr-14">
   <p class="mb-5 text-sm text-gray-500 dark:text-gray-400">
     {% if admin_notification_count %}
-      Most urgent first. Click one to open the page where you act on it.
+      What customers just did comes first. Click one to open it: it then leaves your list.
     {% else %}
       Nothing is waiting on you right now.
     {% endif %}
@@ -18,6 +18,7 @@ notification to filter) and the full list.
   <span class="rounded-full bg-error-50 px-3 py-1 text-xs font-semibold text-error-700 dark:bg-error-500/15 dark:text-error-500">{{ admin_notification_urgent }} urgent</span>
   {% endif %}
   <span class="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-400">{{ admin_notification_count }} total</span>
+  <button type="button" class="anf-readall anf-readall--inline" data-notif-action="read-all">Mark all as read</button>
 </div>
 
 {% if admin_notification_groups|length > 1 %}
