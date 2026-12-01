@@ -22,6 +22,7 @@ from .new_booking import (
 from .monitoring import (
     gown_board_redirect_view,
     gown_monitoring_view,
+    gown_put_back_view,
     reservation_item_ready_view,
     reservation_item_unready_view,
 )
@@ -210,6 +211,7 @@ urlpatterns = [
     path("api/gowns/<int:gown_id>/delete/", gown_delete_view, name="gown_delete"),
     path("api/gowns/<int:gown_id>/photo/", gown_photo_update_view, name="gown_photo_update"),
     path("api/gowns/<int:gown_id>/block-dates/", gown_block_create_view, name="gown_block_create"),
+    path("api/gowns/<int:gown_id>/put-back/", gown_put_back_view, name="gown_put_back"),
     path("api/gown-blocks/<int:block_id>/delete/", gown_block_delete_view, name="gown_block_delete"),
     path("api/gown-blocks/<int:block_id>/release-preview/", gown_block_release_preview_view, name="gown_block_release_preview"),
     path("api/reservations/<int:pk>/approve/", reservation_approve_view, name="reservation_approve"),

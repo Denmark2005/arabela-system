@@ -1,10 +1,13 @@
-"""Gown Monitoring (Inventory Management): what to prepare for pick-up and what is coming back, on the days chosen; the Ready mark and the customer's
-news; the old Gown Board address; and the customer's own pages saying "Ready" only once staff marked it.
+"""Gown Monitoring (Inventory Management): what to prepare for pick-up, what is coming back and what is blocked, on the days chosen; the Ready mark and
+the customer's news; releasing and blocking dates and putting a gown back; the old Gown Board address; and the customer's own pages saying "Ready" only
+once staff marked it.
 
 The money and booking rules are tested where they live (Active Reservations, the ledger); here: that the page lists the right gowns under the right
 status, says why a gown can't be ready, never lets a gown be marked ready wrongly, tells the customer once, and stays safe and quick."""
+import json
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -16,10 +19,10 @@ from django.utils import timezone
 
 from accounts.models import AuditLog, CustomerMessage, UserProfile
 from arabela_admin import dashboard_money
-from arabela_admin.monitoring import gown_problems, prepare_rows, return_rows, selection_for
+from arabela_admin.monitoring import blocked_rows, coming_up_rows, gown_problems, prepare_rows, return_rows, selection_for
 from arabela_admin.tests import _make_gown
 from gowns.models import Gown, GownUnavailability
-from reservations import reminders
+from reservations import not_returned, reminders
 from reservations.models import Reservation, ReservationItem
 from reservations.test_ledger import make_booking
 
@@ -252,50 +255,336 @@ class ForReturnTests(Base):
         self.assertEqual(ids({"when": "tomorrow"}), [(tomorrow.pk, "due")])
         self.assertEqual(ids({"when": "next3"}), [(today.pk, "due"), (tomorrow.pk, "due")])
 
-    def test_a_returned_gown_is_cleaning_until_its_rest_days_end(self):
-        item = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
-        self.rest_block(item, 1, 5)
-        until = f"{self.day(5):%b} {self.day(5).day}"
-        for params in ({}, {"when": "tomorrow"}, {"date": self.day(5).isoformat()}):
-            with self.subTest(params=params):
-                [row] = self.lines("return", **params)
-                self.assertEqual((row["status"], row["detail"], row["date_label"]), ("cleaning", f"Resting until {until}", "Returned"))
-        self.assertEqual(self.lines("return", date=self.day(6).isoformat()), [])
-
-    def test_released_rest_days_take_it_off_the_list(self):
-        item = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
-        self.rest_block(item, 1, 5).delete()
-        self.assertEqual(self.lines("return"), [])
-
-    def test_a_gown_returned_needing_repair_stays_until_it_is_fixed(self):
-        gown = self.gown(condition=Gown.Condition.NEEDS_REPAIR, status=Gown.Status.OUT_OF_STOCK)
-        item = self.book(-20, -12, S.RETURNED, gown=gown, returned_on=-12)
-        ReservationItem.objects.filter(pk=item.pk).update(return_condition=ReservationItem.ReturnCondition.NEEDS_REPAIR)
-        self.rest_block(item, -11, -7)
-        [row] = self.lines("return")
-        self.assertEqual((row["status"], row["detail"]), ("cleaning", "Needs repair"))
-        self.assertEqual(self.lines("return", when="tomorrow"), [])                            # a repair is a fact about now, not a date
-        Gown.objects.filter(pk=gown.pk).update(condition=Gown.Condition.GOOD, status=Gown.Status.AVAILABLE)
-        self.assertEqual(self.lines("return"), [])
-
-    def test_late_first_then_due_then_repair_then_resting(self):
+    def test_gowns_that_are_back_are_not_listed_here(self):
         resting = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0, name="Rest")
         self.rest_block(resting, 1, 5)
-        gown = self.gown(condition=Gown.Condition.NEEDS_REPAIR)
+        gown = self.gown(condition=Gown.Condition.NEEDS_REPAIR, status=Gown.Status.OUT_OF_STOCK)
         broken = self.book(-5, -1, S.RETURNED, gown=gown, returned_on=-1, name="Broke")
         ReservationItem.objects.filter(pk=broken.pk).update(return_condition=ReservationItem.ReturnCondition.NEEDS_REPAIR)
         due = self.book(-3, 0, S.RESERVED, name="Due")
         late = self.book(-9, -2, S.RESERVED, name="Late")
         later = self.book(-12, -6, S.RESERVED, name="Later")
-        self.assertEqual([r["id"] for r in self.lines("return")], [later.pk, late.pk, due.pk, broken.pk, resting.pk])
+        self.assertEqual([r["id"] for r in self.lines("return")], [later.pk, late.pk, due.pk])
+        self.assertEqual({r["booking_url"] for r in self.lines("return")},
+                         {f'{reverse("arabela_admin:active_reservations")}?search={i.reservation.reference_code}' for i in (due, late, later)})
 
-    def test_a_finished_booking_opens_in_reservation_records_a_running_one_in_active_reservations(self):
+
+class BlockedBase(Base):
+    def blocked(self, **params):
+        return blocked_rows(selection_for(params, self.today), self.today, {})
+
+    def coming(self, **params):
+        return coming_up_rows(selection_for(params, self.today), self.today, {})
+
+    def manual(self, gown, start, end, reason=GownUnavailability.Reason.CLEANING, note=""):
+        return GownUnavailability.objects.create(gown=gown, start_date=self.day(start), end_date=self.day(end), reason=reason, note=note)
+
+    def short(self, offset):
+        day = self.day(offset)
+        return f"{day:%b} {day.day}" + ("" if day.year == self.today.year else f", {day.year}")
+
+    def damaged(self, *, status=Gown.Status.OUT_OF_STOCK, back=-1, name="Dina Broke"):
+        """A gown that came back damaged: (gown, booking line)."""
+        gown = self.gown(condition=Gown.Condition.NEEDS_REPAIR, status=status, last_returned_at=self.day(back))
+        item = self.book(back - 4, back, S.RETURNED, gown=gown, returned_on=back, name=name)
+        ReservationItem.objects.filter(pk=item.pk).update(return_condition=ReservationItem.ReturnCondition.NEEDS_REPAIR)
+        return gown, item
+
+    def lost(self):
+        """A gown reported as not returned: (gown, booking line)."""
+        gown = self.gown(status=Gown.Status.RESERVED)
+        item = self.book(-14, -10, S.RESERVED, gown=gown, name="Lora Gone")
+        not_returned.report(item.pk, Decimal("5000"), block=False, note="", user=self.staff)
+        gown.refresh_from_db()
+        return gown, item
+
+
+class BlockedListTests(BlockedBase):
+    def test_the_rest_days_of_a_gown_just_returned_are_listed_from_the_day_it_is_back(self):
+        item = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0, name="Rest Rita")
+        block = self.rest_block(item, 1, 5)
+        for params in ({}, {"when": "tomorrow"}, {"date": self.day(5).isoformat()}):
+            with self.subTest(params=params):
+                [row] = self.blocked(**params)
+                self.assertEqual((row["key"], row["kind"], row["status_word"], row["date_text"], row["detail"]),
+                                 (f"block-{block.pk}", "rest", "Resting", f"{self.short(1)} – {self.short(5)}", "Rest days after this rental"))
+                self.assertEqual((row["customer"], row["booking"], row["from_sub"]),
+                                 ("Rest Rita", item.reservation.reference_code, f"Returned {self.short(0)}"))
+                self.assertEqual(self.coming(**params), [])                                              # one line, never two
+        self.assertEqual(self.blocked()[0]["date_sub"], "5 days · starts tomorrow")
+        self.assertEqual(self.blocked()[0]["booking_url"], f'{reverse("arabela_admin:reservation_records")}?search={item.reservation.reference_code}')
+        self.assertEqual(self.blocked(date=self.day(6).isoformat()), [])
+
+    def test_the_rest_days_of_a_gown_still_booked_are_coming_up_until_their_day(self):
+        item = self.book(3, 6, gown=self.gown(), name="Bea Booked")
+        self.rest_block(item, 7, 11)
+        self.assertEqual(self.blocked(), [])
+        [row] = self.coming()
+        self.assertEqual((row["kind"], row["date_label"], row["date_text"], row["date_sub"]),
+                         ("rest", "Upcoming", f"{self.short(7)} – {self.short(11)}", "5 days · starts in 7 days"))
+        self.assertEqual(row["from_sub"], f"Pick-up {self.short(3)}, back {self.short(6)}")
+        self.assertEqual(row["booking_url"], f'{reverse("arabela_admin:active_reservations")}?search={item.reservation.reference_code}')
+        self.assertEqual([r["kind"] for r in self.blocked(date=self.day(8).isoformat())], ["rest"])
+        self.assertEqual(self.coming(date=self.day(8).isoformat()), [])
+
+    def test_a_waiting_booking_and_a_gown_still_out_say_so(self):
+        waiting = self.book(2, 4, gown=self.gown(), name="Wanda Waiting")
+        Reservation.objects.filter(pk=waiting.reservation_id).update(status=Reservation.Status.PENDING)
+        self.rest_block(waiting, 5, 9)
+        out = self.book(-3, 1, S.RESERVED, gown=self.gown(), name="Oto Out")
+        self.rest_block(out, 2, 6)
+        rows = {r["customer"]: r for r in self.coming()}
+        self.assertTrue(rows["Wanda Waiting"]["from_sub"].endswith("(waiting for approval)"))
+        self.assertIn(reverse("arabela_admin:pending_approval"), rows["Wanda Waiting"]["booking_url"])
+        self.assertEqual(rows["Oto Out"]["from_sub"], f"Due back {self.short(1)}")
+        self.assertEqual({r["reason"] for r in rows.values()}, {"Rest days"})                           # what the Release question calls them
+        missed = self.book(-2, 1, gown=self.gown(), name="Mimi Missed")
+        self.rest_block(missed, 2, 6)
+        self.assertEqual(next(r for r in self.coming() if r["customer"] == "Mimi Missed")["from_sub"], f"Not picked up: pick-up was {self.short(-2)}")
+
+    def test_staff_blocks_are_listed_with_their_reason_and_note(self):
+        gown, other = self.gown(), self.gown()
+        block = self.manual(gown, -1, 2, GownUnavailability.Reason.REPAIR, "Zip is broken")
+        self.manual(other, 5, 6, GownUnavailability.Reason.ALTERATION)
+        self.manual(self.gown(), -9, -2)                                                            # over: history
+        [row] = self.blocked()
+        self.assertEqual((row["key"], row["kind"], row["status_word"], row["from_title"], row["detail"], row["date_sub"], row["date_label"]),
+                         (f"block-{block.pk}", "repair", "Repair", "Added by staff", "Zip is broken", "4 days · ends in 2 days", "Blocked"))
+        self.assertEqual((row["release_url"], row["preview_url"]),
+                         (reverse("arabela_admin:gown_block_delete", args=[block.pk]), reverse("arabela_admin:gown_block_release_preview", args=[block.pk])))
+        self.assertEqual([(r["kind"], r["status_word"]) for r in self.coming()], [("alteration", "Alteration")])
+
+    def test_a_gown_that_came_back_damaged_is_listed_once_until_it_is_repaired(self):
+        gown, item = self.damaged()
+        self.rest_block(item, 0, 4)                                                                 # its rest days change nothing while it is off
+        for params in ({}, {"date": self.day(30).isoformat()}):
+            [row] = self.blocked(**params)
+            self.assertEqual((row["key"], row["kind"], row["status_word"], row["date_text"], row["date_sub"], row["customer"], row["detail"]),
+                             (f"gown-{gown.pk}", "needsrepair", "Needs repair", "No end date", "Until repaired", "Dina Broke", "Customers can’t book it"))
+        self.assertEqual((row["from_sub"], row["back_action"], row["back_url"], row["release_url"]),
+                         (f"Came back damaged {self.short(-1)}", "repaired", reverse("arabela_admin:gown_put_back", args=[gown.pk]), ""))
+        self.assertEqual(self.coming(), [])
+
+    def test_needs_repair_set_by_hand_and_out_of_stock_say_where_they_come_from(self):
+        shown = self.gown(condition=Gown.Condition.NEEDS_REPAIR)                                    # still Available: the website still offers it
+        out = self.gown(status=Gown.Status.OUT_OF_STOCK)
+        rows = {r["gown_id"]: r for r in self.blocked()}
+        self.assertEqual((rows[shown.pk]["from_title"], rows[shown.pk]["detail"], rows[shown.pk]["date_label"]),
+                         ("Marked by staff", "Customers can still book it", "Condition"))
+        self.assertEqual((rows[out.pk]["kind"], rows[out.pk]["from_title"], rows[out.pk]["back_action"], rows[out.pk]["detail"]),
+                         ("out", "Marked Out-of-Stock", "available", "Customers can’t book it"))
+
+    def test_a_gown_needing_repair_that_can_still_be_booked_keeps_showing_its_rest_days(self):
+        gown, item = self.damaged(status=Gown.Status.AVAILABLE, back=0)
+        self.rest_block(item, 1, 5)
+        self.assertEqual([(r["kind"], r["detail"]) for r in self.blocked()],
+                         [("needsrepair", "Customers can still book it"), ("rest", "Rest days after this rental")])
+
+    def test_an_old_damaged_return_is_not_blamed_after_a_later_return(self):
+        gown, _ = self.damaged(back=-30)
+        Gown.objects.filter(pk=gown.pk).update(last_returned_at=self.day(-3))
+        [row] = self.blocked()
+        self.assertEqual((row["customer"], row["from_title"]), ("", "Marked by staff"))
+
+    def test_a_gown_reported_not_returned_has_no_button_and_opens_rental_history(self):
+        gown, item = self.lost()
+        [row] = self.blocked()
+        self.assertEqual((row["kind"], row["status_word"], row["customer"], row["back_url"], row["release_url"]),
+                         ("lost", "Not returned", "Lora Gone", "", ""))
+        self.assertEqual(row["booking_url"], f'{reverse("arabela_admin:rental_history")}?q={item.reservation.reference_code}')
+
+    def test_the_order_is_repairs_then_staff_blocks_then_rest_days_then_off_the_website(self):
+        resting = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
+        self.rest_block(resting, 1, 5)
+        self.gown(status=Gown.Status.OUT_OF_STOCK)
+        self.lost()
+        self.manual(self.gown(), 0, 3, GownUnavailability.Reason.OTHER)
+        self.manual(self.gown(), 0, 1, GownUnavailability.Reason.REPAIR)
+        self.damaged()
+        self.assertEqual([r["kind"] for r in self.blocked()], ["needsrepair", "repair", "other", "rest", "lost", "out"])
+
+    def test_released_rest_days_leave_the_list(self):
+        item = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
+        block = self.rest_block(item, 1, 5)
+        self.assertEqual(self.client.post(reverse("arabela_admin:gown_block_delete", args=[block.pk])).status_code, 200)
+        self.assertEqual((self.blocked(), self.coming()), ([], []))
+
+
+class PutBackTests(BlockedBase):
+    def press(self, gown, action, **kw):
+        return self.client.post(reverse("arabela_admin:gown_put_back", args=[gown.pk]), data=json.dumps({"action": action}),
+                                content_type="application/json", **kw)
+
+    def state(self, gown):
+        gown.refresh_from_db()
+        return gown.status, gown.condition
+
+    def test_marking_repaired_makes_it_good_and_puts_it_back_with_one_press(self):
+        gown, _ = self.damaged()
+        response = self.press(gown, "repaired")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.state(gown), (Gown.Status.AVAILABLE, Gown.Condition.GOOD))
+        self.assertEqual(response.json()["message"], f"{gown.name} ({gown.gown_id}) is marked repaired.")
+        self.assertEqual(self.blocked(), [])
+        line = AuditLog.objects.get(action="gown.put_back")
+        self.assertIn(f"marked as repaired gown {gown.gown_id} ({gown.name})", line.summary)
+        self.assertEqual(self.press(gown, "repaired").status_code, 409)                            # a second press, or a second person
+        self.assertEqual(AuditLog.objects.filter(action="gown.put_back").count(), 1)
+
+    def test_a_booked_gown_goes_back_as_reserved_a_waiting_one_as_available(self):
+        for status, expected in ((Reservation.Status.CONFIRMED, Gown.Status.RESERVED), (Reservation.Status.PENDING, Gown.Status.AVAILABLE),
+                                 (Reservation.Status.CANCELLED, Gown.Status.AVAILABLE)):
+            with self.subTest(booking=status):
+                gown = self.gown(status=Gown.Status.OUT_OF_STOCK)
+                item = self.book(5, 8, gown=gown)
+                Reservation.objects.filter(pk=item.reservation_id).update(status=status)
+                response = self.press(gown, "available")
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(self.state(gown)[0], expected)
+                self.assertEqual("shows as Reserved" in response.json()["message"], expected == Gown.Status.RESERVED)
+
+    def test_repairing_a_gown_that_stayed_on_the_website_changes_only_its_condition(self):
+        gown = self.gown(condition=Gown.Condition.NEEDS_REPAIR)
+        self.assertEqual(self.press(gown, "repaired").status_code, 200)
+        self.assertEqual(self.state(gown), (Gown.Status.AVAILABLE, Gown.Condition.GOOD))
+
+    def test_days_still_blocked_are_said_and_left_as_they_are(self):
+        gown, item = self.damaged()
+        block = self.rest_block(item, -1, 3)
+        message = self.press(gown, "repaired").json()["message"]
+        self.assertIn(f"It is still blocked until {self.short(3)} (rest days). Release those days if it is ready.", message)
+        self.assertTrue(GownUnavailability.objects.filter(pk=block.pk).exists())
+
+    def test_what_is_refused(self):
+        broken, _ = self.damaged()
+        lost, _ = self.lost()
+        good = self.gown()
+        for gown, action, code, words in ((broken, "available", 409, "needs repair"), (good, "available", 409, "no longer Out-of-Stock"),
+                                          (good, "repaired", 409, "no longer marked"), (lost, "available", 409, "Gown came back"),
+                                          (lost, "repaired", 409, "Gown came back"), (broken, "sell", 400, "Choose")):
+            with self.subTest(gown=gown.gown_id, action=action):
+                before = self.state(gown)
+                response = self.press(gown, action)
+                self.assertEqual(response.status_code, code, response.content)
+                self.assertIn(words, response.json()["error"])
+                self.assertEqual(self.state(gown), before)
+        url = reverse("arabela_admin:gown_put_back", args=[broken.pk])
+        for body in (b"", b"nonsense", b"[1]"):
+            self.assertEqual(self.client.post(url, data=body, content_type="application/json").status_code, 400)
+        self.assertEqual(self.client.post(reverse("arabela_admin:gown_put_back", args=[999999]), data='{"action": "available"}',
+                                          content_type="application/json").status_code, 404)
+
+    def test_only_staff_by_post_with_the_page_token(self):
+        gown, _ = self.damaged()
+        url = reverse("arabela_admin:gown_put_back", args=[gown.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        for who in (None, self.customer):
+            self.client.logout()
+            if who:
+                self.client.force_login(who)
+            self.assertEqual(self.press(gown, "repaired").status_code, 401)
+        strict = self.client_class(enforce_csrf_checks=True)
+        strict.force_login(self.staff)
+        self.assertEqual(strict.post(url, data='{"action": "repaired"}', content_type="application/json").status_code, 403)
+        self.assertEqual(self.state(gown), (Gown.Status.OUT_OF_STOCK, Gown.Condition.NEEDS_REPAIR))
+
+
+class BlockOverBookingTests(BlockedBase):
+    def block(self, gown, start, end, **extra):
+        body = {"start_date": self.day(start).isoformat(), "end_date": self.day(end).isoformat(), "reason": "Repair", "note": "", **extra}
+        return self.client.post(reverse("arabela_admin:gown_block_create", args=[gown.pk]), data=json.dumps(body), content_type="application/json")
+
+    def test_days_a_customer_booked_are_blocked_only_after_staff_say_so(self):
+        gown = self.gown(status=Gown.Status.RESERVED)
+        item = self.book(3, 6, gown=gown, name="Bea Booked")
+        response = self.block(gown, 5, 9)
+        self.assertEqual(response.status_code, 409, response.content)
+        data = response.json()
+        self.assertTrue(data["needs_confirm"])
+        self.assertIn(f"Bea Booked ({item.reservation.reference_code}), {self.short(3)} – {self.short(6)}", data["error"])
+        self.assertIn("does not move or cancel the booking", data["error"])
+        self.assertEqual((GownUnavailability.objects.count(), AuditLog.objects.filter(action="gown.block").count()), (0, 0))
+        for not_yes in ("yes", 1, "true", None, False):
+            self.assertEqual(self.block(gown, 5, 9, confirm_booked=not_yes).status_code, 409, not_yes)
+        self.assertEqual(self.block(gown, 5, 9, confirm_booked=True).status_code, 200)
+        self.assertEqual((GownUnavailability.objects.count(), AuditLog.objects.filter(action="gown.block").count()), (1, 1))
+        item.refresh_from_db()
+        self.assertEqual((item.rental_date, item.return_date, item.stage), (self.day(3), self.day(6), S.PICKUP))      # the booking is untouched
+
+    def test_free_days_are_blocked_without_a_question(self):
+        gown = self.gown()
+        self.book(3, 6, gown=gown)
+        for start, end in ((0, 2), (7, 9)):
+            self.assertEqual(self.block(gown, start, end).status_code, 200)
+
+    def test_a_gown_still_out_past_its_return_day_asks_for_days_from_today(self):
+        gown = self.gown()
+        self.book(-9, -2, S.RESERVED, gown=gown, name="Lia Late")
+        response = self.block(gown, 0, 2)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Lia Late", response.json()["error"])
+        self.assertIn("not returned yet", response.json()["error"])
+        self.assertEqual(self.block(gown, 10, 12).status_code, 200)                                # much later days: nothing in the way
+
+    def test_finished_and_cancelled_bookings_are_not_asked_about(self):
+        gown = self.gown()
+        done = self.book(0, 3, S.RETURNED, gown=gown, returned_on=0)
+        cancelled = self.book(0, 3, gown=gown)
+        Reservation.objects.filter(pk=cancelled.reservation_id).update(status=Reservation.Status.CANCELLED)
+        self.assertEqual(self.block(gown, 0, 3).status_code, 200, done)
+
+    def test_many_bookings_are_summed_up_and_an_overlapping_block_still_comes_first(self):
+        gown = self.gown()
+        for n in range(5):
+            self.book(1 + n * 3, 2 + n * 3, gown=gown, name=f"Guest {n}")
+        error = self.block(gown, 0, 20).json()["error"]
+        self.assertIn("Guest 2", error)
+        self.assertIn("and 2 more", error)
+        self.assertNotIn("Guest 3", error)
+        self.manual(gown, 30, 32)
+        response = self.block(gown, 0, 31)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("overlaps an existing block", response.json()["error"])
+
+
+class ReleaseTests(BlockedBase):
+    def preview(self, block):
+        response = self.client.get(reverse("arabela_admin:gown_block_release_preview", args=[block.pk]))
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_releasing_rest_days_of_a_rental_not_finished_warns_first(self):
+        item = self.book(-3, 1, S.RESERVED, gown=self.gown(), name="Oto Out")
+        data = self.preview(self.rest_block(item, 2, 6))
+        self.assertIn("Warning: this rental is not finished.", data["warning"])
+        self.assertIn(f"Oto Out ({item.reservation.reference_code}) is due back on", data["warning"])
+        self.assertTrue(data["message"].startswith(data["warning"] + "\n\n"))
+        self.assertGreater(len(data["message"]), len(data["warning"]) + 2)                          # the usual words still follow
+
+    def test_it_says_a_late_gown_is_not_back_and_warns_for_an_out_of_stock_gown_too(self):
+        item = self.book(-9, -2, S.RESERVED, gown=self.gown(status=Gown.Status.OUT_OF_STOCK))
+        data = self.preview(self.rest_block(item, -1, 3))
+        self.assertIn("was due back on", data["warning"])
+        self.assertIn("is not back yet", data["warning"])
+        self.assertIn("Out of Stock", data["message"])
+
+    def test_no_warning_once_the_gown_is_back_or_for_a_block_staff_added(self):
         done = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
-        self.rest_block(done, 1, 5)
-        running = self.book(-3, 0, S.RESERVED)
-        rows = {r["id"]: r for r in self.lines("return")}
-        self.assertEqual(rows[done.pk]["booking_url"], f'{reverse("arabela_admin:reservation_records")}?search={done.reservation.reference_code}')
-        self.assertEqual(rows[running.pk]["booking_url"], f'{reverse("arabela_admin:active_reservations")}?search={running.reservation.reference_code}')
+        for block in (self.rest_block(done, 1, 5), self.manual(self.gown(), 0, 2)):
+            data = self.preview(block)
+            self.assertEqual(data["warning"], "")
+            self.assertNotIn("Warning:", data["message"])
+
+    def test_the_audit_log_says_which_gown_and_days_were_released(self):
+        gown = self.gown()
+        block = self.manual(gown, 0, 3, GownUnavailability.Reason.REPAIR, "Hem")
+        self.assertEqual(self.client.post(reverse("arabela_admin:gown_block_delete", args=[block.pk])).status_code, 200)
+        line = AuditLog.objects.get(action="gown.unblock")
+        first, last = self.day(0), self.day(3)
+        self.assertIn(f"released the blocked dates {first:%b} {first.day}, {first.year} to {last:%b} {last.day}, {last.year} (Repair) "
+                      f"on gown {gown.gown_id} ({gown.name})", line.summary)
+        self.assertEqual(self.client.post(reverse("arabela_admin:gown_block_delete", args=[block.pk])).status_code, 404)
+        self.assertEqual(AuditLog.objects.filter(action="gown.unblock").count(), 1)
 
 
 # ------------------------------------------------------------------------------------------------------------------ the ready mark
@@ -473,19 +762,71 @@ class PageTests(Base):
         self.assertIn('data-mo-told="1"', row)
         self.assertIn(f'data-mo-undo="{reverse("arabela_admin:reservation_item_unready", args=[item.pk])}"', row)
 
-    def test_problem_and_return_lines_open_the_booking_and_cleaning_has_no_button(self):
+    def test_problem_and_return_lines_open_the_booking(self):
         problem = self.book(0, 3, gown=self.gown(condition=Gown.Condition.NEEDS_REPAIR))
         _, html = self.page()
         row = self.row_html(html, problem)
         self.assertIn(">View booking</a>", row)
         self.assertNotIn("<button", row)
         late = self.book(-9, -2, S.RESERVED)
-        cleaning = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
-        self.rest_block(cleaning, 1, 5)
+        back = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
+        self.rest_block(back, 1, 5)
         _, returns = self.page("?tab=return")
         self.assertIn(">View booking</a>", self.row_html(returns, late))
-        self.assertNotIn(">View booking</a>", self.row_html(returns, cleaning))
+        self.assertNotIn(f'data-item-id="{back.pk}"', returns)                                      # a gown that is back is under Blocked
         self.assertIn("2 days overdue", returns)
+        self.assertNotIn("cleaning</span>", returns)
+
+    def test_the_blocked_tile_and_list_with_their_buttons(self):
+        resting = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0, name="Rest Rita")
+        rest = self.rest_block(resting, 1, 5)
+        broken = self.gown(condition=Gown.Condition.NEEDS_REPAIR, status=Gown.Status.OUT_OF_STOCK)
+        out = self.gown(status=Gown.Status.OUT_OF_STOCK)
+        booked = self.book(4, 6, gown=self.gown(), name="Bea Booked")
+        self.rest_block(booked, 7, 11)
+        response, html = self.page("?tab=blocked")
+        self.assertEqual((response.context["tab"], response.context["show"], response.context["blocked_count"], response.context["soon_count"]),
+                         ("blocked", "now", 3, 1))
+        self.assertEqual(response.context["blocked_tally"], {"repair": 1, "resting": 1, "other": 0, "out": 1})
+        for piece in ('data-mo-tab="blocked"', ">Blocked now<", ">Coming up<", "data-mo-block-open", 'id="bw-win"', "Rest Rita", "Resting",
+                      f'data-mo-release="{reverse("arabela_admin:gown_block_delete", args=[rest.pk])}"',
+                      f'data-mo-back="{reverse("arabela_admin:gown_put_back", args=[broken.pk])}" data-mo-action="repaired"',
+                      f'data-mo-back="{reverse("arabela_admin:gown_put_back", args=[out.pk])}" data-mo-action="available"',
+                      ">Mark repaired</button>", ">Mark available</button>", f'data-gpw-name="{out.name}"'):
+            with self.subTest(piece=piece):
+                self.assertIn(piece, html)
+        self.assertNotIn("Bea Booked", html[html.index('class="mo-list mo-list--blocked"'):html.index("</main>")])
+        for reason in ("Cleaning", "Repair", "Alteration", "Other"):
+            self.assertIn(f'<option value="{reason}">{reason}</option>', html)
+        self.assertNotIn('<option value="Cooldown">', html)
+        response, soon = self.page("?tab=blocked&show=soon")
+        self.assertEqual((response.context["show"], len(response.context["rows"])), ("soon", 1))
+        listed = soon[soon.index('class="mo-list mo-list--blocked"'):soon.index("</main>")]
+        self.assertIn("Bea Booked", listed)
+        self.assertNotIn("Rest Rita", listed)
+        self.assertIn('<input type="hidden" name="show" value="soon">', soon)
+        self.assertIn(f'href="{URL}?tab=blocked&amp;show=soon&amp;when=tomorrow"', soon)
+
+    def test_the_other_lists_carry_no_block_window_and_ignore_the_show_choice(self):
+        for query in ("", "?tab=return", "?show=soon", "?tab=return&show=soon"):
+            with self.subTest(query=query):
+                response, html = self.page(query)
+                self.assertEqual(response.context["show"], "now")
+                self.assertNotIn('id="bw-win"', html)
+                self.assertNotIn("data-mo-block-open>", html)
+        self.assertEqual(self.page("?tab=blocked&show=nonsense")[0].context["show"], "now")
+
+    def test_what_staff_typed_in_a_note_cannot_become_markup(self):
+        gown = self.gown()
+        GownUnavailability.objects.create(gown=gown, start_date=self.today, end_date=self.day(1), reason=GownUnavailability.Reason.OTHER,
+                                          note='<img src=x onerror=alert(1)> "quoted"')
+        _, html = self.page("?tab=blocked")
+        self.assertNotIn("<img src=x onerror=alert(1)>", html)
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
+        for leak in ("{%", "{{", "{#"):
+            self.assertNotIn(leak, html)
+        for name in ("monitoring-tabs", "monitoring-list", "monitoring-show"):
+            self.assertEqual(html.count(f'data-live-region="{name}"'), 1)
 
     def test_empty_days_say_so(self):
         _, html = self.page()
@@ -493,6 +834,10 @@ class PageTests(Base):
         self.assertIn("No pick-up today", html)
         _, returns = self.page(f"?tab=return&date={self.day(9).isoformat()}")
         self.assertIn(f"Nothing for return on {self.day(9):%b} {self.day(9).day}", returns)
+        _, blocked = self.page("?tab=blocked")
+        self.assertIn("Nothing is blocked today.", blocked)
+        self.assertIn("Nothing blocked today", blocked)
+        self.assertIn("Nothing coming up.", self.page("?tab=blocked&show=soon")[1])
 
     def test_a_wrong_date_in_the_address_never_breaks_the_page(self):
         for bad in ("nonsense", "2026-99-99", "%3Cscript%3E", "", "2099-01-01"):
@@ -563,7 +908,7 @@ class PageTests(Base):
         self.assertEqual(self.client.get(reverse("arabela_admin:gown_board")).status_code, 302)
 
 
-class FewQuestionsTests(Base):
+class FewQuestionsTests(BlockedBase):
     def queries(self, query=""):
         self.client.get(URL + query)                                                          # the first visit also creates the shop-settings row
         with CaptureQueriesContext(connection) as captured:
@@ -578,13 +923,21 @@ class FewQuestionsTests(Base):
         self.book(-8, -2, S.RESERVED, gown=self.gown())
         returned = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0)
         self.rest_block(returned, 1, 5)
+        booked = self.book(4, 6, gown=self.gown())
+        self.rest_block(booked, 7, 11)
+        self.manual(self.gown(), 0, 2)
+        self.damaged()
+        self.lost()
+        self.gown(status=Gown.Status.OUT_OF_STOCK)
+
+    PAGES = ("", "?tab=return&when=next3", "?tab=blocked", "?tab=blocked&show=soon")
 
     def test_more_gowns_do_not_mean_more_questions_of_the_database(self):
         self.fill()
-        few = (self.queries(), self.queries("?tab=return&when=next3"))
+        few = [self.queries(query) for query in self.PAGES]
         for _ in range(8):
             self.fill()
-        self.assertEqual((self.queries(), self.queries("?tab=return&when=next3")), few)
+        self.assertEqual([self.queries(query) for query in self.PAGES], few)
 
 
 # ------------------------------------------------------------------------------------------------------------------ the customer's side

@@ -4,16 +4,21 @@
                  TO PREPARE   steam it, check it, hang it on the ready rack
                  PROBLEM      it can't be ready: it needs repair, it is Out-of-Stock, another customer still has it, or it is blocked that day
                  READY        staff marked it (the customer with a website account is told, once per pick-up day)
-  For return   OVERDUE gowns (on every date), the gowns DUE back on those days, and gowns already returned that are being CLEANED / resting then.
+  For return   the gowns still to come back: OVERDUE ones (on every date) and the ones DUE on those days.
+  Blocked      what a customer can't be given: gowns needing repair, Out-of-Stock or not returned, and the date blocks covering those days (the rest
+               days added after every rental, and blocks staff add). "Coming up" lists the blocks that start later.
 
-The page changes ONE thing: the "ready" mark. Pick-ups, returns and money are recorded in Active Reservations (each line links to its booking), where the
-condition, balance and late-fee rules are. Everything else is read from the bookings, the gowns and their blocked days, so it can never disagree with them."""
+What the page changes: the "ready" mark; blocking and releasing dates (the same endpoints and rules as Gown Catalog); and putting a gown back once it is
+repaired or available again. Pick-ups, returns and money are recorded in Active Reservations (each line links to its booking), where the condition,
+balance and late-fee rules are. Everything else is read from the bookings, the gowns and their blocked days, so it can never disagree with them."""
+import json
 from collections import defaultdict
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -25,10 +30,10 @@ from accounts.audit import audited
 from accounts.models import CustomerMessage
 from accounts.roles import staff_display_name
 from arabela_admin import audit_describe, gown_photo
-from gowns.models import Gown, GownUnavailability, SiteSettings
+from gowns.models import TAG_COLOR_HEX, Gown, GownUnavailability, SiteSettings
 from gowns.photos import sized
 from reservations import reminders
-from reservations.models import Reservation, ReservationItem
+from reservations.models import NotReturnedReport, Reservation, ReservationItem
 
 from .views import (_NON_RENTAL_STATUSES, _OUT_STAGES, _SCHEDULED_STATUSES, _days_late, _is_admin_staff, _item_gown_tag, _require_admin_staff)
 
@@ -39,8 +44,17 @@ MAX_DAYS_AHEAD = 366 * 3       # a date typed or linked further ahead than this 
 THUMB_WIDTH = 200
 PICKUP_HOURS = "1:00 PM to 7:00 PM only"
 PREPARE, PROBLEM, READY = "prepare", "problem", "ready"
-LATE, DUE, CLEANING = "late", "due", "cleaning"
-STATUS_WORDS = {PREPARE: "To prepare", PROBLEM: "Problem", READY: "Ready", LATE: "Overdue", DUE: "Due", CLEANING: "Cleaning"}
+LATE, DUE = "late", "due"
+STATUS_WORDS = {PREPARE: "To prepare", PROBLEM: "Problem", READY: "Ready", LATE: "Overdue", DUE: "Due"}
+# One line of the Blocked list: its kind, the word on its chip, and where it comes in the list.
+REPAIR_NEEDED, FIX, CLEAN, ALTER, OTHER, REST, LOST, OUT = "needsrepair", "repair", "cleaning", "alteration", "other", "rest", "lost", "out"
+KIND_WORDS = {REPAIR_NEEDED: "Needs repair", FIX: "Repair", CLEAN: "Cleaning", ALTER: "Alteration", OTHER: "Blocked", REST: "Resting",
+              LOST: "Not returned", OUT: "Out-of-Stock"}
+KIND_ORDER = {REPAIR_NEEDED: 0, FIX: 1, CLEAN: 2, ALTER: 2, OTHER: 2, REST: 3, LOST: 4, OUT: 5}
+REASON_KIND = {
+    GownUnavailability.Reason.COOLDOWN: REST, GownUnavailability.Reason.CLEANING: CLEAN, GownUnavailability.Reason.REPAIR: FIX,
+    GownUnavailability.Reason.ALTERATION: ALTER, GownUnavailability.Reason.OTHER: OTHER,
+}
 BLOCK_WORDS = {
     GownUnavailability.Reason.COOLDOWN: "Resting after its last rental", GownUnavailability.Reason.CLEANING: "Being cleaned",
     GownUnavailability.Reason.REPAIR: "In repair", GownUnavailability.Reason.ALTERATION: "Being altered", GownUnavailability.Reason.OTHER: "Blocked",
@@ -101,19 +115,29 @@ def selection_for(params, today):
     return {"mode": mode, "start": start, "end": end, "label": label, "words": words, "query": query}
 
 
-def page_url(tab="prepare", query=None):
-    params = ({"tab": "return"} if tab == "return" else {}) | (query or {})
+def page_url(tab="prepare", query=None, show="now"):
+    params = {} if tab == "prepare" else {"tab": tab}
+    if tab == "blocked" and show == "soon":
+        params["show"] = "soon"
+    params |= query or {}
     return reverse("arabela_admin:gown_monitoring") + (("?" + urlencode(params)) if params else "")
 
 
 # ---------------------------------------------------------------- one line
+def _booking_link(reservation):
+    """Where "View booking" goes: a booking waiting for an answer is in Pending Approval; one still running is in Active Reservations (it leaves that
+    page once every gown is back or cancelled); anything else is in All Bookings. Expects reservation.items loaded."""
+    running = reservation.status in _SCHEDULED_STATUSES and any(other.stage not in ReservationItem.FINISHED_STAGES for other in reservation.items.all())
+    name = ("pending_approval" if reservation.status == Reservation.Status.PENDING else
+            "active_reservations" if running else "reservation_records")
+    return f"{reverse('arabela_admin:' + name)}?{urlencode({'search': reservation.reference_code})}"
+
+
 def _line(item, tag_colors):
-    """Everything about one booked gown that both lists show. Expects reservation__customer__profile, gown and reservation__items loaded."""
+    """Everything about one booked gown that the pick-up and return lists show. Expects reservation__customer__profile, gown and reservation__items
+    loaded."""
     code, color, hex_color = _item_gown_tag(item, tag_colors)
     reservation = item.reservation
-    # Where "View booking" goes: a booking still running is in Active Reservations (it leaves that page once every gown is back or cancelled).
-    running = reservation.status in _SCHEDULED_STATUSES and any(other.stage not in ReservationItem.FINISHED_STAGES for other in reservation.items.all())
-    page = reverse("arabela_admin:active_reservations" if running else "arabela_admin:reservation_records")
     photo = gown_photo.photo_url(item)
     size = (item.size or "").strip()
     return {
@@ -121,7 +145,7 @@ def _line(item, tag_colors):
         "size": "" if size in ("-", "TBD") else size,
         "photo": photo, "thumb": sized(photo, THUMB_WIDTH) if photo else "", "window_sub": gown_photo.subtitle(item, color),
         "customer": reservation.display_customer_name, "phone": (reservation.phone or "").strip(), "booking": reservation.reference_code,
-        "booking_url": f"{page}?{urlencode({'search': reservation.reference_code})}",
+        "booking_url": _booking_link(reservation),
     }
 
 
@@ -203,7 +227,8 @@ def prepare_rows(selection, today, tag_colors):
 
 # ---------------------------------------------------------------- for return
 def return_rows(selection, today, tag_colors):
-    """Overdue gowns first (the most days overdue on top), then the gowns due back on the chosen days, then returned gowns still being cleaned or resting then."""
+    """The gowns still to come back: overdue ones first (the most days overdue on top), then the ones due back on the chosen days. What happens to a
+    gown once it is back (its rest days, a repair) is on the Blocked list."""
     start, end = selection["start"], selection["end"]
     rows = []
 
@@ -220,27 +245,181 @@ def return_rows(selection, today, tag_colors):
             add(item, LATE, f"{days} day{'s' if days != 1 else ''} overdue", "Was due", _short(item.return_date, today), (0, -days))
         elif item.return_date >= start:
             add(item, DUE, "", "Return", _day_word(item.return_date, today), (1, item.return_date.toordinal()))
-
-    returned = _items().filter(stage=STAGE.RETURNED, returned_on__isnull=False, returned_on__lte=end).exclude(reservation__status__in=_NON_RENTAL_STATUSES)
-    # Returned in good shape: cleaned and resting until its rest days end (staff releasing those days in the catalog takes it off this list).
-    for item in (returned.exclude(return_condition=ReservationItem.ReturnCondition.NEEDS_REPAIR).filter(auto_cooldown_block__end_date__gte=start)
-                 .select_related("auto_cooldown_block").order_by("auto_cooldown_block__end_date", "id")):
-        until = item.auto_cooldown_block.end_date
-        add(item, CLEANING, f"Resting until {_short(until, today)}", "Returned", _day_word(item.returned_on, today), (3, until.toordinal()))
-    # Returned needing repair: listed while the gown still needs it (a current fact, so only when the chosen days include today).
-    if start <= today:
-        seen = set()
-        for item in returned.filter(return_condition=ReservationItem.ReturnCondition.NEEDS_REPAIR, gown__condition=Gown.Condition.NEEDS_REPAIR).order_by("-returned_on", "-id"):
-            if item.gown_id in seen:
-                continue
-            seen.add(item.gown_id)
-            add(item, CLEANING, "Needs repair", "Returned", _day_word(item.returned_on, today), (2, item.returned_on.toordinal()))
     rows.sort(key=lambda r: (r["sort"], r["customer"].lower(), r["id"]))
     return rows
 
 
+# ---------------------------------------------------------------- blocked
+def _days(count):
+    return f"{count} day{'' if count == 1 else 's'}"
+
+
+def _span(first, last, today):
+    """'Dec 6', or 'Dec 6 – Dec 10'."""
+    return _short(first, today) if first == last else f"{_short(first, today)} – {_short(last, today)}"
+
+
+def _timing(block, today):
+    """'5 days · starts in 3 days' / '5 days · ends today': how long the block is, and when it starts or ends."""
+    if block.start_date > today:
+        ahead = (block.start_date - today).days
+        when = "starts tomorrow" if ahead == 1 else f"starts in {_days(ahead)}"
+    else:
+        left = (block.end_date - today).days
+        when = "ends today" if left <= 0 else "ends tomorrow" if left == 1 else f"ends in {_days(left)}"
+    return f"{_days((block.end_date - block.start_date).days + 1)} · {when}"
+
+
+def _gown_line(gown, tag_colors):
+    """Everything about one gown that the Blocked list shows."""
+    color = tag_colors.get(gown.category, "")
+    photo = (gown.photo_url or "").strip()
+    size = (gown.size or "").strip()
+    size = "" if size in ("-", "TBD") else size
+    return {
+        "gown_id": gown.id, "gown": gown.name, "code": gown.gown_id, "code_words": gown.gown_id.split(), "tag_color": color,
+        "tag_hex": TAG_COLOR_HEX.get(color, ""), "size": size, "photo": photo, "thumb": sized(photo, THUMB_WIDTH) if photo else "",
+        "window_sub": " · ".join(part for part in (f"{color} tag" if color else "", gown.gown_id, size) if part),
+        # filled in by the caller: where it comes from, and what can be done about it
+        "customer": "", "phone": "", "booking": "", "booking_url": "", "booking_title": "Open this booking", "from_title": "", "from_sub": "",
+        "detail": "", "release_url": "", "preview_url": "", "release_range": "", "reason": "", "back_url": "", "back_action": "",
+    }
+
+
+def _from_booking(item, today):
+    """The booking behind a rest block (or a damaged return): who, where to open it, and where the gown stands. Expects reservation.items loaded."""
+    reservation = item.reservation
+    if item.stage == STAGE.RETURNED and item.returned_on:
+        where = f"Returned {_short(item.returned_on, today)}"
+    elif item.stage in _OUT_STAGES:
+        where = (f"Not back: was due {_short(item.return_date, today)}" if item.return_date < today
+                 else f"Due back {_short(item.return_date, today)}")
+    elif item.stage == STAGE.PICKUP:
+        where = (f"Not picked up: pick-up was {_short(item.rental_date, today)}" if item.rental_date < today
+                 else f"Pick-up {_short(item.rental_date, today)}, back {_short(item.return_date, today)}")
+        if reservation.status == Reservation.Status.PENDING:
+            where += " (waiting for approval)"
+    else:
+        where = ""
+    return {"customer": reservation.display_customer_name, "phone": (reservation.phone or "").strip(), "booking": reservation.reference_code,
+            "booking_url": _booking_link(reservation), "from_sub": where}
+
+
+def _blocks():
+    return (GownUnavailability.objects.select_related("gown", "auto_for_item__reservation__customer__profile")
+            .prefetch_related("auto_for_item__reservation__items"))
+
+
+def _block_row(block, today, tag_colors):
+    """One blocked date range: the rest days after a rental (with its booking), or a block staff added."""
+    kind = REASON_KIND.get(block.reason, OTHER)
+    row = _gown_line(block.gown, tag_colors)
+    span = _span(block.start_date, block.end_date, today)
+    row.update({
+        "key": f"block-{block.id}", "kind": kind, "status_word": KIND_WORDS[kind],
+        "date_label": "Blocked" if block.start_date <= today else "Upcoming", "date_text": span, "date_is_today": False,
+        "date_sub": _timing(block, today), "reason": "Rest days" if kind == REST else block.get_reason_display(), "release_range": span,
+        "release_url": reverse("arabela_admin:gown_block_delete", args=[block.id]),
+        "preview_url": reverse("arabela_admin:gown_block_release_preview", args=[block.id]),
+        "sort": (KIND_ORDER[kind], block.end_date.toordinal(), block.gown.gown_id, block.id),
+    })
+    item = block.auto_for_item if block.auto_for_item_id else None
+    if item is not None:                       # added by the system for a booking: its own note is for the records, not for this line
+        row.update(_from_booking(item, today))
+        row["detail"] = "Rest days after this rental" if kind == REST else block.note
+    else:
+        added = timezone.localtime(block.created_at).date()
+        row.update({"from_title": "Added automatically" if kind == REST else "Added by staff", "from_sub": f"on {_short(added, today)}",
+                    "detail": "Rest days after a rental" if kind == REST else block.note})
+    return row
+
+
+def _state_rows(today, tag_colors):
+    """The gowns off for a reason with no end date: needing repair, Out-of-Stock, or reported as not returned. At most four questions to the
+    database however many there are."""
+    gowns = list(Gown.objects.filter(Q(condition=Gown.Condition.NEEDS_REPAIR) | Q(status=Gown.Status.OUT_OF_STOCK)).order_by("gown_id"))
+    if not gowns:
+        return []
+    lost = {report.item.gown_id: report for report in NotReturnedReport.objects
+            .filter(item__gown_id__in=[g.id for g in gowns], came_back_at__isnull=True)
+            .select_related("item__reservation__customer__profile").prefetch_related("item__reservation__items").order_by("reported_at", "id")}
+    broken = [g.id for g in gowns if g.condition == Gown.Condition.NEEDS_REPAIR]
+    damaged = {}
+    if broken:
+        for item in (_items().filter(gown_id__in=broken, stage=STAGE.RETURNED, return_condition=ReservationItem.ReturnCondition.NEEDS_REPAIR)
+                     .exclude(reservation__status__in=_NON_RENTAL_STATUSES).order_by("returned_on", "id")):
+            damaged[item.gown_id] = item                       # the latest one wins
+    rows = []
+    for gown in gowns:
+        row = _gown_line(gown, tag_colors)
+        off = gown.status == Gown.Status.OUT_OF_STOCK
+        report = lost.get(gown.id) if off else None
+        item = damaged.get(gown.id)
+        if report is not None:
+            kind = LOST
+            row.update(_from_booking(report.item, today))
+            row.update({"from_sub": f"Reported {_short(timezone.localtime(report.reported_at).date(), today)}", "date_sub": "Until it is back",
+                        "booking_url": f"{reverse('arabela_admin:rental_history')}?{urlencode({'q': report.item.reservation.reference_code})}",
+                        "booking_title": "Open in Rental History", "detail": "Press “Gown came back” in Rental History when it returns"})
+        elif gown.condition == Gown.Condition.NEEDS_REPAIR:
+            kind = REPAIR_NEEDED
+            # the booking it came back damaged from, only when that was its last return
+            if item is not None and item.returned_on == gown.last_returned_at:
+                row.update(_from_booking(item, today))
+                row["from_sub"] = f"Came back damaged {_short(item.returned_on, today)}"
+            else:
+                row.update({"from_title": "Marked by staff", "from_sub": "Condition: Needs Repair"})
+            row.update({"date_sub": "Until repaired", "detail": "Customers can’t book it" if off else "Customers can still book it",
+                        "back_url": reverse("arabela_admin:gown_put_back", args=[gown.id]), "back_action": "repaired"})
+        else:
+            kind = OUT
+            row.update({"from_title": "Marked Out-of-Stock", "date_sub": "Until marked available", "detail": "Customers can’t book it",
+                        "back_url": reverse("arabela_admin:gown_put_back", args=[gown.id]), "back_action": "available"})
+        row.update({"key": f"gown-{gown.id}", "off_the_website": off, "kind": kind, "status_word": KIND_WORDS[kind],
+                    "date_label": "Blocked" if off else "Condition",
+                    "date_text": "No end date", "date_is_today": False, "sort": (KIND_ORDER[kind], 0, gown.gown_id, 0)})
+        rows.append(row)
+    return rows
+
+
+def _already_back(day):
+    """The rest days of a gown that is back by `day`. They start the day after the return, but it can't be given to anyone else before them, so they
+    count as blocked from the day it came back."""
+    return Q(reason=GownUnavailability.Reason.COOLDOWN, auto_for_item__stage=STAGE.RETURNED, auto_for_item__returned_on__lte=day)
+
+
+def blocked_rows(selection, today, tag_colors):
+    """What a customer can't be given on the chosen days: gowns needing repair, Out-of-Stock or not returned, the date blocks covering any of those
+    days, and the rest days of gowns already back. A gown that is off the website has its rest days left out (they change nothing while it is off);
+    one marked Needs Repair that can still be booked keeps showing them."""
+    state = _state_rows(today, tag_colors)
+    off = {row["gown_id"] for row in state if row["off_the_website"]}
+    start, end = selection["start"], selection["end"]
+    found = _blocks().filter(Q(start_date__lte=end) | _already_back(end), end_date__gte=start)
+    dated = [_block_row(block, today, tag_colors) for block in found
+             if not (block.reason == GownUnavailability.Reason.COOLDOWN and block.gown_id in off)]
+    return sorted(state + dated, key=lambda row: row["sort"])
+
+
+def _coming_up(selection):
+    return GownUnavailability.objects.filter(start_date__gt=selection["end"]).exclude(_already_back(selection["end"]))
+
+
+def coming_up_rows(selection, today, tag_colors):
+    """The date blocks that start after the chosen days, the soonest first: mostly the rest days of gowns that are still booked."""
+    found = (_coming_up(selection).select_related("gown", "auto_for_item__reservation__customer__profile")
+             .prefetch_related("auto_for_item__reservation__items").order_by("start_date", "gown__gown_id", "id"))
+    return [_block_row(block, today, tag_colors) for block in found]
+
+
 def _tally(rows, *statuses):
     return {status: sum(1 for r in rows if r["status"] == status) for status in statuses}
+
+
+def _tally_kinds(rows):
+    """The Blocked tile's words: how many need repair (or are in repair), are resting, are blocked for something else, or are off the website."""
+    count = lambda *kinds: sum(1 for r in rows if r["kind"] in kinds)
+    return {"repair": count(REPAIR_NEEDED, FIX), "resting": count(REST), "other": count(CLEAN, ALTER, OTHER), "out": count(OUT, LOST)}
 
 
 # ---------------------------------------------------------------- the page
@@ -248,20 +427,31 @@ def _tally(rows, *statuses):
 def gown_monitoring_view(request):
     today = timezone.localdate()
     selection = selection_for(request.GET, today)
-    tab = "return" if request.GET.get("tab") == "return" else "prepare"
+    tab = request.GET.get("tab")
+    tab = tab if tab in ("return", "blocked") else "prepare"
+    show = "soon" if tab == "blocked" and request.GET.get("show") == "soon" else "now"
     tag_colors = SiteSettings.load().tag_colors()
     prepare = prepare_rows(selection, today, tag_colors)
     returns = return_rows(selection, today, tag_colors)
+    blocked = blocked_rows(selection, today, tag_colors)
+    soon = coming_up_rows(selection, today, tag_colors) if show == "soon" else None
+    rows = {"return": returns, "blocked": soon if show == "soon" else blocked}.get(tab, prepare)
+    tally = _tally_kinds(blocked)
     return render(request, "arabela_admin/gown-monitoring.html", {
-        "page": "gown-monitoring", "tab": tab, "selection": selection,
-        "rows": returns if tab == "return" else prepare,
+        "page": "gown-monitoring", "tab": tab, "show": show, "selection": selection, "rows": rows,
         "prepare_count": len(prepare), "prepare_tally": _tally(prepare, PROBLEM, PREPARE, READY),
-        "return_count": len(returns), "return_tally": _tally(returns, LATE, DUE, CLEANING),
+        "return_count": len(returns), "return_tally": _tally(returns, LATE, DUE),
+        "blocked_count": len(blocked), "blocked_tally": tally,
+        "soon_count": len(soon) if soon is not None else _coming_up(selection).count(),
         "prepare_url": page_url("prepare", selection["query"]), "return_url": page_url("return", selection["query"]),
-        "today_url": page_url(tab), "tomorrow_url": page_url(tab, {"when": "tomorrow"}), "next_url": page_url(tab, {"when": "next3"}),
+        "blocked_url": page_url("blocked", selection["query"]), "soon_url": page_url("blocked", selection["query"], "soon"),
+        "today_url": page_url(tab, None, show), "tomorrow_url": page_url(tab, {"when": "tomorrow"}, show),
+        "next_url": page_url(tab, {"when": "next3"}, show),
         "date_value": "" if selection["mode"] == "next3" else selection["start"].isoformat(),
         "today_iso": today.isoformat(), "last_iso": (today + timedelta(days=MAX_DAYS_AHEAD)).isoformat(),
         "next_days": NEXT_DAYS, "ready_ahead_days": READY_AHEAD_DAYS, "pickup_hours": PICKUP_HOURS,
+        # Rest days are added by the system after a rental; staff never pick that reason (the same list as Gown Catalog).
+        "block_reasons": [r for r in GownUnavailability.Reason.values if r != GownUnavailability.Reason.COOLDOWN],
     })
 
 
@@ -371,3 +561,49 @@ def reservation_item_unready_view(request, item_id):
     if told:
         message += " The customer was already told it was ready, so let them know."
     return JsonResponse({"success": True, "told": told, "message": message})
+
+
+# ---------------------------------------------------------------- a gown put back
+@require_http_methods(["POST"])
+@audited('gown.put_back', 'Gowns', audit_describe.gown_put_back, before=audit_describe.before_gown_put_back)
+@transaction.atomic
+def gown_put_back_view(request, gown_id):
+    """{"action": "repaired"}: the gown's condition becomes Good, and one that was Out-of-Stock goes back on the website. {"action": "available"}:
+    an Out-of-Stock gown goes back. Back means Reserved while an approved booking holds it, else Available. Blocked dates are left as they are."""
+    if not _is_admin_staff(request):
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+    try:
+        data = json.loads(request.body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = None
+    action = data.get("action") if isinstance(data, dict) else None
+    if action not in ("repaired", "available"):
+        return _refuse("Choose what to do with this gown.", status=400)
+    gown = Gown.objects.select_for_update().filter(pk=gown_id).first()
+    if gown is None:
+        return _refuse("That gown was not found. The list will refresh.", status=404)
+    if gown.status == Gown.Status.OUT_OF_STOCK and NotReturnedReport.objects.filter(item__gown_id=gown.pk, came_back_at__isnull=True).exists():
+        return _refuse("This gown was reported as not returned. When it comes back, press “Gown came back” in Rental History.")
+    if action == "repaired":
+        if gown.condition != Gown.Condition.NEEDS_REPAIR:
+            return _refuse("This gown is no longer marked as needing repair. The list will refresh.")
+        gown.condition = Gown.Condition.GOOD
+    elif gown.status != Gown.Status.OUT_OF_STOCK:
+        return _refuse("This gown is no longer Out-of-Stock. The list will refresh.")
+    elif gown.condition == Gown.Condition.NEEDS_REPAIR:
+        return _refuse("This gown needs repair. Use Mark repaired. The list will refresh.")
+    if gown.status == Gown.Status.OUT_OF_STOCK:
+        # The same rule as a check-in (ReservationItem.gown_held_by_another_active_item): only an approved booking makes a gown Reserved.
+        held = (ReservationItem.objects.filter(gown_id=gown.pk).exclude(stage__in=ReservationItem.FINISHED_STAGES)
+                .exclude(reservation__status__in=[Reservation.Status.PENDING, *_NON_RENTAL_STATUSES]).exists())
+        gown.status = Gown.Status.RESERVED if held else Gown.Status.AVAILABLE
+    gown.save(update_fields=["condition", "status", "updated_at"])
+    today = timezone.localdate()
+    message = f"{gown.name} ({gown.gown_id}) is " + ("marked repaired." if action == "repaired" else "back on the website.")
+    if gown.status == Gown.Status.RESERVED:
+        message += " A booking holds it, so it shows as Reserved."
+    block = GownUnavailability.objects.filter(gown=gown, start_date__lte=today, end_date__gte=today).order_by("-end_date", "id").first()
+    if block is not None:
+        why = "rest days" if block.reason == GownUnavailability.Reason.COOLDOWN else block.get_reason_display().lower()
+        message += f" It is still blocked until {_short(block.end_date, today)} ({why}). Release those days if it is ready."
+    return JsonResponse({"success": True, "status": gown.status, "message": message})

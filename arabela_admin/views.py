@@ -3577,6 +3577,27 @@ def _parse_iso_date(raw):
         return None
 
 
+def _bookings_over(gown, start, end, today):
+    """The live bookings of this gown that need it on any of these days: booked for one of them, or still out with a customer past its return day
+    while the days start today or earlier."""
+    live = (gown.reservation_items.exclude(stage__in=ReservationItem.FINISHED_STAGES)
+            .exclude(reservation__status__in=_NON_RENTAL_STATUSES)
+            .select_related("reservation__customer__profile").order_by("rental_date", "id"))
+    return [item for item in live
+            if (item.rental_date <= end and item.return_date >= start) or (_is_late_and_out(item, today) and start <= today)]
+
+
+def _booked_question(items, today):
+    """What staff are asked before blocking days a customer has booked."""
+    day = lambda d: f"{d:%b} {d.day}" + ("" if d.year == today.year else f", {d.year}")
+    who = [f"{i.reservation.display_customer_name} ({i.reservation.reference_code}), {day(i.rental_date)} – {day(i.return_date)}"
+           + (", not returned yet" if _is_late_and_out(i, today) else "") for i in items[:3]]
+    if len(items) > 3:
+        who.append(f"and {len(items) - 3} more")
+    return ("This gown is booked on those days: " + "; ".join(who)
+            + ". Blocking the dates does not move or cancel the booking. Block them anyway?")
+
+
 @require_http_methods(["POST"])
 @audited('gown.block', 'Gowns', audit_describe.gown_block_create)
 def gown_block_create_view(request, gown_id):
@@ -3642,6 +3663,12 @@ def gown_block_create_view(request, gown_id):
                 status=400,
             )
 
+        # Days a customer has booked are only blocked once staff say so ("confirm_booked"): nothing about the booking changes.
+        if data.get("confirm_booked") is not True:
+            booked = _bookings_over(gown, start_date, end_date, timezone.localdate())
+            if booked:
+                return JsonResponse({"error": _booked_question(booked, timezone.localdate()), "needs_confirm": True}, status=409)
+
         block = GownUnavailability.objects.create(
             gown=gown,
             start_date=start_date,
@@ -3677,6 +3704,20 @@ def _days_text(days):
     return ", ".join(label(a) if a == b else f"{label(a)} - {label(b)}" for a, b in runs)
 
 
+def _early_release_warning(block, today):
+    """Said before releasing the rest days of a rental that is not finished ('' otherwise): the gown is not back, so there would be no time to check
+    it before someone else gets it."""
+    item = block.auto_for_item if block.auto_for_item_id else None
+    if (block.reason != GownUnavailability.Reason.COOLDOWN or item is None or item.stage in ReservationItem.FINISHED_STAGES
+            or item.reservation.status in _NON_RENTAL_STATUSES):
+        return ""
+    due = f"{item.return_date:%b} {item.return_date.day}"
+    when = f"was due back on {due} and is not back yet" if item.return_date < today else f"is due back on {due}"
+    return (f"Warning: this rental is not finished. The gown with {item.reservation.display_customer_name} "
+            f"({item.reservation.reference_code}) {when}. If you release these rest days, someone else can book it with no time to check and "
+            "clean it first.")
+
+
 @require_http_methods(["GET"])
 def gown_block_release_preview_view(request, block_id):
     """The reminder staff read BEFORE releasing blocked days: what releasing would really open for customers.
@@ -3686,13 +3727,16 @@ def gown_block_release_preview_view(request, block_id):
     days in a row, so freeing a gap that is too short opens nothing, and staff are told so instead of assuming."""
     if not _is_admin_staff(request):
         return JsonResponse({"error": "Unauthorized"}, status=401)
-    block = GownUnavailability.objects.select_related("gown").filter(id=block_id).first()
+    block = (GownUnavailability.objects.select_related("gown", "auto_for_item__reservation__customer__profile")
+             .filter(id=block_id).first())
     if block is None:
         return JsonResponse({"error": "Blocked range not found"}, status=404)
     gown = block.gown
     need = availability.rental_days_needed()
+    warning = _early_release_warning(block, timezone.localdate())
+    said_first = f"{warning}\n\n" if warning else ""
     if gown.status == Gown.Status.OUT_OF_STOCK:
-        return JsonResponse({"success": True, "opens": [], "need": need, "message": (
+        return JsonResponse({"success": True, "opens": [], "need": need, "warning": warning, "message": said_first + (
             "Note: this gown is Out of Stock, so customers can't book it even after these days are released.")})
 
     now = availability.now_local()
@@ -3729,12 +3773,12 @@ def gown_block_release_preview_view(request, block_id):
     else:
         message = ("Releasing these days won't open any new event dates for customers right now "
                    "(the gown is already bookable then, or the dates are too close to the next booking).")
-    return JsonResponse({"success": True, "opens": [day.isoformat() for day in opens], "need": need,
-                         "free_run_days": None if open_ended else run_days, "message": message})
+    return JsonResponse({"success": True, "opens": [day.isoformat() for day in opens], "need": need, "warning": warning,
+                         "free_run_days": None if open_ended else run_days, "message": said_first + message})
 
 
 @require_http_methods(["POST"])
-@audited('gown.unblock', 'Gowns', audit_describe.gown_block_delete)
+@audited('gown.unblock', 'Gowns', audit_describe.gown_block_delete, before=audit_describe.before_gown_block_delete)
 def gown_block_delete_view(request, block_id):
     """Hand the blocked days back -- the gown is available again from this moment on."""
     if not _is_admin_staff(request):

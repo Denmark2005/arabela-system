@@ -649,18 +649,27 @@
           this.blockError = 'This overlaps an existing block: ' + overlap.range + ' (' + overlap.reason + '). Release that block first, or choose dates that don\'t overlap.';
           return;
         }
+        this.sendGownBlock(false);
+      },
+      // Days a customer has booked are blocked only after staff say so: the server asks, and the answer goes back as confirm_booked.
+      sendGownBlock(confirmed) {
         this.blockBusy = true;
         fetch(this.gownApiBase + this.viewingGown.id + '/block-dates/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-CSRFToken': this.getCsrfToken() },
           body: JSON.stringify({
             start_date: this.newBlockStart, end_date: this.newBlockEnd,
-            reason: this.newBlockReason, note: this.newBlockNote,
+            reason: this.newBlockReason, note: this.newBlockNote, confirm_booked: confirmed,
           }),
         })
         .then(r => r.json().then(data => ({ ok: r.ok, data })))
         .then(({ ok, data }) => {
           this.blockBusy = false;
+          if (!ok && data.needs_confirm && !confirmed) {
+            adminConfirm({ title: 'This gown is booked', message: data.error, confirmText: 'Block anyway', icon: 'warn' })
+              .then((yes) => { if (yes) { this.sendGownBlock(true); } });
+            return;
+          }
           if (!ok) { this.blockError = data.error || 'Could not block those dates.'; return; }
           this.showBlockForm = false;
           this.gownToast('Dates blocked for ' + this.viewingGown.gownId);
@@ -683,6 +692,7 @@
           message: block.range + ' (' + block.reason + ') — the gown becomes bookable again immediately. This can\'t be undone.'
             + (info && info.message ? '\n\n' + info.message : ''),
           confirmText: 'Release dates',
+          icon: info && info.warning ? 'warn' : '',
         })).then((confirmed) => {
           if (!confirmed) { return; }
           this.releasingBlockId = block.id;

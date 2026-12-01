@@ -469,8 +469,41 @@ def gown_block_create(ctx):
             "details": _keep(ctx.body, "start_date", "end_date", "reason", "note")}
 
 
+def before_gown_block_delete(request, kwargs):
+    """The blocked days and their gown, read before the release deletes them."""
+    from gowns.models import GownUnavailability
+    block = GownUnavailability.objects.select_related("gown").filter(pk=kwargs.get("block_id")).first()
+    if block is None:
+        return {}
+    return {"gown_pk": block.gown_id, "gown_id": block.gown.gown_id, "name": block.gown.name, "start": block.start_date,
+            "end": block.end_date, "reason": block.get_reason_display(), "note": block.note}
+
+
 def gown_block_delete(ctx):
-    return {"summary": "released a blocked-dates period on a gown", "details": {"block": ctx.kwargs.get("block_id", "")}}
+    was = ctx.before
+    if not was:
+        return {"summary": "released a blocked-dates period on a gown", "details": {"block": ctx.kwargs.get("block_id", "")}}
+    day = lambda d: f"{d:%b} {d.day}, {d.year}"
+    days = day(was["start"]) if was["start"] == was["end"] else f"{day(was['start'])} to {day(was['end'])}"
+    return {"summary": f"released the blocked dates {days} ({was['reason']}) on gown {was['gown_id']} ({was['name']})",
+            "target": ("gown", was["gown_pk"], was["gown_id"]),
+            "details": {"block": ctx.kwargs.get("block_id", ""), "start_date": was["start"].isoformat(), "end_date": was["end"].isoformat(),
+                        "reason": was["reason"], "note": was["note"]}}
+
+
+def before_gown_put_back(request, kwargs):
+    gown = _gown(kwargs.get("gown_id"))
+    return {"status": gown.status, "condition": gown.condition} if gown else {}
+
+
+def gown_put_back(ctx):
+    gown = _gown(ctx.kwargs.get("gown_id"))
+    word = "marked as repaired" if ctx.body.get("action") == "repaired" else "marked as available again"
+    details = {}
+    if gown and ctx.before:
+        details = {"status": f"{ctx.before.get('status')} -> {gown.status}", "condition": f"{ctx.before.get('condition')} -> {gown.condition}"}
+    return {"summary": f"{word} {_gown_text(gown)}", "target": ("gown", gown.pk if gown else "", gown.gown_id if gown else ""),
+            "details": details}
 
 
 def tag_colors(ctx):

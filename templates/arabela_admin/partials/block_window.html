@@ -1,0 +1,250 @@
+{% comment %}
+  Gown Monitoring's "+ Block dates": find a gown, then the same fields and the same endpoint (so the same rules) as Gown Catalog's "Block dates".
+  The server asks before blocking days a customer has booked; the answer is sent back as confirm_booked. Self-contained styles (prefix bw-),
+  the look of the other admin windows. Needs `block_reasons`, `today_iso`, `selection` and the page's window.ArabelaMonitoring.
+{% endcomment %}
+<style>
+  .bw-win { position: fixed; inset: 0; z-index: 100000; display: none; align-items: center; justify-content: center; padding: 1rem; background: rgba(16, 24, 40, .62); }
+  .bw-win.is-open { display: flex; }
+  .bw-card { width: 100%; max-width: 31rem; max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow-y: auto; box-sizing: border-box; border-radius: 1rem; background: #fff; color: #1d2939; padding: 1.15rem 1.35rem;
+    box-shadow: 0 24px 48px -12px rgba(16, 24, 40, .35); animation: bw-in .24s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes bw-in { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+  .dark .bw-card { background: #101828; color: #f2f4f7; border: 1px solid #1d2939; color-scheme: dark; }
+  .bw-title { margin: 0; font-size: 1.125rem; font-weight: 600; }
+  .bw-sub { margin: .2rem 0 1rem; font-size: .875rem; color: #667085; } .dark .bw-sub { color: #98a2b3; }
+  .bw-label { display: block; margin: 0 0 .35rem; font-size: .8125rem; font-weight: 600; } .bw-label span { font-weight: 400; color: #667085; } .dark .bw-label span { color: #98a2b3; }
+  .bw-field { display: block; width: 100%; box-sizing: border-box; min-height: 2.75rem; margin: 0 0 .75rem; padding: .45rem .75rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: #fff; color: inherit; font: inherit; font-size: .875rem; }
+  .dark .bw-field { background: #0c111d; border-color: #344054; }
+  .bw-field:focus { outline: 2px solid #465fff; outline-offset: 1px; border-color: #465fff; }
+  .bw-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; }
+  .bw-list { max-height: 15rem; margin: -.35rem 0 .75rem; overflow-y: auto; }
+  .bw-list:empty { display: none; }
+  .bw-item { display: flex; align-items: center; gap: .7rem; width: 100%; padding: .45rem .55rem; border: 0; border-radius: .6rem; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .bw-item:hover, .bw-item:focus-visible { background: #f2f4f7; outline: none; } .dark .bw-item:hover, .dark .bw-item:focus-visible { background: rgba(255, 255, 255, .07); }
+  .bw-thumb { display: inline-flex; flex: none; width: 2.75rem; height: 2.75rem; overflow: hidden; border-radius: .5rem; background: #f2f4f7; } .dark .bw-thumb { background: #1d2939; }
+  .bw-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .bw-words { display: flex; flex-direction: column; min-width: 0; } .bw-words b { font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+  .bw-words span { font-size: .8125rem; color: #667085; overflow-wrap: anywhere; } .dark .bw-words span { color: #98a2b3; }
+  .bw-hint { margin: 0; padding: .35rem .55rem; font-size: .8125rem; color: #667085; } .dark .bw-hint { color: #98a2b3; }
+  .bw-picked { display: flex; align-items: center; gap: .7rem; margin: 0 0 .85rem; padding: .55rem .7rem; border: 1px solid #465fff; border-radius: .75rem; background: #ecf3ff; }
+  .bw-picked[hidden], .bw-find[hidden] { display: none; } .dark .bw-picked { background: rgba(70, 95, 255, .15); }
+  .bw-picked .bw-words { flex: 1 1 auto; }
+  .bw-link { flex: none; border: 0; background: none; padding: .35rem; color: #465fff; font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; } .dark .bw-link { color: #9bb0ff; }
+  .bw-error { margin: 0 0 .9rem; padding: .6rem .75rem; border-radius: .6rem; background: #fef3f2; color: #b42318; font-size: .8125rem; }
+  .bw-error[hidden] { display: none; } .dark .bw-error { background: rgba(240, 68, 56, .16); color: #fda29b; }
+  .bw-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; }
+  .bw-btn { border-radius: .6rem; padding: .6rem 1.1rem; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; border: 1px solid #d0d5dd; background: #fff; color: #344054; }
+  .dark .bw-btn { background: transparent; color: #d0d5dd; border-color: #344054; }
+  .bw-btn--main, .dark .bw-btn--main { background: #465fff; border-color: #465fff; color: #fff; }
+  .bw-btn:disabled { opacity: .55; cursor: progress; }
+  .bw-btn:focus-visible, .bw-link:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+  @media (max-width: 520px) { .bw-two { grid-template-columns: minmax(0, 1fr); } .bw-actions .bw-btn { flex: 1 1 auto; } }
+  @media (prefers-reduced-motion: reduce) { .bw-card { animation: none; } }
+</style>
+
+<div class="bw-win" id="bw-win" data-overlay-root aria-hidden="true" data-search-url="{% url 'arabela_admin:booking_gown_search' %}" data-block-url="{% url 'arabela_admin:gown_block_create' 0 %}" data-shown-until="{{ selection.end|date:'Y-m-d' }}">
+  <div class="bw-card" role="dialog" aria-modal="true" aria-labelledby="bw-title">
+    <h2 class="bw-title" id="bw-title">Block dates</h2>
+    <p class="bw-sub">Customers can&rsquo;t book the gown on the days you block.</p>
+    <div class="bw-find" id="bw-find">
+      <label class="bw-label" for="bw-search">Gown</label>
+      <input class="bw-field" id="bw-search" type="search" maxlength="100" placeholder="Search by name, ID or tag number" autocomplete="off">
+      <div class="bw-list" id="bw-results" aria-live="polite"></div>
+    </div>
+    <div class="bw-picked" id="bw-picked" hidden>
+      <span class="bw-thumb" id="bw-photo"></span>
+      <span class="bw-words"><b id="bw-name"></b><span id="bw-meta"></span></span>
+      <button type="button" class="bw-link" id="bw-change">Change</button>
+    </div>
+    <div class="bw-two">
+      <div><label class="bw-label" for="bw-from">Unavailable from</label><input class="bw-field" id="bw-from" type="date" min="{{ today_iso }}"></div>
+      <div><label class="bw-label" for="bw-to">Available again after</label><input class="bw-field" id="bw-to" type="date" min="{{ today_iso }}"></div>
+    </div>
+    <label class="bw-label" for="bw-reason">Reason</label>
+    <select class="bw-field" id="bw-reason">{% for reason in block_reasons %}<option value="{{ reason }}">{{ reason }}</option>{% endfor %}</select>
+    <label class="bw-label" for="bw-note">Note <span>(optional)</span></label>
+    <input class="bw-field" id="bw-note" type="text" maxlength="200" placeholder="e.g. hem needs restitching" autocomplete="off">
+    <p class="bw-error" id="bw-error" role="alert" hidden></p>
+    <div class="bw-actions">
+      <button type="button" class="bw-btn" id="bw-cancel">Cancel</button>
+      <button type="button" class="bw-btn bw-btn--main" id="bw-go">Block these dates</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    'use strict';
+    var win = document.getElementById('bw-win');
+    if (!win) { return; }
+    function el(id) { return document.getElementById(id); }
+    var search = el('bw-search'), results = el('bw-results'), find = el('bw-find'), picked = el('bw-picked'), go = el('bw-go');
+    var from = el('bw-from'), to = el('bw-to'), error = el('bw-error');
+    var chosen = null, busy = false, timer = 0, asked = 0, opener = null;
+
+    function show(on) {
+      win.classList.toggle('is-open', on);
+      win.setAttribute('aria-hidden', on ? 'false' : 'true');
+      document.body.style.overflow = on ? 'hidden' : '';
+    }
+    function problem(words) { error.textContent = words || ''; error.hidden = !words; }
+    function setBusy(on) { busy = on; go.disabled = on; go.textContent = on ? 'Blocking...' : 'Block these dates'; }
+    function hint(words) {
+      results.textContent = '';
+      if (!words) { return; }
+      var line = document.createElement('p');
+      line.className = 'bw-hint';
+      line.textContent = words;
+      results.appendChild(line);
+    }
+    function picture(box, url) {
+      box.textContent = '';
+      if (!url) { return; }
+      var img = document.createElement('img');
+      img.src = url;
+      img.alt = '';
+      box.appendChild(img);
+    }
+    function meta(gown) { return [gown.gownId, gown.size, gown.status].filter(Boolean).join(' \u00b7 '); }
+    function pick(gown) {
+      chosen = gown;
+      el('bw-name').textContent = gown.name;
+      el('bw-meta').textContent = meta(gown);
+      picture(el('bw-photo'), gown.photo);
+      find.hidden = true;
+      picked.hidden = false;
+      problem('');
+      from.focus();
+    }
+    function unpick() {
+      chosen = null;
+      picked.hidden = true;
+      find.hidden = false;
+      search.focus();
+    }
+    function list(data) {
+      results.textContent = '';
+      if (!data.results.length) { hint('No gown found.'); return; }
+      data.results.forEach(function (gown) {
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'bw-item';
+        var box = document.createElement('span');
+        box.className = 'bw-thumb';
+        picture(box, gown.photo);
+        var words = document.createElement('span');
+        words.className = 'bw-words';
+        var name = document.createElement('b');
+        name.textContent = gown.name;
+        var line = document.createElement('span');
+        line.textContent = meta(gown);
+        words.appendChild(name);
+        words.appendChild(line);
+        row.appendChild(box);
+        row.appendChild(words);
+        row.addEventListener('click', function () { pick(gown); });
+        results.appendChild(row);
+      });
+      if (data.hasMore) {
+        var more = document.createElement('p');
+        more.className = 'bw-hint';
+        more.textContent = 'Keep typing to see fewer.';
+        results.appendChild(more);
+      }
+    }
+    // Only the answer to the latest words typed is shown.
+    function look() {
+      var words = search.value.trim(), mine = ++asked;
+      if (!words) { hint(''); return; }
+      fetch(win.getAttribute('data-search-url') + '?limit=8&q=' + encodeURIComponent(words), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (res) { if (!res.ok) { throw new Error(res.status); } return res.json(); })
+        .then(function (data) { if (mine === asked) { list(data); } })
+        .catch(function () { if (mine === asked) { hint('The gowns could not be loaded. Check the connection and type again.'); } });
+    }
+    function open(button) {
+      opener = button;
+      chosen = null;
+      asked++;
+      search.value = '';
+      hint('');
+      find.hidden = false;
+      picked.hidden = true;
+      from.value = '';
+      to.value = '';
+      el('bw-reason').selectedIndex = 0;
+      el('bw-note').value = '';
+      problem('');
+      setBusy(false);
+      show(true);
+      window.setTimeout(function () { search.focus(); }, 30);
+    }
+    function close() {
+      if (busy) { return; }
+      show(false);
+      if (opener && document.contains(opener)) { opener.focus(); }
+    }
+    function submit(confirmed) {
+      var gown = chosen, start = from.value, end = to.value;
+      setBusy(true);
+      fetch(win.getAttribute('data-block-url').replace('/0/', '/' + gown.id + '/'), {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': window.ArabelaMonitoring.token() },
+        body: JSON.stringify({ start_date: start, end_date: end, reason: el('bw-reason').value, note: el('bw-note').value, confirm_booked: confirmed })
+      })
+        .then(function (res) { return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, data: data }; }); })
+        .then(function (answer) {
+          if (answer.ok && answer.data.success) {
+            show(false);
+            window.ArabelaMonitoring.redraw('Dates blocked for ' + gown.name + ' (' + gown.gownId + ').' + (start > win.getAttribute('data-shown-until') ? ' See Coming up.' : ''));
+            return;
+          }
+          setBusy(false);
+          if (answer.data.needs_confirm && !confirmed) {
+            show(false);                          // the question stands alone; the window comes back with everything still typed
+            window.adminConfirm({ title: 'This gown is booked', message: answer.data.error, confirmText: 'Block anyway', icon: 'warn' }).then(function (yes) {
+              show(true);
+              if (yes) { submit(true); }
+            });
+            return;
+          }
+          problem(answer.data.error || 'That did not save. Please try again.');
+        })
+        .catch(function () {
+          setBusy(false);
+          problem('The server could not be reached. Check the connection and try again.');
+        });
+    }
+
+    search.addEventListener('input', function () { window.clearTimeout(timer); timer = window.setTimeout(look, 250); });
+    // something changed: what was said about the old choices no longer applies
+    [from, to, el('bw-reason'), el('bw-note')].forEach(function (field) { field.addEventListener('input', function () { problem(''); }); });
+    el('bw-change').addEventListener('click', unpick);
+    el('bw-cancel').addEventListener('click', close);
+    go.addEventListener('click', function () {
+      if (busy) { return; }
+      if (!chosen) { problem('Choose a gown first.'); search.focus(); return; }
+      if (!from.value || !to.value) { problem('Please choose both a start and an end date.'); return; }
+      if (to.value < from.value) { problem("The end date can't be before the start date."); return; }
+      if (to.value < from.min) { problem('The end date is already in the past.'); return; }
+      problem('');
+      submit(false);
+    });
+    win.addEventListener('click', function (event) { if (event.target === win) { close(); } });
+    document.addEventListener('keydown', function (event) {
+      if (!win.classList.contains('is-open')) { return; }
+      if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+      if (event.key === 'Enter' && event.target === search) { event.preventDefault(); var first = results.querySelector('.bw-item'); if (first) { first.click(); } return; }
+      if (event.key !== 'Tab') { return; }
+      var items = Array.prototype.filter.call(win.querySelectorAll('button, input, select'), function (node) { return !node.disabled && node.getClientRects().length; });
+      if (!items.length) { return; }
+      var head = items[0], tail = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === head) { event.preventDefault(); tail.focus(); }
+      else if (!event.shiftKey && document.activeElement === tail) { event.preventDefault(); head.focus(); }
+      else if (!win.contains(document.activeElement)) { event.preventDefault(); head.focus(); }
+    });
+    document.addEventListener('click', function (event) {
+      var button = event.target && event.target.closest ? event.target.closest('[data-mo-block-open]') : null;
+      if (button) { event.preventDefault(); open(button); }
+    });
+  })();
+</script>
