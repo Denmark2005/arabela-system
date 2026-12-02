@@ -108,7 +108,8 @@
     while (region.parentElement && region.parentElement !== card) { region = region.parentElement; }
     if (!region.parentElement) { return null; }
 
-    var wanted = parseInt(new URLSearchParams(window.location.search).get(PARAM), 10);
+    var useAddress = box.getAttribute("data-arpg-url") !== "off";      // "off": several lists share one page, none of them writes ?page=
+    var wanted = useAddress ? parseInt(new URLSearchParams(window.location.search).get(PARAM), 10) : 1;
     if (!(wanted >= 1)) { wanted = 1; }
     var lastList = null;
     var lastPage = 0;
@@ -275,7 +276,7 @@
             }
           });
         });
-        if (interacted) { wanted = page; syncUrl(page); }
+        if (interacted) { wanted = page; if (useAddress) { syncUrl(page); } }
         paint(page, pages, matching.length, from, to);
         setCount(page, pages, matching.length, from, to);
         holdStill(to - from, pages);
@@ -310,11 +311,25 @@
       resizeTimer = setTimeout(function () { fullHeight = 0; fullMeasured = false; render(); }, 150);
     });
 
+    // A page that shows hundreds of rows again does it one row at a time, each in its own task: counting after every one froze the screen for
+    // seconds. The first change is counted at once; the ones that follow before the queued tasks are through are counted together, once.
+    var counting = false;
+    var changedSince = false;
+    function changed() {
+      if (counting) { changedSince = true; return; }
+      counting = true;
+      render();
+      setTimeout(function () {
+        counting = false;
+        if (changedSince) { changedSince = false; changed(); }
+      }, 0);
+    }
+
     // Re-count whenever the page changes which rows it shows (its x-show on a row) or adds / removes / re-orders rows (x-for, sort).
     observer = new MutationObserver(function (records) {
       for (var i = 0; i < records.length; i++) {
         var r = records[i];
-        if (r.type === "childList" ? r.target === container : r.target.parentElement === container) { render(); return; }
+        if (r.type === "childList" ? r.target === container : r.target.parentElement === container) { changed(); return; }
       }
     });
     observer.observe(container, { childList: true, attributes: true, attributeFilter: ["style"], subtree: true });
@@ -322,6 +337,7 @@
     this.box = box;
     this.container = container;
     this.render = render;
+    this.first = function () { go(1); };
     // The matching rows on the page being shown (the first row of each unit), or null once the pager has turned itself off.
     this.pageRows = function () {
       if (failed) { return null; }
@@ -356,6 +372,12 @@
     keepPage: function (fn) {
       keepPage = true;
       try { fn(); } finally { setTimeout(function () { keepPage = false; }, 150); }
+    },
+    // Back to page 1 of one list (the page shows other days in it now).
+    toFirst: function (node) {
+      for (var i = 0; i < instances.length; i++) {
+        if (instances[i].container === node || instances[i].box === node) { instances[i].first(); }
+      }
     },
     shownUnits: function (node) {
       for (var i = 0; i < instances.length; i++) {
