@@ -114,12 +114,27 @@
       0%, 100% { box-shadow: inset 0 0 0 1px rgba(180, 83, 9, 0.22); }
       50% { box-shadow: inset 0 0 0 2px rgba(180, 83, 9, 0.55); }
     }
-    /* The deposit deduction for days outside the free days: the red line of the order summary (a light red band, like the shop's other
-       money warnings), and what comes back. It springs in once, the same way the summary's other notes do. */
-    .res-deduction { padding: 0.75rem 0.85rem; border-radius: 8px; border-left: 2px solid #d92d20; background-color: #fef3f2; color: #b42318; }
+    /* The order summary: one short line for each amount, with an arrow before it. The longer explanations open under a line from its "?". */
+    .res-line { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; font-size: 0.875rem; }
+    .res-help-row { flex-wrap: wrap; row-gap: 0; }
+    .res-amount { display: inline-flex; align-items: center; gap: 0.6rem; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .res-arrow { font-style: normal; font-size: 0.8125rem; color: rgba(11,12,12,0.45); }
+    .res-label-help { display: inline-flex; align-items: center; gap: 0.25rem; min-width: 0; }
+    .res-q { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; margin: -0.3rem 0; padding: 0; border: 0; border-radius: 9999px; background: transparent; color: #615e57; cursor: pointer; transition: background-color 160ms ease-out, transform 120ms ease-out; }
+    .res-q .material-symbols-outlined { font-size: 1.05rem; }
+    .res-q:hover, .res-q[aria-expanded="true"] { background: rgba(11,12,12,0.07); }
+    .res-q:active { transform: scale(0.92); }
+    .res-q:focus-visible { outline: 2px solid #0b0c0c; outline-offset: 1px; }
+    .res-pop { flex-basis: 100%; margin-top: 0.5rem; padding: 0.65rem 0.75rem; border-radius: 8px; background: #f7f6f3; border: 1px solid rgba(11,12,12,0.08); font-size: 0.75rem; font-weight: 400; line-height: 1.6; color: #43413c; text-align: left; animation: res-pop-in 180ms ease-out both; }
+    .res-pop[hidden] { display: none; }
+    .res-deduction .res-pop, #reservation-cancel-rule .res-pop { background: #ffffff; }
+    @keyframes res-pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    /* The deposit deduction for days outside the free days: a light red box, and what comes back. It springs in once, like the summary's other
+       notes. */
+    .res-deduction { padding: 0.75rem 0.85rem; border-radius: 8px; border: 1px solid rgba(217,45,32,0.35); background-color: #fef3f2; color: #1b1c1c; }
     .res-deduction[hidden] { display: none; }
-    .res-deduction #reservation-deduction-note { color: rgba(180, 35, 24, 0.85); }
-    .res-deduction .res-deduction-back { border-top: 1px dashed rgba(180, 35, 24, 0.25); }
+    .res-deduction #reservation-deduction-amount { color: #b42318; font-weight: 600; }
+    .res-deduction .res-deduction-back { border-top: 1px dashed rgba(180, 35, 24, 0.3); margin-top: 0.65rem; padding-top: 0.65rem; }
     .res-deduction.is-in { animation: res-deduction-in 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
     @keyframes res-deduction-in { from { opacity: 0; transform: translateY(-6px) scale(0.985); } to { opacity: 1; transform: none; } }
     .res-item-deduct { background-color: #fef3f2; color: #b42318; }
@@ -135,7 +150,8 @@
       .res-item-row:hover { transform: none; }
       .res-item-edit { opacity: 0.75; transition: none; }
       .res-item-row--needs-date { animation: none; }
-      .res-deduction.is-in { animation: none; }
+      .res-deduction.is-in, .res-pop { animation: none; }
+      .res-q { transition: none; }
     }
   </style>
 {% endblock %}
@@ -325,7 +341,7 @@
 
   <!-- Right Column: Order Summary (Sticky) -->
   <aside class="lg:col-span-5 lg:sticky lg:top-28 res-reveal res-delay-300">
-    <div class="bg-white border border-black/10 rounded-[12px] editorial-shadow overflow-hidden">
+    <div class="bg-white border border-black/10 rounded-[12px] editorial-shadow">
       <div class="px-6 sm:px-8 py-5 border-b border-black/5">
         <h2 class="font-headline text-base font-semibold text-on-surface">Order Summary</h2>
       </div>
@@ -337,40 +353,45 @@
         </div>
 
         <div class="space-y-3 pt-5 border-t border-black/5">
-          <div class="flex justify-between items-center text-sm">
+          <div class="res-line">
             <span class="text-secondary">Rental Fee Subtotal</span>
-            <span id="reservation-rental-subtotal" class="font-medium text-on-surface tabular-nums">₱ 0</span>
+            <span class="res-amount"><i class="res-arrow" aria-hidden="true">&rarr;</i><span id="reservation-rental-subtotal" class="font-medium text-on-surface">₱ 0</span></span>
           </div>
-          <div class="flex justify-between items-start text-sm gap-4">
-            <div class="flex flex-col">
-              <span class="text-secondary">Security Deposit</span>
-              <span id="reservation-deposit-note" class="text-[0.75rem] text-secondary/70 mt-0.5">(Fully refundable upon return)</span>
-            </div>
-            <span id="reservation-security-deposit" class="shrink-0 whitespace-nowrap font-medium text-on-surface tabular-nums">₱ 0</span>
+          <div class="res-line res-help-row">
+            <span class="res-label-help text-secondary">Security Deposit
+              <button type="button" class="res-q" aria-expanded="false" aria-controls="reservation-deposit-help" aria-label="About the security deposit"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>
+            </span>
+            <span class="res-amount"><i class="res-arrow" aria-hidden="true">&rarr;</i><span id="reservation-security-deposit" class="font-medium text-on-surface">₱ 0</span></span>
+            <div id="reservation-deposit-help" class="res-pop" role="note" hidden><span id="reservation-deposit-note">Fully refundable after you return the gown, unless there are late or damage fees.</span></div>
           </div>
           <!-- Days outside the free days (2 before and 2 after the event): taken from the deposit when the gown is returned, never added to what
                is paid now. Filled by static/js/reservation-flow.js (showDeduction); hidden when every gown is booked inside its free days. -->
           <div id="reservation-deduction" class="res-deduction" hidden>
-            <div class="flex flex-col min-w-0 text-sm">
-              <span id="reservation-deduction-label" class="font-semibold"></span>
-              <span id="reservation-deduction-note" class="text-[0.75rem] mt-0.5 leading-relaxed"></span>
+            <div class="res-line res-help-row">
+              <span class="min-w-0">
+                <span id="reservation-deduction-label" class="block">Extra days deduction</span>
+                <span class="res-label-help"><span id="reservation-deduction-sum"></span>
+                  <button type="button" class="res-q" aria-expanded="false" aria-controls="reservation-deduction-help" aria-label="About the extra days"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>
+                </span>
+              </span>
+              <span class="res-amount"><i class="res-arrow" aria-hidden="true">&rarr;</i><span id="reservation-deduction-amount"></span></span>
+              <div id="reservation-deduction-help" class="res-pop" role="note" hidden><span id="reservation-deduction-note"></span></div>
             </div>
-            <div class="mt-2.5 pt-2.5 flex justify-between items-center text-sm gap-4 res-deduction-back">
-              <span class="text-secondary">Deposit back after the return</span>
-              <span id="reservation-deposit-back" class="font-medium text-on-surface tabular-nums"></span>
+            <p id="reservation-extra-owed" class="mt-1.5 text-[0.75rem] font-semibold text-[#b42318]" hidden></p>
+            <div class="res-line res-deduction-back">
+              <span>Deposit back after return</span>
+              <span class="res-amount"><i class="res-arrow" aria-hidden="true">&rarr;</i><span id="reservation-deposit-back" class="font-medium text-on-surface"></span></span>
             </div>
-            <p id="reservation-extra-owed" class="mt-1.5 text-[0.75rem] font-semibold" hidden></p>
           </div>
         </div>
 
         <!-- The cancellation rule for THESE dates, before anything is paid (static/js/reservation-flow.js showCancelRule; the same rule the server
-             uses: reservations/pickup_rules.py). -->
-        <div id="reservation-cancel-rule" class="rounded-[8px] bg-gray-50 px-4 py-3" role="note" hidden>
-          <p class="flex items-center gap-2 text-[0.8125rem] font-semibold text-on-surface">
-            <span class="material-symbols-outlined shrink-0 text-secondary" style="font-size: 1rem;">info</span>
-            If you cancel
-          </p>
-          <p id="reservation-cancel-rule-text" class="mt-1 text-[0.75rem] leading-relaxed text-secondary"></p>
+             uses: reservations/pickup_rules.py), behind its "?". -->
+        <div id="reservation-cancel-rule" class="res-help-row rounded-[8px] bg-gray-50 px-4 py-3" hidden>
+          <span class="res-label-help text-[0.8125rem] font-medium text-on-surface">Cancellation policy
+            <button type="button" class="res-q" aria-expanded="false" aria-controls="reservation-cancel-help" aria-label="Read the cancellation policy"><span class="material-symbols-outlined" aria-hidden="true">help</span></button>
+          </span>
+          <div id="reservation-cancel-help" class="res-pop" role="note" hidden><span id="reservation-cancel-rule-text"></span></div>
         </div>
 
         <div class="pt-5 border-t border-black/5">
@@ -411,13 +432,37 @@
             Check your dates before you book. After booking they can only be changed by calling Arabela{% if site_phone %} at <a class="underline underline-offset-4 hover:text-on-surface whitespace-nowrap" href="{{ site_phone_tel }}">{{ site_phone }}</a>{% endif %} with your booking number.
           </p>
           <p class="text-center mt-2 text-[0.75rem] text-secondary leading-relaxed">
-            By placing this order, you agree to our
-            <a class="underline underline-offset-4 hover:text-on-surface" href="{% url 'gowns:terms_and_conditions' %}">Rental Terms</a>
-            and Authenticity Guarantee.
+            By ordering, you agree to our
+            <a class="underline underline-offset-4 hover:text-on-surface" href="{% url 'gowns:terms_and_conditions' %}">Rental Terms</a>.
           </p>
         </div>
       </div>
     </div>
+
+    <script>
+      // The "?" beside a line of the order summary shows its explanation under that line; one at a time. A press elsewhere, or Escape, hides it.
+      (function () {
+        function set(button, open) {
+          var box = document.getElementById(button.getAttribute('aria-controls'));
+          if (!box) return;
+          box.hidden = !open;
+          button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        function closeAll(except) {
+          Array.prototype.forEach.call(document.querySelectorAll('.res-q[aria-expanded="true"]'), function (b) { if (b !== except) set(b, false); });
+        }
+        document.addEventListener('click', function (e) {
+          var button = e.target.closest ? e.target.closest('.res-q') : null;
+          if (button) { var open = button.getAttribute('aria-expanded') !== 'true'; closeAll(button); set(button, open); return; }
+          if (!e.target.closest || !e.target.closest('.res-pop')) closeAll();
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key !== 'Escape') return;
+          var button = document.querySelector('.res-q[aria-expanded="true"]');
+          if (button) { set(button, false); button.focus(); }
+        });
+      })();
+    </script>
 
     <!-- Trusted Badge -->
     <div class="mt-6 flex items-center justify-center gap-6 text-secondary/40">

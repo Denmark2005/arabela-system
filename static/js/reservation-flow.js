@@ -764,18 +764,20 @@
             window.arabelaCheckoutExtraFee = fee;
             window.arabelaCheckoutOver = Math.max(0, fee - deposit);
             var refundNote = document.getElementById('reservation-deposit-note');
-            if (refundNote) refundNote.textContent = fee > 0 ? '(Refundable upon return, less the deduction below)' : '(Fully refundable upon return)';
+            if (refundNote) refundNote.textContent = fee > 0 ? 'Refundable after you return the gown, less the extra days below and any late or damage fees.' : 'Fully refundable after you return the gown, unless there are late or damage fees.';
             var box = document.getElementById('reservation-deduction');
             if (!box) return;
             if (!(fee > 0)) { box.hidden = true; return; }
             var back = Math.max(0, deposit - fee);
             var owed = Math.max(0, fee - deposit);
             var put = function (id, text) { var el = document.getElementById(id); if (el) el.textContent = text; };
-            var daysText = days + ' extra day' + (days === 1 ? '' : 's') + ' outside the free days, ' + formatPesoInt(FEE_PER_DAY) + ' each.';
-            put('reservation-deduction-label', owed > 0 ? formatPesoInt(fee) + ' for your extra days' : '− ' + formatPesoInt(fee) + ' off your security deposit');
+            var daysText = days + ' extra day' + (days === 1 ? '' : 's') + ' outside your free days, ' + formatPesoInt(FEE_PER_DAY) + ' each.';
+            put('reservation-deduction-label', owed > 0 ? 'Extra days' : 'Extra days deduction');
+            put('reservation-deduction-sum', '(' + days + ' \u00d7 ' + formatPesoInt(FEE_PER_DAY) + ')');
+            put('reservation-deduction-amount', (owed > 0 ? '' : '\u2212 ') + formatPesoSummary(fee));
             put('reservation-deduction-note', owed > 0
-                ? daysText + ' That is more than your ' + formatPesoInt(deposit) + ' deposit, which covers part of it. Charged even if you pick up later or return earlier.'
-                : daysText + ' Taken from the deposit when the gown is returned, even if you pick up later or return earlier.');
+                ? daysText + ' That is more than your ' + formatPesoInt(deposit) + ' deposit, which covers part of it. Charged for the dates you book, even if you pick up later or return earlier.'
+                : daysText + ' Taken from the deposit when the gown is returned. Charged for the dates you book, even if you pick up later or return earlier.');
             put('reservation-deposit-back', formatPesoSummary(back));
             var owedEl = document.getElementById('reservation-extra-owed');
             if (owedEl) {
@@ -800,12 +802,17 @@
             });
             if (!first) { box.hidden = true; return; }
             var lead = dayNumber(first) - dayNumber(new Date());
-            var free = 'Free within 24 hours of booking, while your pick-up time (1:00\u20137:00 PM) has not ended.';
-            var text = lead >= 10
-                ? free + ' After that the security deposit is not refunded, because you are booking ' + lead + ' days before your pick-up.'
-                : free + ' Cancel before your pick-up day (' + shortDay(first) + ') and your security deposit is refunded. On the pick-up day or later, '
-                    + formatPesoInt(FEE_PER_DAY) + ' a day for each gown is kept from it.';
-            document.getElementById('reservation-cancel-rule-text').textContent = text + ' Rental you paid is always returned.';
+            var rate = formatPesoInt(FEE_PER_DAY);
+            var day = 'Cancelling within 24 hours of booking is free while your pick-up time (1:00\u20137:00 PM) has not ended.';
+            var text;
+            if (lead >= 10) {
+                text = day + ' After that your deposit is not returned, because you are booking ' + lead + ' days before your pick-up. You may ask the shop for it within 3 days (not promised).';
+            } else if (lead <= 0) {
+                text = 'Your pick-up is today. Cancel before 7:00 PM today and your whole deposit comes back. After that, the shop keeps ' + rate + ' per gown for each pick-up day that passes.';
+            } else {
+                text = 'Cancel before your pick-up day (' + shortDay(first) + ') and your whole deposit comes back. On that day or later, the shop keeps ' + rate + ' per gown for each pick-up day. ' + day;
+            }
+            document.getElementById('reservation-cancel-rule-text').textContent = text + ' Your rental payment always comes back.';
             box.hidden = false;
         }
 
@@ -876,7 +883,7 @@
                     + 'Pick-up ' + escapeHtml(info.pickup ? shortDay(info.pickup) : String(it.rental).split(' - ')[0]) + ', 1:00 PM to 7:00 PM only</p>'
                 : '';
             // Days outside the free days: what this gown takes out of the deposit when it is returned (never added to what is paid now).
-            var deduction = dated ? window.arabelaDeductionText(it, it.qty, listOver) : '';
+            var deduction = dated ? window.arabelaDeductionText(it, it.qty, listOver).replace(' off your deposit (', ' deposit (') : '';
             if (deduction) {
                 pickupLine += '<p class="mt-1 inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[0.6875rem] font-semibold res-item-deduct">'
                     + '<span class="material-symbols-outlined" style="font-size: 0.85rem;">' + (listOver ? 'add_circle' : 'remove_circle') + '</span>'
