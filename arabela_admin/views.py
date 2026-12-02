@@ -1604,7 +1604,7 @@ def reservation_records_view(request):
             "bookedAs": r.booked_as_name,
             "booked": date_format(booked, "M j, Y"),
             "progress": progress,
-            # What the list shows (arabela_admin/booking_summary.py): Ongoing / Closed / Cancelled, the short notes under it, the balance, the day it was
+            # What the list shows (arabela_admin/booking_summary.py): Ongoing / Returned / Not returned / Cancelled, the short notes under it, the balance, the day it was
             # booked (what the date bar filters on), how many gowns it has, and whether Rental History lists any of them.
             "state": booking_summary.state_of(progress),
             "notes": booking_summary.notes_of(progress, stages, cancel["reason"] if cancel else ""),

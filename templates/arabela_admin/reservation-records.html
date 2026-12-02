@@ -51,9 +51,10 @@
       /* The status buttons (partials/ar_list_styles.html), under the count line. */
       .rr-statuses { padding: 0 1.25rem .85rem; }
 
-      /* The circles of the three states, on their filter buttons (partials/ar_list_styles.html). */
+      /* The circles of the states, on their filter buttons (partials/ar_list_styles.html): Returned and Not returned wear Rental History's colours. */
       .rr-dot--ongoing { background: #1570ef; }
-      .rr-dot--closed { background: #667085; }
+      .rr-dot--returned { background: #667085; }
+      .rr-dot--lost { background: #912018; }
       .rr-dot--cancelled { background: transparent; border: 2px solid #98a2b3; box-sizing: border-box; box-shadow: none; }
 
       /* The table: date booked (the booking number under it) | customer | gowns | total | balance | state | arrow. Every column is fixed or has a
@@ -82,10 +83,12 @@
       .ar-head.rr-grid > span:nth-child(6), .rr-state { padding-left: .6rem; }
       .rr-chipstate { display: inline-flex; align-items: center; padding: .1rem .65rem; border-radius: 999px; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
       .rr-chipstate--ongoing { background: #eff8ff; color: #175cd3; }
-      .rr-chipstate--closed { background: #f2f4f7; color: #344054; }
+      .rr-chipstate--returned { background: #f2f4f7; color: #344054; }
+      .rr-chipstate--lost { background: #912018; color: #fff; }
       .rr-chipstate--cancelled { background: #fef3f2; color: #b42318; }
       .dark .rr-chipstate--ongoing { background: rgba(46,144,250,.16); color: #84caff; }
-      .dark .rr-chipstate--closed { background: rgba(255,255,255,.08); color: #d0d5dd; }
+      .dark .rr-chipstate--returned { background: rgba(255,255,255,.08); color: #d0d5dd; }
+      .dark .rr-chipstate--lost { background: #912018; color: #fff; }
       .dark .rr-chipstate--cancelled { background: rgba(240,68,56,.16); color: #fda29b; }
       .rr-notes { display: block; font-size: .8125rem; line-height: 1.35; color: #667085; overflow-wrap: anywhere; }
       .dark .rr-notes { color: #98a2b3; }
@@ -570,8 +573,8 @@
 
           records: JSON.parse(document.getElementById('reservation-records-data').textContent),
           ranges: JSON.parse(document.getElementById('reservation-records-ranges').textContent),
-          // The three states a booking can be in (arabela_admin/booking_summary.py), in the order of their buttons.
-          statusOptions: ['Ongoing', 'Closed', 'Cancelled'],
+          // The states a booking can be in (arabela_admin/booking_summary.py), in the order of their buttons.
+          statusOptions: ['Ongoing', 'Returned', 'Not returned', 'Cancelled'],
 
           search: '',
           // The date bar (partials/date_focus.html, booked=True): the day a booking was made, From and To ('' or YYYY-MM-DD; one of them alone means that day).
@@ -722,12 +725,13 @@
 
           // The colour of a booking's state (its chip and its button) and its words for the hover.
           stateKind(state) {
-            return ({ 'Ongoing': 'ongoing', 'Closed': 'closed', 'Cancelled': 'cancelled' })[state] || 'ongoing';
+            return ({ 'Ongoing': 'ongoing', 'Returned': 'returned', 'Not returned': 'lost', 'Cancelled': 'cancelled' })[state] || 'ongoing';
           },
           stateTip(state) {
             return ({
               'Ongoing': 'Ongoing: the booking is not finished yet',
-              'Closed': 'Closed: every gown has been dealt with',
+              'Returned': 'Returned: the gowns came back',
+              'Not returned': 'Not returned: a gown never came back',
               'Cancelled': 'Cancelled: the booking did not go ahead',
             })[state] || state;
           },
@@ -841,6 +845,11 @@
           // The number on a status button: the bookings it would list.
           countStatus(status) {
             return this.records.filter(r => this.matches(r, status)).length;
+          },
+
+          // The state buttons on show: "Not returned" only while there is such a booking (or its button is the one pressed).
+          get shownStates() {
+            return this.statusOptions.filter(state => state !== 'Not returned' || this.statusFilter === state || this.scopedRecords.some(r => r.state === state));
           },
 
           get scopedRecords() {
@@ -2416,11 +2425,11 @@
                 <button type="button" x-show="visibleRecords.length !== scopedRecords.length" x-cloak @click="resetFilters()" class="rr-link">Clear filters</button>
               </div>
 
-              <!-- Where each booking stands: Ongoing, Closed or Cancelled (arabela_admin/booking_summary.py). The number is exactly what the button shows with
+              <!-- Where each booking stands: Ongoing, Returned, Not returned or Cancelled (arabela_admin/booking_summary.py). The number is exactly what the button shows with
                    the search, date, payments and channel chosen (countStatus). -->
               <div class="ar-filters rr-statuses" role="group" aria-label="Show bookings by status">
                 <button type="button" class="ar-filter" :class="{ 'is-on': statusFilter === 'All' }" :aria-pressed="statusFilter === 'All' ? 'true' : 'false'" @click="statusFilter = 'All'">All <span class="ar-n" x-text="countStatus('All')"></span></button>
-                <template x-for="option in statusOptions" :key="option">
+                <template x-for="option in shownStates" :key="option">
                   <button type="button" class="ar-filter" :class="{ 'is-on': statusFilter === option }" :aria-pressed="statusFilter === option ? 'true' : 'false'" :title="stateTip(option)" @click="statusFilter = option"><span class="ar-dot" :class="'rr-dot--' + stateKind(option)" aria-hidden="true"></span><span x-text="option"></span> <span class="ar-n" x-text="countStatus(option)"></span></button>
                 </template>
               </div>

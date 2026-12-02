@@ -1,4 +1,4 @@
-"""All Bookings as a record of transactions: one state for each booking (Ongoing, Closed, Cancelled) with a short note, its balance in words, the day it
+"""All Bookings as a record of transactions: one state for each booking (Ongoing, Returned, Not returned, Cancelled) with a short note, its balance in words, the day it
 was booked, and a link to Rental History -- which is where the gowns themselves are followed."""
 import json
 import re
@@ -44,21 +44,30 @@ class StateAndNoteTests(SimpleTestCase):
             with self.subTest(progress=progress, stages=stages):
                 self.assertEqual(self.read(progress, stages), ("Ongoing", notes))
 
-    def test_a_finished_booking_is_closed_and_never_hides_a_problem(self):
+    def test_a_booking_whose_gowns_all_came_back_is_returned_without_repeating_the_word(self):
         cases = (
-            ("Completed", ["Returned"], [("returned", "")]),
-            ("Completed", ["Returned", "Returned"], [("all returned", "")]),
-            ("Completed", ["Returned", "Cancelled"], [("returned", "")]),                        # the cancelled gown is not part of the rental
-            ("Completed", ["Returned", "No-show"], [("returned", ""), ("1 no-show", "warn")]),
+            ("Completed", ["Returned"], []),
+            ("Completed", ["Returned", "Returned"], []),
+            ("Completed", ["Returned", "Cancelled"], []),                                        # the cancelled gown is not part of the rental
+            ("Completed", ["Returned", "No-show"], [("1 no-show", "warn")]),
             ("Returned with repair", ["Returned with repair"], [("needs repair", "warn")]),
             ("Returned with repair", ["Returned with repair", "Returned"], [("1 needs repair", "warn")]),
             ("Returned with repair", ["Returned with repair", "Returned with repair"], [("2 need repair", "warn")]),
-            ("Not returned", ["Not returned"], [("not returned", "bad")]),
-            ("Not returned", ["Not returned", "Returned with repair"], [("1 not returned", "bad"), ("1 needs repair", "warn")]),
         )
         for progress, stages, notes in cases:
             with self.subTest(progress=progress, stages=stages):
-                self.assertEqual(self.read(progress, stages), ("Closed", notes))
+                self.assertEqual(self.read(progress, stages), ("Returned", notes))
+
+    def test_a_gown_that_never_came_back_is_never_called_returned(self):
+        cases = (
+            (["Not returned"], []),
+            (["Not returned", "Returned"], [("1 of 2 gowns", "bad")]),
+            (["Not returned", "Not returned", "Returned"], [("2 of 3 gowns", "bad")]),
+            (["Not returned", "Returned with repair"], [("1 of 2 gowns", "bad"), ("1 needs repair", "warn")]),
+        )
+        for stages, notes in cases:
+            with self.subTest(stages=stages):
+                self.assertEqual(self.read("Not returned", stages), ("Not returned", notes))
 
     def test_a_booking_that_did_not_go_ahead_is_cancelled_and_says_why(self):
         self.assertEqual(self.read("Cancelled", ["Cancelled"], "Event cancelled"), ("Cancelled", [("Event cancelled", "")]))
@@ -69,7 +78,7 @@ class StateAndNoteTests(SimpleTestCase):
     def test_odd_old_bookings_still_read_sensibly(self):
         self.assertEqual(self.read("Pending approval", ["Pick-up"]), ("Ongoing", [("waiting for approval", "warn")]))
         self.assertEqual(self.read("Confirmed", []), ("Ongoing", []))
-        self.assertEqual(self.read("Returned", []), ("Closed", []))
+        self.assertEqual(self.read("Returned", []), ("Returned", []))
 
     def test_the_balance_cell(self):
         def money(**extra):
@@ -149,7 +158,7 @@ class LedgerPageTests(ActiveDropdownBase):
         main = html[html.index("<main>"):html.index("</main>")]
         head = main[main.index('<div class="ar-head rr-grid">'):main.index('<template x-for="r in visibleRecords"')]
         self.assertEqual(re.findall(r"<span[^>]*>([^<]*)</span>", head), ["Date booked", "Customer", "Gowns", "Total", "Balance", "Status", ""])
-        self.assertIn("statusOptions: ['Ongoing', 'Closed', 'Cancelled'],", html)
+        self.assertIn("statusOptions: ['Ongoing', 'Returned', 'Not returned', 'Cancelled'],", html)
         self.assertEqual(main.count('class="df-bar"'), 1)
         self.assertEqual(main.count('type="date"'), 2)
         self.assertIn('aria-label="Booked from"', main)

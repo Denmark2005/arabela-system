@@ -1,4 +1,4 @@
-"""What All Bookings says about one booking: its state (Ongoing, Closed or Cancelled), the short notes under it, and its balance in words.
+"""What All Bookings says about one booking: its state (Ongoing, Returned, Not returned or Cancelled), the short notes under it, and its balance in words.
 
 All Bookings is the record of what was agreed and paid. What happens to each gown (waiting, out, late, back, repair) belongs to Rental History and Active
 Reservations, so All Bookings shows one state for the whole booking and only counts its gowns in the notes ("1 of 3 returned", "1 overdue").
@@ -6,17 +6,21 @@ Reservations, so All Bookings shows one state for the whole booking and only cou
 Everything is read from what the page has already worked out -- the booking's progress, each gown's stage and the money statement. Nothing is saved
 here, so it can never disagree with the other pages."""
 
-ONGOING, CLOSED, CANCELLED = "Ongoing", "Closed", "Cancelled"
-STATES = (ONGOING, CLOSED, CANCELLED)
+# "Returned" and "Not returned" are Rental History's own words. "Not returned": every gown is dealt with, and one of them never came back.
+ONGOING, RETURNED, NOT_RETURNED, CANCELLED = "Ongoing", "Returned", "Not returned", "Cancelled"
+STATES = (ONGOING, RETURNED, NOT_RETURNED, CANCELLED)
 
-# The progress words (views._reservation_progress) of a booking whose gowns are all dealt with, and of one that never went ahead. Anything else is open.
-_CLOSED = ("Completed", "Returned with repair", "Not returned", "Returned")
+# The progress words (views._reservation_progress) of a booking whose gowns all came back, of one with a gown that never did, and of one that never went
+# ahead. Anything else is open.
+_RETURNED = ("Completed", "Returned with repair", "Returned")
 _CANCELLED = ("Cancelled", "No-show", "Rejected")
 
 
 def state_of(progress):
-    if progress in _CLOSED:
-        return CLOSED
+    if progress in _RETURNED:
+        return RETURNED
+    if progress == "Not returned":
+        return NOT_RETURNED
     return CANCELLED if progress in _CANCELLED else ONGOING
 
 
@@ -60,16 +64,16 @@ def notes_of(progress, stages, reason=""):
             notes.append(_note(f"{out + overdue} of {total} out with customer"))
         if overdue:
             notes.append(_note(_counted(overdue, total, "overdue"), "bad"))
-    if lost:
+    if lost and state == NOT_RETURNED and total > 1:          # the state already says "Not returned": the note only says how many
+        notes.append(_note(f"{lost} of {total} gowns", "bad"))
+    elif lost and state == ONGOING:
         notes.append(_note(_counted(lost, total, "not returned"), "bad"))
     if state == ONGOING and missed:
         notes.append(_note(_counted(missed, total, "not picked up"), "warn"))
     if repair:
         notes.append(_note(_counted(repair, total, "needs repair", "need repair"), "warn"))
-    if not notes:                                             # nothing wrong and nothing partly done: where the booking stands
-        if state == CLOSED:
-            notes.append(_note("returned" if total == 1 else "all returned"))
-        elif out:
+    if not notes and state == ONGOING:                        # nothing wrong and nothing partly done: where the booking stands
+        if out:
             notes.append(_note("out with customer"))
         elif waiting:
             notes.append(_note("waiting for pick-up"))

@@ -1,6 +1,6 @@
 """All Bookings (Reservation Records), the record of every booking as a transaction: the five counts are ONE strip of filter buttons, the search, the
 filters, the date booked and the list are ONE card, and every booking is one short line of a table (date booked and number, customer, gowns, total,
-balance, Ongoing / Closed / Cancelled with a note). Opened: the gowns agreed and their prices, the money and the record. What happens to each gown is
+balance, Ongoing / Returned / Not returned / Cancelled with a note). Opened: the gowns agreed and their prices, the money and the record. What happens to each gown is
 followed in Rental History and Active Reservations (the rules of the states and notes: test_booking_ledger).
 
 The rows are drawn by the page's script (Alpine) from the data the view sends, so what a server-side test can check is the page's markup, its script's
@@ -24,7 +24,7 @@ from reservations.models import Payment, Reservation, ReservationItem
 User = get_user_model()
 URL = reverse("arabela_admin:reservation_records")
 ADMIN = Path(settings.BASE_DIR) / "templates" / "arabela_admin"
-STATES = ["Ongoing", "Closed", "Cancelled"]
+STATES = ["Ongoing", "Returned", "Not returned", "Cancelled"]
 
 
 def source():
@@ -96,7 +96,7 @@ class CardTests(RecordsBase):
         _, html = self.page()
         for needle in ('x-model="search"', '@click="statusFilter = option"', 'x-model="receiptFilter"', 'x-model="channelFilter"',
                        'aria-label="Booked from"', 'aria-label="Booked to"', '@click="clearDates()"', "pickDay(arabelaDF.today())", "applyCard('week')",
-                       "applyCard('month')", 'x-for="option in statusOptions"', 'clearCustomerFilter()', '@click="resetFilters()"'):
+                       "applyCard('month')", 'x-for="option in shownStates"', 'clearCustomerFilter()', '@click="resetFilters()"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, html)
         self.assertNotIn("All statuses", html)                                       # the status buttons took the dropdown's place
@@ -215,7 +215,7 @@ class StateButtonTests(RecordsBase):
     def test_each_state_has_its_own_colour_its_own_words_and_a_button(self):
         text = source()
         kinds = re.search(r"stateKind\(state\) \{\s*return \(\{(.*?)\}\)\[state\]", text, re.S).group(1)
-        self.assertEqual(dict(re.findall(r"'([^']+)': '([a-z]+)'", kinds)), {"Ongoing": "ongoing", "Closed": "closed", "Cancelled": "cancelled"})
+        self.assertEqual(dict(re.findall(r"'([^']+)': '([a-z]+)'", kinds)), {"Ongoing": "ongoing", "Returned": "returned", "Not returned": "lost", "Cancelled": "cancelled"})
         tips = re.search(r"stateTip\(state\) \{\s*return \(\{(.*?)\}\)\[state\]", text, re.S).group(1)
         for state in STATES:
             self.assertIn(f"'{state}': '{state}:", tips)                                  # each hover starts with the state's own name
@@ -223,10 +223,10 @@ class StateButtonTests(RecordsBase):
 
     def test_the_circles_and_chips_are_different_looks_in_both_modes(self):
         text = source()
-        circles = {kind: re.search(r"\.rr-dot--%s \{([^}]*)\}" % kind, text).group(1).strip() for kind in ("ongoing", "closed", "cancelled")}
-        self.assertEqual(len(set(circles.values())), 3)
+        circles = {kind: re.search(r"\.rr-dot--%s \{([^}]*)\}" % kind, text).group(1).strip() for kind in ("ongoing", "returned", "lost", "cancelled")}
+        self.assertEqual(len(set(circles.values())), 4)
         self.assertIn("border: 2px solid #98a2b3", circles["cancelled"])                   # Cancelled is the empty ring
-        for kind in ("ongoing", "closed", "cancelled"):
+        for kind in ("ongoing", "returned", "lost", "cancelled"):
             with self.subTest(kind=kind):
                 self.assertRegex(text, r"(?m)^\s*\.rr-chipstate--%s \{" % kind)
                 self.assertRegex(text, r"(?m)^\s*\.dark \.rr-chipstate--%s \{" % kind)
@@ -235,13 +235,17 @@ class StateButtonTests(RecordsBase):
         self.book("Key", "09170000031", [(3, 6, P, {})])
         _, html = self.page()
         group = html[html.index('class="ar-filters rr-statuses"'):html.index('class="ar-head rr-grid"')]
-        for needle in ("statusFilter = 'All'", 'x-text="countStatus(\'All\')"', 'x-for="option in statusOptions"', '@click="statusFilter = option"',
+        for needle in ("statusFilter = 'All'", 'x-text="countStatus(\'All\')"', 'x-for="option in shownStates"', '@click="statusFilter = option"',
                        'x-text="countStatus(option)"', ':title="stateTip(option)"', "'rr-dot--' + stateKind(option)"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, group)
         for gone in ("Colour key", "rr-key", "What the circles mean", "All statuses", "Waiting for pick-up", "Overdue", "Pending approval", "Rejected"):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, html[html.index("<main>"):html.index('class="ar-head rr-grid"')])
+
+    def test_the_not_returned_button_is_there_only_when_such_a_booking_is(self):
+        self.assertIn("return this.statusOptions.filter(state => state !== 'Not returned' || this.statusFilter === state || this.scopedRecords.some(r => r.state === state));",
+                      source())
 
     def test_a_button_counts_exactly_what_it_lists(self):
         """countStatus judges with the very rule the list uses, with only the status swapped."""
