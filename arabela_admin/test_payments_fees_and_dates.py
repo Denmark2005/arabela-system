@@ -173,5 +173,5 @@ class TheDateBarTests(Base):
 
     def test_nothing_to_filter_yet_says_only_that(self):
         html = self.page()
-        self.assertIn("nothing to collect or hand back", html)
+        self.assertIn("nothing to pay or give back", html)
         self.assertNotIn("No booking in this list", html)

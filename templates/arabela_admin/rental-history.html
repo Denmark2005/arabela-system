@@ -1573,9 +1573,9 @@
                   {% if report.by_status %}<ul class="rh-counts">{% for entry in report.by_status %}<li title="{{ entry.status }}: {{ entry.count }}"><span class="ar-dot {{ entry.dot }}" aria-hidden="true"></span><b>{{ entry.count }}</b> {{ entry.short }}</li>{% endfor %}</ul>{% endif %}
                 </section>
                 <section class="rh-box">
-                  <div class="rh-box-head"><span class="rh-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 12.9-.75 1.23L11 13.4V7h1.5v5.55z"/></svg></span><h2 class="rh-box-title">Still to Collect</h2><details class="ht-tip"><summary aria-label="About Still to Collect" title="About Still to Collect">?</summary><div class="ht-tip-pop"><p>The balance not paid yet on the bookings in these dates: rental, deposit and any extra owed.</p><p>A request still waiting for approval is not counted.</p></div></details><span class="rh-tag">{{ period.tag }}</span></div>
+                  <div class="rh-box-head"><span class="rh-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 12.9-.75 1.23L11 13.4V7h1.5v5.55z"/></svg></span><h2 class="rh-box-title">Balance Due</h2><details class="ht-tip"><summary aria-label="About Balance Due" title="About Balance Due">?</summary><div class="ht-tip-pop"><p>The balance not paid yet on the bookings in these dates: rental, deposit and any extra fees.</p><p>A request still waiting for approval is not counted.</p></div></details><span class="rh-tag">{{ period.tag }}</span></div>
                   <p class="rh-num{% if report.text.owing|length > 10 %} rh-num--long{% endif %}">&#8369;{{ report.text.owing }}</p>
-                  <p class="rh-box-sub">{% if report.owing_bookings %}from {{ report.owing_bookings }} booking{{ report.owing_bookings|pluralize }}{% else %}Nothing left to collect{% endif %}</p>
+                  <p class="rh-box-sub">{% if report.owing_bookings %}from {{ report.owing_bookings }} booking{{ report.owing_bookings|pluralize }}{% else %}Nothing left to pay{% endif %}</p>
                 </section>
               </div>
               <div class="rh-panels">

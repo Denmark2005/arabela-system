@@ -173,6 +173,45 @@ class ActiveReservationsShowsTheExtraDaysTests(FreeDaysDateBase):
         self.assertIn(f'data-return-floor="{self.day(22):%Y-%m-%d}"', html)
         self.assertIn("Extra days", html)
 
+    def name(self, offset):
+        day = self.day(offset)
+        return f"{day:%b} {day.day}" + ("" if day.year == self.today.year else f", {day.year}")
+
+    def fee_rows(self, item):
+        response = self.client.get(reverse("arabela_admin:active_reservations"))
+        row = next(r for r in response.context["reservations"] if r.pk == item.reservation_id)
+        shown = next(i for i in row.items.all() if i.pk == item.pk)
+        return [(f["label"], f["dates"], f["days"], f["amount"], f["over"]) for f in shown.fee_rows], response.content.decode()
+
+    def test_each_fee_is_its_own_row_with_the_days_it_charges(self):
+        it = self.booked()                                            # taken on day 16, back on day 24; free days 18 to 22
+        rows, html = self.fee_rows(it)
+        n = self.name
+        self.assertEqual(rows, [("Early pick-up fee", f"{n(16)} – {n(17)}", "2 days", D("400"), False),
+                                ("Later return fee", f"{n(23)} – {n(24)}", "2 days", D("400"), False)])
+        self.assertIn(f'<b>Early pick-up fee</b><small>{n(16)} – {n(17)} &middot; 2 days &times; &#8369;200</small>', html)
+        self.assertEqual(html.count('class="ar-feeline"'), 2)
+        self.assertEqual(self.change(it, ret=self.day(27)).status_code, 200)       # staff move the return: the extra days are a date change
+        rows, _ = self.fee_rows(it)
+        self.assertEqual(rows[1:], [("Later return fee", f"{n(23)} – {n(24)}", "2 days", D("400"), False),
+                                    ("Date change fee", f"{n(25)} – {n(27)}", "3 days", D("600"), False)])
+
+    def test_one_day_names_one_date_and_overdue_days_run_up_to_today(self):
+        it = self.booked(pickup=-9, ret=-4, event_date=None)
+        ReservationItem.objects.filter(pk=it.pk).update(event_date=self.day(-6), free_pickup_date=self.day(-8), free_return_date=self.day(-5),
+                                                        stage=STAGE.RESERVED, picked_up_on=self.day(-9))
+        rows, html = self.fee_rows(it)
+        n = self.name
+        self.assertEqual(rows, [("Early pick-up fee", n(-9), "1 day", D("200"), False), ("Later return fee", n(-4), "1 day", D("200"), False),
+                                ("Overdue fee", f"{n(-3)} – {n(0)}", "4 days", D("800"), True)])
+        self.assertIn(f'<b>Early pick-up fee</b><small>{n(-9)} &middot; 1 day &times; &#8369;200</small>', html)
+        self.assertEqual(html.count('class="ar-feeline ar-feeline--over"'), 1)
+
+    def test_a_gown_inside_its_free_days_has_no_fee_row(self):
+        rows, html = self.fee_rows(self.booked(pickup=18, ret=22))
+        self.assertEqual(rows, [])
+        self.assertNotIn('class="ar-feelist"', html)
+
     def test_security_deposits_and_payments_take_the_same_amount_off(self):
         it = self.booked(pickup=-10, ret=-4, event_date=None)
         ReservationItem.objects.filter(pk=it.pk).update(

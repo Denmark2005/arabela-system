@@ -25,6 +25,11 @@ def _days(count):
     return f"{count} day{'' if count == 1 else 's'}"
 
 
+def _day_name(day, today):
+    """'Dec 2', with the year when it is not this year's."""
+    return f"{day:%b} {day.day}" + ("" if day.year == today.year else f", {day.year}")
+
+
 def money(statement, deductions, planned, several_gowns):
     """`statement` = ledger.statement(booking); `deductions` = the booking's deductions that still count; `planned` = {fee kind: pesos} the
     page works out for the dates as they stand (an older booking can have a fee that is planned but not charged yet)."""
@@ -125,28 +130,57 @@ def next_date(live_items, state, today):
 
 
 def collect_when(statement, live_items, today):
-    """When the money still owed is to be collected -- {"short" (under the amount), "long" (in the opened booking), "late"} -- or None when
-    nothing is owed. A gown leaves the shop only once everything is paid, so while one is still waiting, its pick-up is the moment."""
+    """When the balance due is to be paid -- {"words" (under the amount, and in the opened booking), "late"} -- or None when nothing is
+    owed. A gown leaves the shop only once everything is paid, so while one is still waiting, its pick-up is the moment."""
     if not statement.tracked or statement.balance_due <= 0:
         return None
 
-    def told(short, long, late=False):
-        return {"short": short, "long": long, "late": late}
+    def told(words, late=False):
+        return {"words": words, "late": late}
 
     waiting = [i.rental_date for i in live_items if i.stage == Stage.PICKUP]
     if waiting:
         day = min(waiting)
-        name = f"{day:%b} {day.day}" + (f", {day.year}" if day.year != today.year else "")
+        name = _day_name(day, today)
         if day > today:
-            return told(f"at pick-up, {name}", f"Collect at pick-up, {name}")
+            return told(f"Pay at pick-up, {name}")
         if day == today:
-            return told("at pick-up today", "Collect at pick-up today")
-        return told(f"pick-up was {name}", f"Pick-up was {name}: collect now", late=True)
+            return told("Pay at pick-up today")
+        return told(f"Pick-up was {name}: pay now", late=True)
     if any(i.stage != Stage.RETURNED for i in live_items):
         if statement.rental_unpaid > 0 or statement.deposit_unpaid > 0:
-            return told("now: gown is out", "Collect now: gown is out", late=True)
-        return told("at return", "Collect at return")
-    return told("now", "Collect now", late=True)
+            return told("Pay now: gown is out", late=True)
+        return told("Pay at return")
+    return told("Pay now", late=True)
+
+
+def fee_rows(item, days, rate, today):
+    """The fees under one gown's dates, one row per kind that has days: [{"label", "dates": 'Dec 1 – Dec 2', "days": '2 days', "amount",
+    "over"}]. `days` = ledger.fee_days(item, today, planned=True), the count every page uses; `rate` = pesos a day. Each kind's days are one
+    run, so its dates start where that run starts: the early pick-up on the pick-up day, the later return the day after the free days, a date
+    change the day after the return first booked (or after the free days, when that is later), overdue the day after the agreed return."""
+    free = item.uses_free_days
+    booked = item.original_return_date or item.return_date
+    rows = []
+    for kind in ledger.FEE_KINDS:
+        count = days.get(kind, 0)
+        if count <= 0 or rate <= 0:
+            continue
+        if kind == ledger.EARLY_FEE:
+            before = item.rental_date - timedelta(days=1) if item.rental_date else None
+        elif kind == ledger.LATER_FEE:
+            before = item.free_return_date
+        elif kind == ledger.CHANGE_FEE:
+            before = max(booked, item.free_return_date) if free and booked else booked
+        else:
+            before = ledger.agreed_return(item)
+        dates = ""
+        if before is not None:
+            first, last = before + timedelta(days=1), before + timedelta(days=count)
+            dates = _day_name(first, today) if count == 1 else f"{_day_name(first, today)} – {_day_name(last, today)}"
+        rows.append({"label": ledger.FEE_LABELS[kind], "dates": dates, "days": _days(count), "amount": Decimal(count * rate),
+                     "over": kind == ledger.OVERDUE_FEE})
+    return rows
 
 
 def day_strip(item):

@@ -62,7 +62,7 @@ class DateButtonTests(Desk):
 
 
 class CollectWhenTests(Desk):
-    """"Collect \u20b1X" says when."""
+    """"Balance due \u20b1X" says when to pay it."""
 
     def row(self, booking):
         html = self.html()
@@ -80,35 +80,36 @@ class CollectWhenTests(Desk):
     def test_before_the_pick_up_day(self):
         booking = make_booking(pickup=5, ret=9)
         self.record(booking, P.DEPOSIT, "2000")
-        self.assertEqual(self.told(booking), {"short": f"at pick-up, {self.day(5)}", "late": False,
-                                              "long": f"Collect at pick-up, {self.day(5)}"})
+        self.assertEqual(self.told(booking), {"words": f"Pay at pick-up, {self.day(5)}", "late": False})
         line, whole = self.row(booking)
-        self.assertRegex(line, r'<button type="button" class="ar-fees ar-due"[^>]*>' + f"at pick-up, {self.day(5)}<svg")
+        self.assertRegex(line, r'<button type="button" class="ar-fees ar-due"[^>]*>' + f"Pay at pick-up, {self.day(5)}<svg")
         self.assertNotIn(">Details<svg", line)                                  # one button, not two
-        self.assertIn(f"Collect at pick-up, {self.day(5)}</p>", whole)
+        self.assertIn(f"Pay at pick-up, {self.day(5)}</p>", whole)
+        self.assertIn("<span>Balance due</span>", whole)
+        self.assertNotIn("Collect", line + whole)
 
     def test_on_the_day_and_after_it(self):
         today_one = make_booking(pickup=0, ret=4)
         late_one = make_booking(pickup=-3, ret=1)
-        self.assertEqual((self.told(today_one)["short"], self.told(today_one)["late"]), ("at pick-up today", False))
-        self.assertEqual((self.told(late_one)["short"], self.told(late_one)["late"]), (f"pick-up was {self.day(-3)}", True))
+        self.assertEqual((self.told(today_one)["words"], self.told(today_one)["late"]), ("Pay at pick-up today", False))
+        self.assertEqual((self.told(late_one)["words"], self.told(late_one)["late"]), (f"Pick-up was {self.day(-3)}: pay now", True))
         self.assertIn('class="ar-fees ar-due is-late"', self.row(late_one)[0])
 
     def test_a_gown_already_out_with_money_unpaid(self):
         booking = make_booking(stage=Stage.RESERVED, pickup=-1, ret=3)
         self.record(booking, P.DEPOSIT, "2000")
-        self.assertEqual((self.told(booking)["short"], self.told(booking)["late"]), ("now: gown is out", True))
+        self.assertEqual((self.told(booking)["words"], self.told(booking)["late"]), ("Pay now: gown is out", True))
 
     def test_charges_over_the_deposit_of_a_gown_that_is_out_wait_for_the_return(self):
         booking = make_booking(stage=Stage.OVERDUE, pickup=-20, ret=-15)             # 15 days x 200 = 3,000 against a 2,000 deposit
         self.record(booking, P.FULL, "5500")
-        self.assertEqual((self.told(booking)["short"], self.told(booking)["late"]), ("at return", False))
+        self.assertEqual((self.told(booking)["words"], self.told(booking)["late"]), ("Pay at return", False))
 
     def test_with_several_gowns_the_first_waiting_pick_up_counts(self):
         booking = make_booking(gowns=2, pickup=8, ret=12)
         first = ReservationItem.objects.filter(reservation=booking).order_by("id").first()
         ReservationItem.objects.filter(pk=first.pk).update(rental_date=self.today + timedelta(days=3))
-        self.assertEqual(self.told(booking)["short"], f"at pick-up, {self.day(3)}")
+        self.assertEqual(self.told(booking)["words"], f"Pay at pick-up, {self.day(3)}")
 
     def test_nothing_owed_says_nothing(self):
         booking = make_booking(pickup=5, ret=9)

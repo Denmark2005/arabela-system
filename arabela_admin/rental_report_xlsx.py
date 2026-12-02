@@ -96,7 +96,7 @@ def _summary(sheet, report, filter_words, printed):
     figures += [(f"    {status}", report["status_counts"][status], NUMBER) for status in rental_history.LOOK]
     figures += [
         ("Cancelled (not listed)", report["cancelled"], NUMBER),
-        ("Still to collect (PHP)", report["owing"], MONEY),
+        ("Balance due (PHP)", report["owing"], MONEY),
         ("Bookings with a balance", report["owing_bookings"], NUMBER),
     ]
     row += 1

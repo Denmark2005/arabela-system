@@ -224,11 +224,10 @@ def prepare_rows(selection, today, tag_colors):
             detail = f"{why} (it was marked ready)"
         mark_from = item.rental_date - timedelta(days=READY_AHEAD_DAYS)
         late_days = pickup_rules.days_late(item, today) if item.rental_date < today else 0       # the count Active Reservations shows
-        if late_days > 0 and status == PREPARE:
-            detail = f"{late_days} day{'' if late_days == 1 else 's'} late for pick-up"
         row.update({
             "status": status, "status_word": STATUS_WORDS[status], "detail": detail, "day": item.rental_date,
             "date_label": "Pick-up was" if late_days > 0 else "Pick-up", "date_text": _day_word(item.rental_date, today),
+            "date_note": f"{_days(late_days)} late" if late_days > 0 else "",                         # in red under the pick-up date
             "date_is_today": item.rental_date == today,
             "event_text": _short(item.effective_event_date, today),
             "can_ready": status == PREPARE and today >= mark_from,
@@ -238,20 +237,7 @@ def prepare_rows(selection, today, tag_colors):
         rows.append(row)
     order = {PROBLEM: 0, PREPARE: 1, READY: 2}
     rows.sort(key=lambda r: (r["day"], order[r["status"]], r["customer"].lower(), r["id"]))
-    _add_rest_days(rows, selection, today)
     return rows
-
-
-def _add_rest_days(rows, selection, today):
-    """Under a gown still to go out or still out: the rest days that follow this rental, with a link to them on the Blocked list. One query."""
-    found = GownUnavailability.objects.filter(auto_for_item_id__in=[row["id"] for row in rows], reason=GownUnavailability.Reason.COOLDOWN,
-                                              end_date__gte=today)
-    blocks = {block.auto_for_item_id: block for block in found}
-    for row in rows:
-        block = blocks.get(row["id"])
-        if block is not None:
-            row["rest_text"] = f"Rest days: {_span(block.start_date, block.end_date, today)}"
-            row["rest_url"] = page_url("blocked", selection["query"], "soon" if block.start_date > selection["end"] else "now")
 
 
 # ---------------------------------------------------------------- for return
@@ -261,21 +247,21 @@ def return_rows(selection, today, tag_colors):
     start, end = selection["start"], selection["end"]
     rows = []
 
-    def add(item, status, detail, date_label, date_text, sort_key):
+    def add(item, status, date_note, date_label, date_text, sort_key):
         row = _line(item, tag_colors)
-        row.update({"status": status, "status_word": STATUS_WORDS[status], "detail": detail, "date_label": date_label, "date_text": date_text,
-                    "date_is_today": date_text == "Today", "event_text": _short(item.effective_event_date, today), "sort": sort_key})
+        row.update({"status": status, "status_word": STATUS_WORDS[status], "detail": "", "date_label": date_label, "date_text": date_text,
+                    "date_note": date_note, "date_is_today": date_text == "Today", "event_text": _short(item.effective_event_date, today),
+                    "sort": sort_key})
         rows.append(row)
 
     # Out with a customer: overdue (whatever day is shown), or due back on the chosen days.
     for item in _items().filter(stage__in=_OUT_STAGES, return_date__lte=end, reservation__status__in=_SCHEDULED_STATUSES).order_by("return_date", "id"):
         if item.return_date < today:
             days = _days_late(item, today) or 0
-            add(item, LATE, f"{days} day{'s' if days != 1 else ''} overdue", "Was due", _short(item.return_date, today), (0, -days))
+            add(item, LATE, f"{_days(days)} overdue", "Was due", _short(item.return_date, today), (0, -days))
         elif item.return_date >= start:
             add(item, DUE, "", "Return", _day_word(item.return_date, today), (1, item.return_date.toordinal()))
     rows.sort(key=lambda r: (r["sort"], r["customer"].lower(), r["id"]))
-    _add_rest_days(rows, selection, today)
     return rows
 
 
@@ -289,15 +275,21 @@ def _span(first, last, today):
     return _short(first, today) if first == last else f"{_short(first, today)} – {_short(last, today)}"
 
 
+def _unbroken_span(first, last, today):
+    """_span for a narrow column: the month stays with its day, and the dash with the first date, so a range breaks between its two dates only."""
+    name = lambda day: _short(day, today).replace(" ", "\u00a0", 1)
+    return name(first) if first == last else f"{name(first)}\u00a0– {name(last)}"
+
+
 def _timing(block, today):
-    """'5 days · starts in 3 days' / '5 days · ends today': how long the block is, and when it starts or ends."""
+    """('5 days', 'Starts in 3 days'): how long the block is, and when it starts or ends."""
     if block.start_date > today:
         ahead = (block.start_date - today).days
-        when = "starts tomorrow" if ahead == 1 else f"starts in {_days(ahead)}"
+        when = "Starts tomorrow" if ahead == 1 else f"Starts in {_days(ahead)}"
     else:
         left = (block.end_date - today).days
-        when = "ends today" if left <= 0 else "ends tomorrow" if left == 1 else f"ends in {_days(left)}"
-    return f"{_days((block.end_date - block.start_date).days + 1)} · {when}"
+        when = "Ends today" if left <= 0 else "Ends tomorrow" if left == 1 else f"Ends in {_days(left)}"
+    return _days((block.end_date - block.start_date).days + 1), when
 
 
 def _gown_line(gown, tag_colors):
@@ -313,7 +305,8 @@ def _gown_line(gown, tag_colors):
         "window_sub": " · ".join(part for part in (f"{color} tag" if color else "", gown.gown_id, size) if part),
         # filled in by the caller: where it comes from, and what can be done about it
         "customer": "", "phone": "", "booking": "", "booking_url": "", "booking_title": "Open this booking", "from_title": "", "from_sub": "",
-        "detail": "", "release_url": "", "preview_url": "", "release_range": "", "reason": "", "back_url": "", "back_action": "",
+        "date_text": "", "date_shown": "", "date_sub": "", "date_when": "", "detail": "", "release_url": "", "preview_url": "", "release_range": "", "reason": "",
+        "back_url": "", "back_action": "",
     }
 
 
@@ -346,10 +339,11 @@ def _block_row(block, today, tag_colors):
     kind = REASON_KIND.get(block.reason, OTHER)
     row = _gown_line(block.gown, tag_colors)
     span = _span(block.start_date, block.end_date, today)
+    length, when = _timing(block, today)
     row.update({
-        "key": f"block-{block.id}", "kind": kind, "status_word": KIND_WORDS[kind],
-        "date_label": "Blocked" if block.start_date <= today else "Upcoming", "date_text": span, "date_is_today": False,
-        "date_sub": _timing(block, today), "reason": "Rest days" if kind == REST else block.get_reason_display(), "release_range": span,
+        "key": f"block-{block.id}", "kind": kind, "status_word": KIND_WORDS[kind], "date_text": span, "date_sub": length, "date_when": when,
+        "date_shown": _unbroken_span(block.start_date, block.end_date, today),
+        "reason": "Rest days" if kind == REST else block.get_reason_display(), "release_range": span,
         "release_url": reverse("arabela_admin:gown_block_delete", args=[block.id]),
         "preview_url": reverse("arabela_admin:gown_block_release_preview", args=[block.id]),
         "sort": (KIND_ORDER[kind], block.end_date.toordinal(), block.gown.gown_id, block.id),
@@ -357,9 +351,8 @@ def _block_row(block, today, tag_colors):
     item = block.auto_for_item if block.auto_for_item_id else None
     if item is not None:                       # added by the system for a booking: its own note is for the records, not for this line
         row.update(_from_booking(item, today))
-        row["detail"] = "Rest days after this rental" if kind == REST else block.note
-        if kind == REST and item.stage == STAGE.RETURNED:
-            row["hint"] = "Checked and clean? Press Release."
+        # Rest days: the chip and where the booking stands ("Returned Dec 1") say it all; the sentence is only for a line without that.
+        row["detail"] = ("" if row["from_sub"] else "Rest days after this rental") if kind == REST else block.note
     else:
         added = timezone.localtime(block.created_at).date()
         row.update({"from_title": "Added automatically" if kind == REST else "Added by staff", "from_sub": f"on {_short(added, today)}",
@@ -391,7 +384,7 @@ def _state_rows(today, tag_colors):
         if report is not None:
             kind = LOST
             row.update(_from_booking(report.item, today))
-            row.update({"from_sub": f"Reported {_short(timezone.localtime(report.reported_at).date(), today)}", "date_sub": "Until it is back",
+            row.update({"from_sub": f"Reported {_short(timezone.localtime(report.reported_at).date(), today)}", "date_when": "Until it is back",
                         "booking_url": f"{reverse('arabela_admin:rental_history')}?{urlencode({'q': report.item.reservation.reference_code})}",
                         "booking_title": "Open in Rental History", "detail": "Press “Gown came back” in Rental History when it returns"})
         elif gown.condition == Gown.Condition.NEEDS_REPAIR:
@@ -402,15 +395,14 @@ def _state_rows(today, tag_colors):
                 row["from_sub"] = f"Came back damaged {_short(item.returned_on, today)}"
             else:
                 row.update({"from_title": "Marked by staff", "from_sub": "Condition: Needs Repair"})
-            row.update({"date_sub": "Until repaired", "detail": "Customers can’t book it" if off else "Customers can still book it",
+            row.update({"date_when": "Until repaired", "detail": "Customers can’t book it" if off else "Customers can still book it",
                         "back_url": reverse("arabela_admin:gown_put_back", args=[gown.id]), "back_action": "repaired"})
         else:
             kind = OUT
-            row.update({"from_title": "Marked Out-of-Stock", "date_sub": "Until marked available", "detail": "Customers can’t book it",
+            row.update({"from_title": "Marked Out-of-Stock", "date_when": "Until marked available", "detail": "Customers can’t book it",
                         "back_url": reverse("arabela_admin:gown_put_back", args=[gown.id]), "back_action": "available"})
         row.update({"key": f"gown-{gown.id}", "off_the_website": off, "kind": kind, "status_word": KIND_WORDS[kind],
-                    "date_label": "Blocked" if off else "Condition",
-                    "date_text": "No end date", "date_is_today": False, "sort": (KIND_ORDER[kind], 0, gown.gown_id, 0)})
+                    "date_text": "No end date" if off else "Not blocked", "date_sub": "", "sort": (KIND_ORDER[kind], 0, gown.gown_id, 0)})
         rows.append(row)
     return rows
 

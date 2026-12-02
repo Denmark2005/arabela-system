@@ -218,7 +218,7 @@
       el('nr-note').value = '';
       document.querySelector('input[name="nr-flag"][value="warn"]').checked = true;
       ['nr-due', 'nr-days', 'nr-phone'].forEach(function (id) { el(id).textContent = '—'; });
-      el('nr-money').textContent = 'Type the replacement value to see what the customer owes.';
+      el('nr-money').textContent = 'Type the replacement value to see the balance due.';
       el('nr-go').disabled = true;
       problem('nr-error', '');
       show(el('nr-win'));
@@ -241,7 +241,7 @@
         if (data.phone) { var tel = document.createElement('a'); tel.href = 'tel:' + data.phone.replace(/\s+/g, ''); tel.textContent = data.phone; contact.appendChild(tel); }
         var box = el('nr-money');
         box.textContent = '';
-        if (!value) { box.textContent = 'Type the replacement value to see what the customer owes.'; return; }
+        if (!value) { box.textContent = 'Type the replacement value to see the balance due.'; return; }
         row(box, 'Replacement value', peso(data.value));
         row(box, 'Security deposit paid', peso(data.deposit));
         if (data.other !== '0.00') { row(box, 'Other charges and fees', peso(data.other)); }
@@ -249,7 +249,7 @@
         if (data.owes === '0.00' && data.left !== '0.00') {
           row(box, data.allBack ? 'Deposit to give back' : 'Deposit left', peso(data.allBack ? data.back : data.left), 'is-total');
         } else {
-          row(box, 'Customer owes', peso(data.owes), 'is-total is-owes');
+          row(box, 'Balance due', peso(data.owes), 'is-total is-owes');
         }
         why(box, data.late !== '0.00' ? 'The ' + peso(data.late) + ' overdue fee is replaced by this charge.' : 'This charge replaces the overdue fee.');
         current.ready = true;
@@ -282,7 +282,7 @@
         current.saving = false;
         closeReport();
         if (!data.owes) { return window.adminAlert({ title: 'Reported as not returned', message: 'The deposit covers the ₱' + data.value + ' charge.' }).then(again); }
-        return window.adminConfirm({ title: 'Reported as not returned', message: 'The customer owes ₱' + data.owes + '.', confirmText: 'Open Payments', cancelText: 'Later' })
+        return window.adminConfirm({ title: 'Reported as not returned', message: 'Balance due: ₱' + data.owes + '.', confirmText: 'Open Payments', cancelText: 'Later' })
           .then(function (open) {
             if (open) { cover('Opening…'); window.location.href = '{% url "arabela_admin:payments" %}?open=' + data.bookingId; return; }
             again();
@@ -306,7 +306,7 @@
         cover('Saving…');
         return ask(d.url, { condition: choice === 'extra' ? 'Needs Repair' : 'Good' }).then(function (data) {
           cover('');
-          var words = data.owes ? 'The customer still owes ₱' + data.owes + '.' : (data.back ? 'Give back ₱' + data.back + ' in Payments.' : 'Nothing more to pay.');
+          var words = data.owes ? 'Balance due: ₱' + data.owes + '.' : (data.back ? 'Give back ₱' + data.back + ' in Payments.' : 'Nothing more to pay.');
           return window.adminAlert({ title: 'Marked as come back', message: words }).then(again);
         }).catch(failed);
       });

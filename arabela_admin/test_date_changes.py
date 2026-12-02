@@ -554,7 +554,18 @@ def breakdown(html):
     return re.findall(r'<div class="ar-bd-l is-fee"><span>([^<]+)(?:<small>[^<]*</small>)?</span><b>&#8369;([\d,.]+)</b></div>', html)
 
 
+def fee_row(label, dates, days, amount, rate="200"):
+    """One fee's row under a gown's dates, as Active Reservations draws it."""
+    return (f'<span class="ar-feeline-t"><b>{label}</b><small>{dates} &middot; {days} day{"" if days == 1 else "s"} &times; &#8369;{rate}</small></span>'
+            f'<span class="ar-feeline-a">&#8369;{amount}<span aria-hidden="true">&rsaquo;</span></span></a>')
+
+
 class ActivePageTests(DateBase):
+    def span(self, first, last):
+        """'Dec 2', or 'Dec 2 – Dec 4' (day offsets from today), with the year when it is not this year's."""
+        names = [f"{d:%b} {d.day}" + ("" if d.year == self.today.year else f", {d.year}") for d in (self.day(first), self.day(last))]
+        return names[0] if first == last else " – ".join(names)
+
     def page(self):
         response = self.client.get(reverse("arabela_admin:active_reservations"))
         self.assertEqual(response.status_code, 200)
@@ -573,7 +584,7 @@ class ActivePageTests(DateBase):
         self.assertEqual(breakdown(html), [])                     # an older booking: nothing is charged until the days pass, and the list says so
         self.assertIn('<div class="ar-bd-l is-planned"><span>Date change fee<small>planned, not charged yet</small></span><b>&#8369;800</b></div>', html)
         self.assertNotIn("Overdue fee", html.split('<main>')[1].split('id="ar-more-')[0])
-        self.assertIn("Date change fee &#8369;800 &middot; 4 &times; &#8369;200 &rsaquo;", html)             # inside the gown: amount, days, rate, and what it is
+        self.assertIn(fee_row("Date change fee", self.span(3, 6), 4, "800"), html)                           # inside the gown: what it is, its days, the amount
         self.assertNotIn("over the deposit", re.sub(r"<script\b.*?</script>", "", html, flags=re.S))      # nowhere on the page (scripts only hold labels)
 
     def test_a_fee_bigger_than_the_deposit_says_how_much_is_over(self):
@@ -582,7 +593,7 @@ class ActivePageTests(DateBase):
         response, html = self.page()
         booking = self.booking(response, it)
         self.assertEqual((booking.late_fee_planned, booking.fee_deposit_paid, booking.fee_over_deposit), (D("2400"), D("2000"), D("400")))
-        self.assertIn("Date change fee &#8369;2,400", html)
+        self.assertIn(fee_row("Date change fee", self.span(-9, 2), 12, "2,400"), html)
         self.assertIn("&#8369;400 over the deposit", html)
 
     def test_a_deposit_not_paid_yet_is_measured_against_the_deposit_the_booking_was_made_with(self):
@@ -605,8 +616,8 @@ class ActivePageTests(DateBase):
         self.assertEqual(booking.late_days_planned, 10)                                                                 # up to today, not up to the old return day
         self.assertEqual((booking.change_days_planned, booking.overdue_days_planned), (7, 3))                           # moved 7 days, then 3 days past the new date
         self.assertEqual(breakdown(html), [("Date change fee", "1,400"), ("Overdue fee", "600")])
-        self.assertIn("Date change fee &#8369;1,400 &middot; 7 &times; &#8369;200", html)
-        self.assertIn("Overdue fee &#8369;600 &middot; 3 &times; &#8369;200", html)
+        self.assertIn(fee_row("Date change fee", self.span(-9, -3), 7, "1,400"), html)
+        self.assertIn(fee_row("Overdue fee", self.span(-2, 0), 3, "600"), html)
         ReservationItem.objects.filter(pk=late.pk).update(stage=STAGE.RETURNED, returned_on=self.day(-5))
         other = ReservationItem.objects.create(reservation=late.reservation, gown=self.gown(), gown_name="Second Gown", stage=STAGE.PICKUP, rental_price=D("1000"),
                                                rental_date=self.day(3), return_date=self.day(7))

@@ -245,11 +245,11 @@ class ForReturnTests(Base):
         for params in ({}, {"when": "tomorrow"}, {"date": self.day(20).isoformat()}):
             with self.subTest(params=params):
                 [row] = self.lines("return", **params)
-                self.assertEqual((row["id"], row["status"], row["detail"], row["date_label"]), (item.pk, "late", "3 days overdue", "Was due"))
+                self.assertEqual((row["id"], row["status"], row["date_note"], row["date_label"]), (item.pk, "late", "3 days overdue", "Was due"))
 
     def test_days_overdue_count_from_the_return_day_agreed_now(self):
         item = self.book(-9, -1, S.RESERVED, original_return=-4)                            # moved 3 days later, still not back
-        self.assertEqual(self.lines("return")[0]["detail"], "1 day overdue")
+        self.assertEqual(self.lines("return")[0]["date_note"], "1 day overdue")
         self.assertEqual(self.lines("return")[0]["id"], item.pk)
 
     def test_due_back_on_the_chosen_days_only(self):
@@ -313,11 +313,11 @@ class BlockedListTests(BlockedBase):
             with self.subTest(params=params):
                 [row] = self.blocked(**params)
                 self.assertEqual((row["key"], row["kind"], row["status_word"], row["date_text"], row["detail"]),
-                                 (f"block-{block.pk}", "rest", "Resting", f"{self.short(1)} – {self.short(5)}", "Rest days after this rental"))
+                                 (f"block-{block.pk}", "rest", "Resting", f"{self.short(1)} – {self.short(5)}", ""))      # "Returned ..." says it
                 self.assertEqual((row["customer"], row["booking"], row["from_sub"]),
                                  ("Rest Rita", item.reservation.reference_code, f"Returned {self.short(0)}"))
                 self.assertEqual(self.coming(**params), [])                                              # one line, never two
-        self.assertEqual(self.blocked()[0]["date_sub"], "5 days · starts tomorrow")
+        self.assertEqual((self.blocked()[0]["date_sub"], self.blocked()[0]["date_when"]), ("5 days", "Starts tomorrow"))
         self.assertEqual(self.blocked()[0]["booking_url"], f'{reverse("arabela_admin:reservation_records")}?search={item.reservation.reference_code}')
         self.assertEqual(self.blocked(date=self.day(6).isoformat()), [])
 
@@ -326,8 +326,8 @@ class BlockedListTests(BlockedBase):
         self.rest_block(item, 7, 11)
         self.assertEqual(self.blocked(), [])
         [row] = self.coming()
-        self.assertEqual((row["kind"], row["date_label"], row["date_text"], row["date_sub"]),
-                         ("rest", "Upcoming", f"{self.short(7)} – {self.short(11)}", "5 days · starts in 7 days"))
+        self.assertEqual((row["kind"], row["date_text"], row["date_sub"], row["date_when"]),
+                         ("rest", f"{self.short(7)} – {self.short(11)}", "5 days", "Starts in 7 days"))
         self.assertEqual(row["from_sub"], f"Pick-up {self.short(3)}, back {self.short(6)}")
         self.assertEqual(row["booking_url"], f'{reverse("arabela_admin:active_reservations")}?search={item.reservation.reference_code}')
         self.assertEqual([r["kind"] for r in self.blocked(date=self.day(8).isoformat())], ["rest"])
@@ -354,8 +354,8 @@ class BlockedListTests(BlockedBase):
         self.manual(other, 5, 6, GownUnavailability.Reason.ALTERATION)
         self.manual(self.gown(), -9, -2)                                                            # over: history
         [row] = self.blocked()
-        self.assertEqual((row["key"], row["kind"], row["status_word"], row["from_title"], row["detail"], row["date_sub"], row["date_label"]),
-                         (f"block-{block.pk}", "repair", "Repair", "Added by staff", "Zip is broken", "4 days · ends in 2 days", "Blocked"))
+        self.assertEqual((row["key"], row["kind"], row["status_word"], row["from_title"], row["detail"], row["date_sub"], row["date_when"]),
+                         (f"block-{block.pk}", "repair", "Repair", "Added by staff", "Zip is broken", "4 days", "Ends in 2 days"))
         self.assertEqual((row["release_url"], row["preview_url"]),
                          (reverse("arabela_admin:gown_block_delete", args=[block.pk]), reverse("arabela_admin:gown_block_release_preview", args=[block.pk])))
         self.assertEqual([(r["kind"], r["status_word"]) for r in self.coming()], [("alteration", "Alteration")])
@@ -365,7 +365,7 @@ class BlockedListTests(BlockedBase):
         self.rest_block(item, 0, 4)                                                                 # its rest days change nothing while it is off
         for params in ({}, {"date": self.day(30).isoformat()}):
             [row] = self.blocked(**params)
-            self.assertEqual((row["key"], row["kind"], row["status_word"], row["date_text"], row["date_sub"], row["customer"], row["detail"]),
+            self.assertEqual((row["key"], row["kind"], row["status_word"], row["date_text"], row["date_when"], row["customer"], row["detail"]),
                              (f"gown-{gown.pk}", "needsrepair", "Needs repair", "No end date", "Until repaired", "Dina Broke", "Customers can’t book it"))
         self.assertEqual((row["from_sub"], row["back_action"], row["back_url"], row["release_url"]),
                          (f"Came back damaged {self.short(-1)}", "repaired", reverse("arabela_admin:gown_put_back", args=[gown.pk]), ""))
@@ -375,8 +375,8 @@ class BlockedListTests(BlockedBase):
         shown = self.gown(condition=Gown.Condition.NEEDS_REPAIR)                                    # still Available: the website still offers it
         out = self.gown(status=Gown.Status.OUT_OF_STOCK)
         rows = {r["gown_id"]: r for r in self.blocked()}
-        self.assertEqual((rows[shown.pk]["from_title"], rows[shown.pk]["detail"], rows[shown.pk]["date_label"]),
-                         ("Marked by staff", "Customers can still book it", "Condition"))
+        self.assertEqual((rows[shown.pk]["from_title"], rows[shown.pk]["detail"], rows[shown.pk]["date_text"]),
+                         ("Marked by staff", "Customers can still book it", "Not blocked"))
         self.assertEqual((rows[out.pk]["kind"], rows[out.pk]["from_title"], rows[out.pk]["back_action"], rows[out.pk]["detail"]),
                          ("out", "Marked Out-of-Stock", "available", "Customers can’t book it"))
 
@@ -384,7 +384,7 @@ class BlockedListTests(BlockedBase):
         gown, item = self.damaged(status=Gown.Status.AVAILABLE, back=0)
         self.rest_block(item, 1, 5)
         self.assertEqual([(r["kind"], r["detail"]) for r in self.blocked()],
-                         [("needsrepair", "Customers can still book it"), ("rest", "Rest days after this rental")])
+                         [("needsrepair", "Customers can still book it"), ("rest", "")])
 
     def test_an_old_damaged_return_is_not_blamed_after_a_later_return(self):
         gown, _ = self.damaged(back=-30)
@@ -735,8 +735,7 @@ class PageTests(Base):
         response, html = self.page()
         self.assertEqual((response.context["tab"], response.context["selection"]["mode"]), ("prepare", "today"))
         for piece in ("Gown Monitoring | Arabela System Admin Panel", "pageName: `Gown Monitoring`", "To prepare", "For return", "Date:", ">Today</a>", ">Tomorrow</a>",
-                      ">Next 3 days</a>", f'min="{self.today.isoformat()}"', "Gown &amp; tag", "Schedule", "Customer", "Status", "Action", "Ana Cruz",
-                      "Mark ready", f'tel:{item.reservation.phone}', item.gown.gown_id):
+                      ">Next 3 days</a>", f'min="{self.today.isoformat()}"', "Ana Cruz", "Mark ready", f'tel:{item.reservation.phone}', item.gown.gown_id):
             with self.subTest(piece=piece):
                 self.assertIn(piece, html)
         row = self.row_html(html, item)
@@ -744,6 +743,54 @@ class PageTests(Base):
         self.assertIn(f'data-mo-ready="{reverse("arabela_admin:reservation_item_ready", args=[item.pk])}"', row)
         self.assertIn(f'data-gpw-name="{item.gown.name}"', row)
         self.assertIn('id="gpw"', html)                                                      # the photo window is on the page
+
+    def headings(self, html, key):
+        return re.findall(r"<span>([^<]*)</span>", re.search(r'<div class="mo-head" aria-hidden="true">(.*?)</div>', self.panel(html, key)).group(1))
+
+    def cells(self, html, item):
+        return re.findall(r'<div class="(mo-(?:gown|tag|cust|when|event|state|act))"', self.row_html(html, item))
+
+    def test_each_thing_has_its_own_column_under_its_own_heading(self):
+        waiting = self.book(0, 3, gown=self.gown(), name="Ana Cruz")
+        out = self.book(-3, 0, S.RESERVED, gown=self.gown(), name="Ben Back")
+        self.rest_block(self.book(4, 6, gown=self.gown(), name="Bea Booked"), 7, 11)
+        self.rest_block(self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0, name="Rest Rita"), 1, 5)
+        _, html = self.page()
+        first = ["Gown", "Tag &amp; Size", "Customer"]
+        self.assertEqual(self.headings(html, "prepare"), first + ["Pick-up", "Event", "Status", "Action"])
+        self.assertEqual(self.headings(html, "return"), first + ["Return", "Event", "Status", "Action"])
+        self.assertEqual(self.headings(html, "blocked"), first + ["Blocked dates", "Starts / Ends", "Status", "Action"])
+        self.assertEqual(self.headings(html, "soon"), first + ["Blocked dates", "Starts", "Status", "Action"])
+        order = ["mo-gown", "mo-tag", "mo-cust", "mo-when", "mo-event", "mo-state", "mo-act"]
+        self.assertEqual(self.cells(html, waiting), order)
+        self.assertEqual(self.cells(html, out), order)
+        for key in ("blocked", "soon"):
+            listed = self.panel(html, key)
+            self.assertEqual(re.findall(r'<div class="(mo-(?:gown|tag|cust|when|event|state|act))"', listed)[:7], order)
+        row = self.row_html(html, waiting)
+        self.assertRegex(row, r'<div class="mo-tag">\s*<span class="mo-lab">Tag &amp; Size</span>\s*<span class="mo-codeid">')
+        self.assertRegex(row, r'<div class="mo-cust"><span class="mo-lab">Customer</span><b>Ana Cruz</b><span class="mo-ids">')
+        self.assertIn(f'{waiting.reservation.reference_code}</a> &middot;', row)
+        self.assertRegex(row, r'<div class="mo-event"><span class="mo-lab">Event</span><b>[A-Z][a-z]{2} \d+')
+        self.assertNotIn("Rest days:", self.panel(html, "prepare"))                    # the rest days live on the Blocked list only
+        resting = self.panel(html, "blocked")
+        self.assertIn("<b>Starts tomorrow</b>", resting)                              # back today: its rest days begin tomorrow
+        self.assertIn(f'<span class="mo-detail">Returned {self.today:%b} {self.today.day}</span>', resting)
+        self.assertIn("<b>Starts in 7 days</b>", self.panel(html, "soon"))
+        self.assertEqual(html.count("Once a returned gown is checked and clean, press Release."), 1)      # said once, not on every line
+        name = lambda n: f"{self.day(n):%b}\u00a0{self.day(n).day}" + ("" if self.day(n).year == self.today.year else f", {self.day(n).year}")
+        self.assertIn(f"<b>{name(1)}\u00a0– {name(5)}</b>", resting)                  # a range breaks between its two dates only
+
+    def test_late_days_sit_under_the_date_not_in_the_status(self):
+        late = self.book(-2, 3, gown=self.gown())
+        overdue = self.book(-9, -2, S.RESERVED, gown=self.gown())
+        _, html = self.page()
+        row = self.row_html(html, late)
+        self.assertRegex(row, r'<span class="mo-lab">Pick-up was</span><b>[^<]+</b><span class="mo-sub mo-bad">[23] days late</span>')
+        self.assertIn('<span class="mo-chip mo-chip--prepare">To prepare</span></div>', row)
+        row = self.row_html(html, overdue)
+        self.assertRegex(row, r'<span class="mo-lab">Was due</span><b>[^<]+</b><span class="mo-sub mo-bad">2 days overdue</span>')
+        self.assertIn('<span class="mo-chip mo-chip--late">Overdue</span></div>', row)
 
     def test_the_tiles_count_their_lines_and_keep_the_days_in_their_links(self):
         self.book(1, 4, name="Ana")

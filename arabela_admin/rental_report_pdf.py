@@ -209,9 +209,9 @@ def _figures(report):
     gowns = ["gown" + ("" if report["rentals"] == 1 else "s") + " rented or booked"]
     gowns += [f"{entry['status']}: {entry['count']}" for entry in report["by_status"]]
     gowns.append(f"Cancelled (not listed): {report['cancelled']}")
-    owing = [f"from {_plural(report['owing_bookings'], 'booking')} in these dates" if report["owing_bookings"] else "Nothing left to collect"]
+    owing = [f"from {_plural(report['owing_bookings'], 'booking')} in these dates" if report["owing_bookings"] else "Nothing left to pay"]
     data = [
-        [para(t, HEAD) for t in ("Rental income", "Deposits held", "Rentals", "Still to collect")],
+        [para(t, HEAD) for t in ("Rental income", "Deposits held", "Rentals", "Balance due")],
         [para(php(report["income"]), BIG), para(php(held["held"]), BIG), para(report["rentals"], BIG), para(php(report["owing"]), BIG)],
         [lines(income, BOX), lines(deposits, BOX), lines(gowns, BOX), lines(owing, BOX)],
     ]

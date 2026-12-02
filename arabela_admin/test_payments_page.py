@@ -70,7 +70,7 @@ class ThePageTests(Base):
         row = row[:row.index("</div>\n                </div>")]
         self.assertIn("5,500.00", row)
         self.assertIn("Balance due", row)
-        owing = html[html.index('data-box="owing"'):]                              # the "Still to Collect" box above the list
+        owing = html[html.index('data-box="owing"'):]                              # the "Balance Due" box above the list
         self.assertIn("&#8369;5,500.00", owing[:owing.index("</button>")])
 
     def test_the_filters_carry_the_counts(self):
@@ -91,7 +91,7 @@ class ThePageTests(Base):
 
     def test_nothing_yet_says_so(self):
         html = self.as_user(self.staff).client.get(reverse("arabela_admin:payments")).content.decode()
-        self.assertIn("nothing to collect or hand back", html)
+        self.assertIn("nothing to pay or give back", html)
 
     def test_a_customer_and_a_visitor_are_turned_away(self):
         self.assertEqual(self.client.get(reverse("arabela_admin:payments")).status_code, 302)

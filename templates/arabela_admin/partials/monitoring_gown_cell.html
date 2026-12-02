@@ -1,9 +1,12 @@
-{% comment %}One gown on a Gown Monitoring line: its photo (a click opens it), name, tag, size and code. Needs `row`.{% endcomment %}
+{% comment %}A Gown Monitoring line's first two columns: the gown (its photo, which a click opens, and its name), then its tag number, tag colour and size. Needs `row`.{% endcomment %}
                   <div class="mo-gown">
                     <span class="mo-thumb" role="button" tabindex="0" data-gpw-name="{{ row.gown }}" data-gpw-sub="{{ row.window_sub }}" data-gpw-photo="{{ row.photo }}" data-gpw-side="{{ row.side }}" data-gpw-back="{{ row.back }}" aria-label="See the photo of {{ row.gown }}" title="See the photo">{% if row.thumb %}<img src="{{ row.thumb }}" alt="" loading="lazy">{% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 19.5h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5z"/></svg>{% endif %}</span>
                     <span class="mo-gown-t">
                       <span class="mo-name" role="button" tabindex="0" data-gpw-name="{{ row.gown }}" data-gpw-sub="{{ row.window_sub }}" data-gpw-photo="{{ row.photo }}" data-gpw-side="{{ row.side }}" data-gpw-back="{{ row.back }}">{{ row.gown }}</span>
-                      {% if row.tag_color or row.size %}<span class="mo-sub">{% if row.tag_color %}<span class="mo-tagdot"{% if row.tag_hex %} style="background: {{ row.tag_hex }};"{% endif %} aria-hidden="true"></span>{{ row.tag_color }} tag{% if row.size %} &middot; {% endif %}{% endif %}{% if row.size %}Size {{ row.size }}{% endif %}</span>{% endif %}
-                      {% if row.code %}<span class="mo-sub mo-codeid">{% for word in row.code_words %}<span class="mo-nw">{{ word }}</span>{% if not forloop.last %} {% endif %}{% endfor %}</span>{% endif %}
                     </span>
+                  </div>
+                  <div class="mo-tag">
+                    <span class="mo-lab">Tag &amp; Size</span>
+                    {% if row.code %}<span class="mo-codeid">{% for word in row.code_words %}<span class="mo-nw">{{ word }}</span>{% if not forloop.last %} {% endif %}{% endfor %}</span>{% endif %}
+                    {% if row.tag_color or row.size %}<span class="mo-sub">{% if row.tag_color %}<span class="mo-nw"><span class="mo-tagdot"{% if row.tag_hex %} style="background: {{ row.tag_hex }};"{% endif %} aria-hidden="true"></span>{{ row.tag_color }} tag</span>{% if row.size %} &middot; {% endif %}{% endif %}{% if row.size %}<span class="mo-nw">{{ row.size }}</span>{% endif %}</span>{% elif not row.code %}<span class="mo-sub">&mdash;</span>{% endif %}
                   </div>

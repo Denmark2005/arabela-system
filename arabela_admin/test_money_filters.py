@@ -176,7 +176,7 @@ class OneListTests(Rich):
         page = response.content.decode()
         self.assertEqual(page.count('data-held="'), len(listed))
         self.assertEqual(page.count('class="sd-now"'), len(listed))
-        for words in ("money-source", "See list", "Rental Income", "Still to Collect"):
+        for words in ("money-source", "See list", "Rental Income", "Balance Due"):
             self.assertNotIn(words, page)
         self.assertNotIn(reverse("arabela_admin:payments") + "?money", page)
 

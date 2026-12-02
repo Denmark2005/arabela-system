@@ -1659,7 +1659,7 @@
                   </div>
                 </div>
                 {% empty %}
-                <p class="pm-empty">No booking has been approved yet, so there is nothing to collect or hand back.</p>
+                <p class="pm-empty">No booking has been approved yet, so there is nothing to pay or give back.</p>
                 {% endfor %}
                 {% if rows %}<p class="pm-empty" x-show="shownCount() === 0" x-cloak x-text="moneyPick ? 'No booking has this money in these dates.' : search ? 'No booking matches your search.' : ((dateFrom || dateTo) ? 'No booking in this list matches those dates. Try other dates, or press All.' : 'No booking in this list.')"></p>{% endif %}
               </div>
@@ -2253,7 +2253,7 @@
           if (!kind && this.statusFilter !== 'balance' && this.statusFilter !== 'refund') { return ''; }
           var number = this.shownRows().length, count = number + ' booking' + (number === 1 ? '' : 's');
           if (kind) { return this.moneyName() + ' \u00b7 ' + count + ' \u00b7 ' + (kind.now ? 'as of now' : kind.today ? 'today' : this.dateWords()); }
-          return (this.statusFilter === 'balance' ? 'Still to collect' : 'To give back') + ' \u00b7 ' + count;
+          return (this.statusFilter === 'balance' ? 'Balance due' : 'To give back') + ' \u00b7 ' + count;
         },
         totalText: function () {
           var self = this, field = this.statusFilter === 'refund' ? 'g' : 'o';

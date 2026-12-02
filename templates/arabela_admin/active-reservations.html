@@ -92,7 +92,7 @@
       #adm-dialog { z-index: 100001; }
 
       /* ---- The closed list: Customer, Booking no., Pick-up, Event, Return, one amount. Every line is the same height. ---- */
-      .ar-head.ar-act, .ar-line.ar-act { grid-template-columns: minmax(8.5rem, 1.7fr) minmax(8.25rem, 1.25fr) repeat(3, minmax(4.5rem, 1fr)) minmax(8.75rem, 1.1fr) 2.25rem; column-gap: .6rem; }
+      .ar-head.ar-act, .ar-line.ar-act { grid-template-columns: minmax(8.25rem, 1.7fr) minmax(8rem, 1.2fr) repeat(3, minmax(4.5rem, 1fr)) minmax(9.75rem, 1.2fr) 2.25rem; column-gap: .6rem; }
       .ar-line.ar-act { min-height: 4.6rem; padding-block: .7rem; box-sizing: border-box; }
       @container arlist (min-width: 68rem) { .ar-head.ar-act, .ar-line.ar-act { column-gap: 1.5rem; } }
       .ar-dts { display: contents; }
@@ -137,7 +137,7 @@
       @keyframes ar-search-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
       @media (prefers-reduced-motion: reduce) { .ar-searching { animation: none; } .ar-paused .df-bar, .ar-filters.ar-paused .ar-filter { transition: none; } }
       .ar-money { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: .25rem; min-width: 0; }
-      .ar-pill { display: inline-flex; align-items: center; padding: .28rem .75rem; border: 1px solid; border-radius: 999px; font-size: .8125rem; font-weight: 600; line-height: 1.25; white-space: nowrap; text-decoration: none; font-variant-numeric: tabular-nums; transition: filter .15s; }
+      .ar-pill { display: inline-flex; align-items: center; padding: .28rem .6rem; border: 1px solid; border-radius: 999px; font-size: .8125rem; font-weight: 600; line-height: 1.25; white-space: nowrap; text-decoration: none; font-variant-numeric: tabular-nums; transition: filter .15s; }
       a.ar-pill:hover { filter: brightness(.96); } .dark a.ar-pill:hover { filter: brightness(1.18); }
       a.ar-pill:focus-visible, .ar-fees:focus-visible, .ar-dayfold:focus-visible, .ar-paylink:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
       .ar-pill--collect { background: #fef3f2; border-color: #fda29b; color: #b42318; }
@@ -319,11 +319,18 @@
       .ar-ib.ar-warn:hover:not(:disabled) { background: #fef0c7; color: #93370d; }
       .dark .ar-ib.ar-warn { background: rgba(247,144,9,.14); border-color: rgba(247,144,9,.5); color: #fdb022; }
       .dark .ar-ib.ar-warn:hover:not(:disabled) { background: rgba(247,144,9,.22); color: #fec84b; }
-      /* The fees (what will be taken from the security deposit): the date change fee amber, the overdue fee red; each a link to the booking in Payments. */
-      .ar-feeline { display: inline-flex; align-items: center; padding: .35rem .7rem; border-radius: .6rem; background: #fffaeb; color: #b54708; font-size: .8125rem; font-weight: 500; line-height: 1.4; text-decoration: none; }
+      /* The fees (what will be taken from the security deposit), one to a row: name and days on the left, the amount on the right. Amber, the overdue fee red; each a
+         link to the booking in Payments. */
+      .ar-feelist { display: flex; flex-direction: column; gap: .35rem; max-width: 28rem; margin-top: .65rem; }
+      .ar-feeline { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .45rem .75rem; border-radius: .6rem; background: #fffaeb; color: #93370d; font-size: .8125rem; line-height: 1.4; text-decoration: none; }
       .ar-feeline:hover { background: #fef0c7; }
-      .ar-feeline--over { background: #fee4e2; color: #b42318; } .ar-feeline--over:hover { background: #fecdca; }
-      .dark .ar-feeline { background: rgba(247,144,9,.16); color: #fdb022; } .dark .ar-feeline:hover { background: rgba(247,144,9,.26); }
+      .ar-feeline:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+      .ar-feeline-t { display: flex; flex-direction: column; min-width: 0; }
+      .ar-feeline-t b { font-weight: 600; }
+      .ar-feeline-t small { font-size: .8125rem; }
+      .ar-feeline-a { display: inline-flex; flex: none; align-items: center; gap: .45rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .ar-feeline--over { background: #fee4e2; color: #912018; } .ar-feeline--over:hover { background: #fecdca; }
+      .dark .ar-feeline { background: rgba(247,144,9,.16); color: #fec84b; } .dark .ar-feeline:hover { background: rgba(247,144,9,.26); }
       .dark .ar-feeline--over { background: rgba(240,68,56,.18); color: #fda29b; } .dark .ar-feeline--over:hover { background: rgba(240,68,56,.28); }
 
       /* ---- The More menu: text only, floating from its button, rising into place. ---- */
@@ -361,6 +368,7 @@
       .ar-open .ar-row.is-owes { font-size: 1.0625rem; }
       .ar-open .ar-row.is-owes b { font-size: 1.3125rem; }
       .ar-open .ar-note, .ar-open .ar-paylink, .ar-open .ar-free-h, .ar-open .ar-feeline { font-size: .9375rem; }
+      .ar-open .ar-feeline-t small { font-size: .875rem; }
       .ar-open .ar-free-key { font-size: .875rem; }
       .ar-open .ar-dd { min-width: 2.75rem; font-size: .9375rem; }
       .ar-open .ar-dd i { font-size: .8125rem; }
@@ -1614,9 +1622,9 @@
                         <li><span class="ar-num ar-num--missed">2</span><span>Orange: pick-up days missed</span></li>
                         <li><span class="ar-num ar-num--returned"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></span><span>Grey: returned or cancelled</span></li>
                         <li><span class="ar-count-pill">4 gowns</span><span>Gowns in the booking</span></li>
-                        <li><span class="ar-pill ar-pill--collect">Collect</span><span>Still to pay, and when</span></li>
+                        <li><span class="ar-pill ar-pill--collect">Balance due</span><span>Still to pay, and when</span></li>
                         <li><span class="ar-pill ar-pill--deposit">deposit</span><span>Fees from the deposit</span></li>
-                        <li><span class="ar-pill ar-pill--paid">Paid</span><span>Nothing to collect</span></li>
+                        <li><span class="ar-pill ar-pill--paid">Paid</span><span>Nothing left to pay</span></li>
                       </ul>
                     </div>
                   </details>
@@ -1696,14 +1704,14 @@
                       </div>
                       <!-- One amount for the whole booking (the same figures as Payments); its button lists what it is made of. -->
                       <div class="ar-money" data-label="Balance &amp; Fees">
-                        {% if m.kind == 'collect' %}<a class="ar-pill ar-pill--collect" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Still to pay at the shop. Open it in Payments." @click.stop>Collect &#8369;{{ m.amount|floatformat:'-2g' }}</a>
-                        {% elif m.kind == 'deposit' %}<a class="ar-pill ar-pill--deposit" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="The fees come out of the security deposit: nothing to collect now. Open it in Payments." @click.stop>&minus;&#8369;{{ m.amount|floatformat:'-2g' }} deposit</a>
+                        {% if m.kind == 'collect' %}<a class="ar-pill ar-pill--collect" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Still to pay at the shop. Open it in Payments." @click.stop>Balance due &#8369;{{ m.amount|floatformat:'-2g' }}</a>
+                        {% elif m.kind == 'deposit' %}<a class="ar-pill ar-pill--deposit" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="The fees come out of the security deposit: nothing to pay now. Open it in Payments." @click.stop>&minus;&#8369;{{ m.amount|floatformat:'-2g' }} deposit</a>
                         {% elif m.kind == 'giveback' %}<a class="ar-pill ar-pill--back" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Rental of a cancelled gown to give back. Open it in Payments." @click.stop>Give back &#8369;{{ m.amount|floatformat:'-2g' }}</a>
-                        {% elif m.kind == 'paid' %}<span class="ar-pill ar-pill--paid" title="Nothing to collect">Paid</span>
+                        {% elif m.kind == 'paid' %}<span class="ar-pill ar-pill--paid" title="Nothing left to pay">Paid</span>
                         {% else %}<span class="ar-none" title="No payment records">&mdash;</span>{% endif %}
-                        {% comment %}When to collect it. With nothing but "Details" to open, those words are the button, so the line stays short.{% endcomment %}
-                        {% if r.collect_when and m.more == 'Details' %}<button type="button" class="ar-fees ar-due{% if r.collect_when.late %} is-late{% endif %}" @click.stop="arShowFees($el)" aria-haspopup="dialog" aria-label="Collect {{ r.collect_when.short }}. Show the breakdown of {{ r.display_customer_name }}, {{ r.reference_code }}">{{ r.collect_when.short }}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
-                        {% else %}{% if r.collect_when %}<span class="ar-due{% if r.collect_when.late %} is-late{% endif %}">{{ r.collect_when.short }}</span>{% endif %}
+                        {% comment %}When it is to be paid. With nothing but "Details" to open, those words are the button, so the line stays short.{% endcomment %}
+                        {% if r.collect_when and m.more == 'Details' %}<button type="button" class="ar-fees ar-due{% if r.collect_when.late %} is-late{% endif %}" @click.stop="arShowFees($el)" aria-haspopup="dialog" aria-label="{{ r.collect_when.words }}. Show the breakdown of {{ r.display_customer_name }}, {{ r.reference_code }}">{{ r.collect_when.words }}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>
+                        {% else %}{% if r.collect_when %}<span class="ar-due{% if r.collect_when.late %} is-late{% endif %}">{{ r.collect_when.words }}</span>{% endif %}
                         {% if m.more %}<button type="button" class="ar-fees" @click.stop="arShowFees($el)" aria-haspopup="dialog" aria-label="Show the fee breakdown of {{ r.display_customer_name }}, {{ r.reference_code }}">{{ m.more }}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></button>{% endif %}{% endif %}
                       </div>
                       <button type="button" class="ar-chev" @click.stop="toggleBooking({{ r.id }})" aria-expanded="false"
@@ -1717,7 +1725,7 @@
                       <!-- The fees are more than the security deposit. -->
                       <div class="ar-alert{% if r.fee_over_paid %} ar-alert--paid{% endif %}">
                         <span class="ar-alert-ic" aria-hidden="true">{% if r.fee_over_paid %}&#10003;{% else %}!{% endif %}</span>
-                        <p>{% if r.fee_over_paid %}<span class="ar-feeover ar-feeover--paid">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit, paid</span>{% elif m.owes_over > 0 and m.owes == r.fee_over_deposit %}<span class="ar-feeover">Collect &#8369;{{ m.owes|floatformat:'-2g' }} over the deposit</span>{% elif m.owes_over > 0 %}Collect &#8369;{{ m.owes|floatformat:'-2g' }} &middot; <span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% else %}<span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% endif %}</p>
+                        <p>{% if r.fee_over_paid %}<span class="ar-feeover ar-feeover--paid">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit, paid</span>{% elif m.owes_over > 0 and m.owes == r.fee_over_deposit %}<span class="ar-feeover">Balance due &#8369;{{ m.owes|floatformat:'-2g' }} over the deposit</span>{% elif m.owes_over > 0 %}Balance due &#8369;{{ m.owes|floatformat:'-2g' }} &middot; <span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% else %}<span class="ar-feeover">&#8369;{{ r.fee_over_deposit|floatformat:'-2g' }} over the deposit</span>{% endif %}</p>
                       </div>
                       {% endif %}
 
@@ -1819,9 +1827,14 @@
                               <p class="ar-free-key"><span class="ar-k ar-k--free"></span>Free<span class="ar-k ar-k--event"></span>Event{% if item.strip.charged %}<span class="ar-k ar-k--paid"></span>Charged{% endif %}</p>
                             </div>
                             {% endif %}{% endif %}
-                            {% if item.note_remarks or item.late_fee_planned > 0 %}
+                            {% if item.fee_rows %}
+                            <!-- The fees of this gown, one to a row (what, which days, how much); each opens the booking in Payments. -->
+                            <div class="ar-feelist" data-item-fees="{{ item.id }}">
+                              {% for fee in item.fee_rows %}<a class="ar-feeline{% if fee.over %} ar-feeline--over{% endif %}" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments"><span class="ar-feeline-t"><b>{{ fee.label }}</b><small>{% if fee.dates %}{{ fee.dates }} &middot; {% endif %}{{ fee.days }} &times; &#8369;{{ r.late_fee_per_day }}</small></span><span class="ar-feeline-a">&#8369;{{ fee.amount|floatformat:'-2g' }}<span aria-hidden="true">&rsaquo;</span></span></a>{% endfor %}
+                            </div>
+                            {% endif %}
+                            {% if item.note_remarks %}
                             <div class="ar-facts" data-item-remarks="{{ item.id }}">
-                              {% if item.early_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Early pick-up fee &#8369;{{ item.early_fee_planned|floatformat:'-2g' }} &middot; {{ item.early_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}{% if item.later_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Later return fee &#8369;{{ item.later_fee_planned|floatformat:'-2g' }} &middot; {{ item.later_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}{% if item.change_fee_planned > 0 %}<a class="ar-feeline" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Date change fee &#8369;{{ item.change_fee_planned|floatformat:'-2g' }} &middot; {{ item.change_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}{% if item.overdue_fee_planned > 0 %}<a class="ar-feeline ar-feeline--over" href="{% url 'arabela_admin:payments' %}?open={{ r.id }}" title="Open this booking in Payments">Overdue fee &#8369;{{ item.overdue_fee_planned|floatformat:'-2g' }} &middot; {{ item.overdue_days_planned }} &times; &#8369;{{ r.late_fee_per_day }} &rsaquo;</a>{% endif %}
                               {% for remark in item.note_remarks %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium {% if remark.tone == 'warning' %}bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400{% elif remark.tone == 'success' %}bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500{% elif remark.tone == 'primary' %}bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400{% elif remark.tone == 'danger' %}bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500{% else %}bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400{% endif %}">{{ remark.text }}</span>{% endfor %}
                             </div>
                             {% endif %}
@@ -1945,8 +1958,8 @@
                           <p class="ar-col-h">Payment</p>
                           {% if m.tracked %}
                           {% for line in m.column %}<div class="ar-row{% if line.fee %} is-fee{% endif %}{% if line.minus %} is-minus{% endif %}"><span>{{ line.label }}{% if line.sub %}<small>{{ line.sub }}</small>{% endif %}</span><b>{% if line.minus %}&minus;{% endif %}&#8369;{{ line.amount|floatformat:'-2g' }}</b></div>{% endfor %}
-                          <div class="ar-row is-owes{% if m.owes > 0 %} is-due{% endif %}"><span>Customer owes</span><b>&#8369;{{ m.owes|floatformat:'-2g' }}</b></div>
-                          {% if r.collect_when %}<p class="ar-note ar-collect{% if r.collect_when.late %} is-late{% endif %}">{{ r.collect_when.long }}</p>{% endif %}
+                          <div class="ar-row is-owes{% if m.owes > 0 %} is-due{% endif %}"><span>Balance due</span><b>&#8369;{{ m.owes|floatformat:'-2g' }}</b></div>
+                          {% if r.collect_when %}<p class="ar-note ar-collect{% if r.collect_when.late %} is-late{% endif %}">{{ r.collect_when.words }}</p>{% endif %}
                           {% if m.growing_rate > 0 %}<p class="ar-note">Grows &#8369;{{ m.growing_rate|floatformat:'-2g' }} a day</p>{% endif %}
                           {% if m.deposit_left > 0 and m.owes == 0 %}<p class="ar-note">Deposit left &#8369;{{ m.deposit_left|floatformat:'-2g' }}</p>{% endif %}
                           {% if m.give_back > 0 %}<p class="ar-note">Give back &#8369;{{ m.give_back|floatformat:'-2g' }} (cancelled gown)</p>{% endif %}
@@ -1980,7 +1993,7 @@
                       <div class="ar-bd">
                         <p class="ar-bd-h"><span>Fee breakdown</span><span>{{ r.reference_code }}</span></p>
                         {% for line in m.breakdown %}<div class="ar-bd-l{% if line.fee %} is-fee{% endif %}{% if line.minus %} is-minus{% endif %}"><span>{{ line.label }}{% if line.sub %}<small>{{ line.sub }}</small>{% endif %}</span><b>{% if line.minus %}&minus;{% endif %}&#8369;{{ line.amount|floatformat:'-2g' }}</b></div>{% endfor %}
-                        <div class="ar-bd-l is-total{% if m.owes > 0 %} is-due{% endif %}"><span>To collect{% if r.collect_when %}<small>{{ r.collect_when.short }}</small>{% endif %}</span><b>&#8369;{{ m.owes|floatformat:'-2g' }}</b></div>
+                        <div class="ar-bd-l is-total{% if m.owes > 0 %} is-due{% endif %}"><span>Balance due{% if r.collect_when %}<small>{{ r.collect_when.words }}</small>{% endif %}</span><b>&#8369;{{ m.owes|floatformat:'-2g' }}</b></div>
                         {% if m.give_back > 0 %}<div class="ar-bd-l"><span>To give back<small>rental of a cancelled gown</small></span><b>&#8369;{{ m.give_back|floatformat:'-2g' }}</b></div>{% endif %}
                         {% for line in m.planned %}<div class="ar-bd-l is-planned"><span>{{ line.label }}<small>planned, not charged yet</small></span><b>&#8369;{{ line.amount|floatformat:'-2g' }}</b></div>{% endfor %}
                         {% if m.growing_rate > 0 %}<p class="ar-bd-note">Grows &#8369;{{ m.growing_rate|floatformat:'-2g' }} a day</p>{% endif %}
@@ -3381,7 +3394,7 @@
     // back or still to collect. Nothing is sent back by itself: staff check the gown first (and may take an amount off the deposit).
     function afterReturnStep(money) {
       if (!money) { return { text: '', payments: '' }; }
-      var owes = money.stillOwed ? ' Customer owes ₱' + money.stillOwed + '.' : '';
+      var owes = money.stillOwed ? ' Balance due: ₱' + money.stillOwed + '.' : '';
       var owing = money.stillOwed ? money.paymentsUrl : '';
       if (!money.allReturned) { return { text: 'Deposit held until all gowns are back.', payments: '' }; }
       if (money.toHandBack) { return { text: 'Hand back ₱' + money.toHandBack + ' deposit.' + owes, payments: money.paymentsUrl }; }

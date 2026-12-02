@@ -401,7 +401,7 @@ class PageTests(ReportBase):
         self.paid(booking, P.FULL, "5000")
         html = self.client.get(URL, {"period": "month"}).content.decode()
         summary = html[html.index('data-live-region="history-summary"'):html.index('class="rh-card"')]
-        for words in ("Rental Income", "Deposits Held", "Rentals", "Still to Collect", "Top rented gowns", "Rentals by category", "Pearl Gown",
+        for words in ("Rental Income", "Deposits Held", "Rentals", "Balance Due", "Top rented gowns", "Rentals by category", "Pearl Gown",
                       "&#8369;3,000.00", "&#8369;2,000.00", f"{self.month_start:%B %Y}", "fees kept", "Cancelled (not listed)"):
             self.assertIn(words, summary, words)
         self.assertIn('<a class="rh-period is-on" href=', html)
@@ -415,7 +415,7 @@ class PageTests(ReportBase):
         boxes = html[html.index('<div class="rh-boxes">'):html.index('<div class="rh-panels">')]
         on_show = re.sub(r'<details class="ht-tip">.*?</details>', "", boxes, flags=re.S)
         self.assertEqual(boxes.count('<details class="ht-tip">'), 4)
-        self.assertEqual(on_show.count('class="rh-box-sub"'), 3)                     # Income, Deposits, Still to Collect; Rentals has its statuses
+        self.assertEqual(on_show.count('class="rh-box-sub"'), 3)                     # Income, Deposits, Balance Due; Rentals has its statuses
         for hidden in ("Kept from cancellations", "Collected in these dates", "Deposit returned in these dates", "Cancelled (not listed)"):
             with self.subTest(hidden=hidden):
                 self.assertIn(hidden, boxes)
@@ -627,7 +627,7 @@ class ExcelTests(DownloadBase):
         self.assertEqual(D(str(facts["Rental income (PHP)"])), report["income"])
         self.assertEqual(D(str(facts["Security deposits held now (PHP)"])), report["held"]["held"])
         self.assertEqual(D(str(facts["Security deposits returned in these dates (PHP)"])), D("800"))
-        self.assertEqual(D(str(facts["Still to collect (PHP)"])), report["owing"])
+        self.assertEqual(D(str(facts["Balance due (PHP)"])), report["owing"])
         self.assertEqual(facts["Overdue"], 0)
         self.assertEqual(facts["Returned"], 1)
         gowns = self.sheet_rows(book["Top Gowns"], 5)
@@ -690,7 +690,7 @@ class PdfTests(DownloadBase):
         payment = self.paid(booking, P.FULL, "5000")
         [text] = self.words(period="month")
         for words in ("Reservation Report", f"{self.month_start:%B %Y}", "Pick-up date", "Printed by", "Olive Owner", "Rental income", "Deposits held",
-                      "Rentals", "Still to collect", "Top rented gowns", "Rentals by category", "Pearl Gown", "Maria Santos", booking.reference_code,
+                      "Rentals", "Balance due", "Top rented gowns", "Rentals by category", "Pearl Gown", "Maria Santos", booking.reference_code,
                       "PHP 3,000.00", "PHP 2,000.00", payment.receipt_number, "Payments in these dates (1)", "Rental income counts the money on the day it was paid",
                       "Page 1 of 1"):
             self.assertIn(words, text.replace("\n", " "), words)

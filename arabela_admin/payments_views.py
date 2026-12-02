@@ -111,7 +111,7 @@ def _fee_parts(s):
 
 def _bar_dates(reservation, items, s):
     """The days the date bar finds a booking by: every gown's pick-up, return and event days and the days money was paid or handed back (the
-    same days "Still to Collect" counts, money_views.booking_days); and -- for the Overdue filter -- those of the gowns that are overdue right
+    same days the "Balance Due" box counts, money_views.booking_days); and -- for the Overdue filter -- those of the gowns that are overdue right
     now (the same gowns the statement counts). Space separated; no gown days for a cancelled booking."""
     from .views import _focus_dates
 

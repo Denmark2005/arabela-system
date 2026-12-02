@@ -127,17 +127,17 @@ class PageTests(Base):
         html = self.page("active_reservations").content.decode()
         self.assertEqual(breakdown(html), [("Date change fee", "1,400"), ("Overdue fee", "400")])
         self.assertIn('class="ar-feeline ar-feeline--over"', html)
-        self.assertIn("&middot; 7 &times; &#8369;200", html)
-        self.assertIn("&middot; 2 &times; &#8369;200", html)
+        self.assertIn("&middot; 7 days &times; &#8369;200</small>", html)
+        self.assertIn("&middot; 2 days &times; &#8369;200</small>", html)
         self.assertRegex(html, r'<small class="ar-when is-late"[^>]*>2 days late</small>')     # in red under the return date
         self.assertNotIn("Late fee", html)
 
     def test_a_gown_not_picked_up_yet_shows_only_the_date_change_fee(self):
         make_booking(stage=STAGE.PICKUP, pickup=1, ret=5, original_return=3)
         html = self.page("active_reservations").content.decode()
-        self.assertIn("Date change fee &#8369;400 &middot;", html)
+        self.assertIn('<span class="ar-feeline-t"><b>Date change fee</b>', html)
         self.assertNotIn("Overdue fee", "".join(label for label, _ in breakdown(html)))
-        self.assertNotIn("Overdue fee &#8369;", html)
+        self.assertNotIn("<b>Overdue fee</b>", html)
 
     def test_the_date_window_knows_which_gown_is_out(self):
         out = make_booking(stage=STAGE.RESERVED, pickup=-1, ret=3).items.get()

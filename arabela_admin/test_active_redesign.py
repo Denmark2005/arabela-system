@@ -105,7 +105,7 @@ class RedesignedPageTests(ActiveDropdownBase):
         key = self.card[self.card.index('aria-label="What the circles mean"'):]
         key = key[:key.index("</details>")]
         for word in ("Green: days to pick-up", "Orange: pick-up days missed", "Blue: days to return", "Red: days overdue", "Grey: returned or cancelled", "Gowns in the booking",
-                     "Still to pay, and when", "Fees from the deposit", "Nothing to collect"):
+                     "Still to pay, and when", "Fees from the deposit", "Nothing left to pay"):
             self.assertIn(word, key)
         self.assertEqual(key.count("<li>"), 9)
 

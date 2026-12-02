@@ -78,7 +78,7 @@ class MoneyAddsUpTests(ListBase):
         full, _ = self.booking("Full Payer", paid=[(Payment.Purpose.FULL, "5000")])
         view = self.assert_adds_up(full)
         self.assertEqual((view["kind"], view["more"], view["breakdown"]), ("paid", "", []))
-        self.assertIn('<span class="ar-pill ar-pill--paid" title="Nothing to collect">Paid</span>', self.page()[1])
+        self.assertIn('<span class="ar-pill ar-pill--paid" title="Nothing left to pay">Paid</span>', self.page()[1])
 
     def test_an_overdue_fee_inside_the_deposit_collects_nothing(self):
         reservation, _ = self.booking(items=[(-7, -3, R, {"picked_up_on": self.today - timedelta(days=7)})], paid=[(Payment.Purpose.FULL, "5000")])
@@ -92,9 +92,9 @@ class MoneyAddsUpTests(ListBase):
         view = self.assert_adds_up(reservation)
         self.assertEqual((view["kind"], view["amount"], view["owes_over"]), ("collect", D("3200"), D("3200")))      # 26 days x 200 = 5,200, less the 2,000
         _, html = self.page()
-        self.assertIn("Collect &#8369;3,200</a>", html)
+        self.assertIn("Balance due &#8369;3,200</a>", html)
         self.assertNotIn("6,400", html)
-        self.assertIn('<span class="ar-feeover">Collect &#8369;3,200 over the deposit</span>', html)
+        self.assertIn('<span class="ar-feeover">Balance due &#8369;3,200 over the deposit</span>', html)
 
     def test_money_paid_over_the_deposit_comes_off(self):
         reservation, _ = self.booking(items=[(-30, -26, R, {"picked_up_on": self.today - timedelta(days=30)})],

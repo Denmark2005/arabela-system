@@ -12,8 +12,8 @@
     <link rel="icon" type="image/svg+xml" href="{% static 'arabela_admin/images/logo/favicon-arabela.svg' %}" />
   <link href="{% static 'arabela_admin/style.css' %}" rel="stylesheet">
   <style>
-    /* Gown Monitoring (mo-): three tiles (To prepare / For return / Blocked), the days, and one table of gowns with a status in words. The look of the other admin lists
-       (white card, 1rem corners, chips), light and dark. The table folds into cards when its own box is narrow. */
+    /* Gown Monitoring (mo-): three tiles (To prepare / For return / Blocked), the days, and one table of gowns, one thing to a column, with a status in words. The look
+       of the other admin lists (white card, 1rem corners, chips), light and dark. The table folds into cards when its own box is narrow. */
     .mo-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-bottom: 1.25rem; overflow: hidden; border: 1px solid #e4e7ec; border-radius: 1rem; background: #e4e7ec; }
     .dark .mo-tabs { border-color: #1d2939; background: #1d2939; }
     .mo-tab { display: block; min-width: 0; padding: 1rem 1.25rem; background: #fff; color: inherit; text-decoration: none; transition: background-color .15s; }
@@ -37,7 +37,7 @@
 
     .mo-card { margin-bottom: 1.25rem; overflow: hidden; border: 1px solid #e4e7ec; border-radius: 1rem; background: #fff; }
     .dark .mo-card { border-color: #1d2939; background: rgba(255,255,255,.03); }
-    .mo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .75rem; padding: 1rem 1.25rem .5rem; }
+    .mo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .75rem; padding: 1rem 1rem .5rem; }
     .mo-bar[hidden], .mo-panel[hidden] { display: none; }
     /* New days or a saved change: the card stays and updates in place; a small circle only if the server takes a moment. */
     .mo-card { position: relative; }
@@ -60,15 +60,16 @@
     .mo-date.is-on { border-color: #465fff; box-shadow: 0 0 0 1px #465fff; }
     .mo-days { font-size: .9375rem; font-weight: 600; color: #1d2939; }
     .dark .mo-days { color: #f2f4f7; }
-    .mo-note { margin: 0; padding: 0 1.25rem .9rem; font-size: .8125rem; color: #667085; }
+    .mo-note { margin: 0; padding: 0 1rem .9rem; font-size: .8125rem; color: #667085; }
     .dark .mo-note { color: #98a2b3; }
 
     .mo-list { container-type: inline-size; container-name: molist; }
-    .mo-head, .mo-row { display: grid; grid-template-columns: minmax(12rem, 2.1fr) minmax(7rem, .9fr) minmax(8.5rem, 1.2fr) minmax(9rem, 1.45fr) minmax(7.75rem, .8fr); align-items: center; column-gap: .9rem; }
-    .mo-head { padding: .7rem 1.25rem; border-top: 1px solid #f2f4f7; background: #f9fafb; font-size: .8125rem; font-weight: 500; color: #667085; }
+    /* Seven columns. To prepare / For return: Gown, Tag & Size, Customer, Pick-up or Return, Event, Status, Action. */
+    .mo-head, .mo-row { display: grid; grid-template-columns: minmax(9.5rem, 1.85fr) minmax(6.25rem, .95fr) minmax(8rem, 1.4fr) minmax(4.5rem, .7fr) minmax(3.5rem, .6fr) minmax(7.25rem, 1.1fr) minmax(8rem, .9fr); align-items: center; column-gap: .55rem; }
+    .mo-head { padding: .7rem 1rem; border-top: 1px solid #f2f4f7; background: #f9fafb; font-size: .8125rem; font-weight: 500; color: #667085; }
     .dark .mo-head { border-color: #1d2939; background: rgba(255,255,255,.025); color: #98a2b3; }
     .mo-head > span:last-child { text-align: right; }
-    .mo-row { padding: .8rem 1.25rem; border-top: 1px solid #f2f4f7; box-shadow: inset 4px 0 0 #98a2b3; }
+    .mo-row { padding: .8rem 1rem; border-top: 1px solid #f2f4f7; box-shadow: inset 4px 0 0 #98a2b3; }
     .dark .mo-row { border-color: #1d2939; }
     .mo-row.is-prepare, .mo-row.is-due { box-shadow: inset 4px 0 0 #f79009; }
     .mo-row.is-problem, .mo-row.is-late { box-shadow: inset 4px 0 0 #d92d20; background: #fff6f5; }
@@ -80,31 +81,35 @@
     .mo-row.is-rest { box-shadow: inset 4px 0 0 #2e90fa; }
     .mo-row.is-cleaning, .mo-row.is-alteration, .mo-row.is-other { box-shadow: inset 4px 0 0 #f79009; }
 
-    .mo-gown { display: flex; align-items: center; gap: .8rem; min-width: 0; }
+    .mo-gown { display: flex; align-items: center; gap: .65rem; min-width: 0; }
     /* The gown's picture, like the Gown Catalog: a square box the photo fills completely (a tall photo shows its middle; a click opens the whole photo). */
     .mo-thumb { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 3.5rem; height: 3.5rem; overflow: hidden; border-radius: .5rem; background: #f2f4f7; color: #98a2b3; cursor: pointer; }
     .dark .mo-thumb { background: #1d2939; }
     .mo-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .mo-thumb svg { width: 1.5rem; height: 1.5rem; }
-    .mo-gown-t, .mo-when, .mo-cust, .mo-state { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-    .mo-name, .mo-cust b, .mo-when b { font-size: .9375rem; font-weight: 600; line-height: 1.35; color: #101828; overflow-wrap: anywhere; }
-    .dark .mo-name, .dark .mo-cust b, .dark .mo-when b { color: rgba(255,255,255,.92); }
-    .mo-sub { font-size: .8125rem; line-height: 1.45; color: #667085; overflow-wrap: anywhere; }
+    .mo-gown-t, .mo-tag, .mo-cust, .mo-when, .mo-event, .mo-state { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+    .mo-name, .mo-codeid, .mo-cust b, .mo-when b, .mo-event b { max-width: 100%; font-size: .9375rem; font-weight: 600; line-height: 1.35; color: #101828; overflow-wrap: anywhere; }
+    .dark .mo-name, .dark .mo-codeid, .dark .mo-cust b, .dark .mo-when b, .dark .mo-event b { color: rgba(255,255,255,.92); }
+    .mo-event b { font-weight: 500; }
+    .mo-sub { max-width: 100%; font-size: .8125rem; line-height: 1.45; color: #667085; overflow-wrap: anywhere; }
     .dark .mo-sub { color: #98a2b3; }
-    .mo-codeid { font-weight: 600; color: #475467; }      /* the tag code staff look for on the rack: it breaks between words only, never at its hyphen */
-    .dark .mo-codeid { color: #d0d5dd; }
+    /* The tag code staff look for on the rack (.mo-codeid): it breaks between words only, never at its hyphen. */
     .mo-nw { white-space: nowrap; }
     .mo-tagdot { display: inline-block; width: .7rem; height: .7rem; margin-right: .35rem; border-radius: 999px; background: #d0d5dd; box-shadow: inset 0 0 0 1px rgba(16,24,40,.18); }
-    .mo-when-l { font-size: .8125rem; color: #667085; }
-    .dark .mo-when-l { color: #98a2b3; }
+    /* The column's name inside each cell: read out always, shown only on the cards of a narrow list (the table has its header). */
+    .mo-lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .mo-when b.is-today { color: #b54708; }
     .dark .mo-when b.is-today { color: #fdb022; }
+    .mo-sub.mo-bad { font-weight: 600; color: #b42318; }
+    .dark .mo-sub.mo-bad { color: #fda29b; }
+    .mo-ids { max-width: 100%; font-size: .8125rem; line-height: 1.45; color: #667085; overflow-wrap: anywhere; }
+    .dark .mo-ids { color: #98a2b3; }
     .mo-tel, .mo-code { font-size: .8125rem; line-height: 1.45; color: #465fff; text-decoration: none; overflow-wrap: anywhere; }
     .mo-tel:hover, .mo-code:hover { text-decoration: underline; }
     .dark .mo-tel, .dark .mo-code { color: #9bb0ff; }
     .mo-code { color: #475467; }
     .dark .mo-code { color: #98a2b3; }
-    .mo-chip { display: inline-flex; align-items: center; padding: .2rem .7rem; border-radius: 999px; font-size: .8125rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+    .mo-chip { display: inline-flex; align-items: center; padding: .2rem .45rem; border-radius: 999px; font-size: .8125rem; font-weight: 700; letter-spacing: .01em; text-transform: uppercase; white-space: nowrap; }
     .mo-chip--prepare, .mo-chip--due, .mo-chip--cleaning, .mo-chip--alteration, .mo-chip--other { background: #fef0c7; color: #93370d; }
     .mo-chip--problem, .mo-chip--late, .mo-chip--needsrepair, .mo-chip--repair, .mo-chip--lost { background: #fee4e2; color: #b42318; }
     .mo-chip--ready { background: #d1fadf; color: #05603a; }
@@ -119,21 +124,18 @@
     .mo-bar--show { padding-top: 0; }
     .mo-n { margin-left: .3rem; font-variant-numeric: tabular-nums; opacity: .8; }
     .mo-add { margin-left: auto; }
-    /* the Blocked list's buttons are longer words ("Mark available"): one line each */
-    @container molist (min-width: 52rem) {
-      .mo-list--blocked .mo-head, .mo-list--blocked .mo-row { grid-template-columns: minmax(12rem, 2.1fr) minmax(7rem, .9fr) minmax(8.5rem, 1.2fr) minmax(9rem, 1.35fr) minmax(9.5rem, .85fr); }
-    }
-    .mo-list--blocked .mo-act > .mo-btn { white-space: nowrap; }
+    /* Blocked / Coming up: Gown, Tag & Size, Customer, Blocked dates, Starts / Ends, Status, Action (its buttons are longer words: "Mark available", one line). */
+    .mo-list--blocked .mo-head, .mo-list--blocked .mo-row { grid-template-columns: minmax(9.2rem, 1.85fr) minmax(6rem, .95fr) minmax(7.5rem, 1.25fr) minmax(5.25rem, .95fr) minmax(4.75rem, .85fr) minmax(7.75rem, 1.05fr) minmax(8.25rem, .9fr); }
     .mo-detail { margin-top: .3rem; font-size: .8125rem; line-height: 1.4; color: #475467; overflow-wrap: anywhere; }
     .dark .mo-detail { color: #d0d5dd; }
     .mo-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; min-width: 0; }
-    .mo-act > .mo-btn { white-space: nowrap; }
+    .mo-act > .mo-btn { padding-left: .6rem; padding-right: .6rem; white-space: nowrap; }
+    /* Seven columns on a laptop: a slightly smaller photo leaves the gown's name room for whole words. */
+    @container molist (min-width: 54rem) and (max-width: 63.99rem) { .mo-thumb { width: 3rem; height: 3rem; } }
     .mo-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .4rem .95rem; border: 1px solid #d0d5dd; border-radius: .65rem; background: #fff; color: #344054; font: inherit; font-size: .875rem; font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s; }
     .mo-btn:hover:not(:disabled) { background: #f2f4f7; }
     .dark .mo-btn { border-color: #344054; background: transparent; color: #d0d5dd; }
     .dark .mo-btn:hover:not(:disabled) { background: rgba(255,255,255,.06); }
-    .mo-rest { color: #465fff; text-decoration: underline; text-underline-offset: 3px; }
-    .dark .mo-rest { color: #9cb9ff; }
     a.mo-btn--main:hover { color: #fff; }
     .mo-btn--main { border-color: #465fff; background: #465fff; color: #fff; }
     .mo-btn--main:hover:not(:disabled) { background: #3641f5; }
@@ -151,15 +153,23 @@
     .mo-toast { position: fixed; bottom: 1.25rem; left: 50%; z-index: 100001; box-sizing: border-box; width: max-content; max-width: calc(100vw - 2rem); padding: .8rem 1.15rem; border-radius: .75rem; background: #101828; color: #fff; font-size: .9375rem; line-height: 1.45; box-shadow: 0 12px 28px -8px rgba(16,24,40,.45); transform: translateX(-50%); }
     .dark .mo-toast { border: 1px solid #344054; background: #1d2939; }
 
-    /* A narrow list (a small laptop with big text, a tablet): the gown on its own line, then when and who, then the status and the button. */
-    @container molist (max-width: 49.99rem) {
+    /* A list too narrow for seven columns (a small laptop with big text, a tablet): each gown is a card, every value under its column's name. The gown, its tag and
+       the customer on the first line; the dates, the status and the button on the second. */
+    @container molist (max-width: 53.99rem) {
       .mo-head { display: none; }
-      .mo-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "gown gown" "when cust" "state act"; row-gap: .75rem; }
-      .mo-row > .mo-gown { grid-area: gown; }
-      .mo-row > .mo-when { grid-area: when; align-self: start; }
-      .mo-row > .mo-cust { grid-area: cust; align-self: start; }
-      .mo-row > .mo-state { grid-area: state; align-self: center; }
+      .mo-lab { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: .8125rem; line-height: 1.45; color: #667085; }
+      .dark .mo-lab { color: #98a2b3; }
+      .mo-row, .mo-list--blocked .mo-row { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "gown gown tag cust" "when event state act"; align-items: start; column-gap: .9rem; row-gap: .85rem; }
+      .mo-row > .mo-gown { grid-area: gown; align-self: center; }
+      .mo-row > .mo-tag { grid-area: tag; }
+      .mo-row > .mo-cust { grid-area: cust; }
+      .mo-row > .mo-when { grid-area: when; }
+      .mo-row > .mo-event { grid-area: event; }
+      .mo-row > .mo-state { grid-area: state; }
       .mo-row > .mo-act { grid-area: act; align-self: center; }
+    }
+    @container molist (max-width: 39.99rem) {
+      .mo-row, .mo-list--blocked .mo-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "gown gown" "tag cust" "when event" "state act"; }
     }
     @media (max-width: 760px) {
       .mo-tab { padding: .85rem .9rem; }
@@ -175,13 +185,13 @@
     }
     /* A phone: the status and a full-width button each on their own line; a line with nothing to press has no button line. */
     @container molist (max-width: 30rem) {
-      .mo-row { grid-template-areas: "gown gown" "when cust" "state state" "act act"; }
+      .mo-row, .mo-list--blocked .mo-row { grid-template-areas: "gown gown" "tag cust" "when event" "state state" "act act"; }
       .mo-row > .mo-act { justify-content: stretch; }
       .mo-row > .mo-act > .mo-btn { flex: 1 1 auto; }
       .mo-later { text-align: left; }
     }
-    @container molist (max-width: 19rem) {
-      .mo-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "gown" "when" "cust" "state" "act"; }
+    @container molist (max-width: 17rem) {
+      .mo-row, .mo-list--blocked .mo-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "gown" "tag" "cust" "when" "event" "state" "act"; }
     }
     @media (prefers-reduced-motion: reduce) { .mo-tab, .mo-btn { transition: none; } }
   </style>
@@ -1321,17 +1331,18 @@
               {% comment %}All four lists are on the page; the boxes and "Show" switch between them without loading anything (the script below).{% endcomment %}
               {% for panel in panels %}
               <div class="mo-panel" data-mo-panel="{{ panel.key }}"{% if panel.key != view %} hidden{% endif %}>
-              <p class="mo-note">{% if panel.key == 'return' %}Overdue gowns show on every date. Returns are recorded in Active Reservations (View booking).{% elif panel.key == 'soon' %}Blocks that start after the chosen days, such as the rest days of gowns that are still booked.{% elif panel.key == 'blocked' %}Gowns that are blocked or off the website on the chosen days. Release dates once the gown is checked and ready.{% else %}Pick-ups are {{ pickup_hours }}. A gown can be marked ready up to {{ ready_ahead_days }} days before its pick-up day; a late one stays here until its return date. It is handed over only once it is ready.{% endif %}</p>
+              <p class="mo-note">{% if panel.key == 'return' %}Overdue gowns show on every date. Returns are recorded in Active Reservations (View booking).{% elif panel.key == 'soon' %}Blocks that start after the chosen days, such as the rest days of gowns that are still booked.{% elif panel.key == 'blocked' %}Gowns that are blocked or off the website on the chosen days. Once a returned gown is checked and clean, press Release.{% else %}Pick-ups are {{ pickup_hours }}. A gown can be marked ready up to {{ ready_ahead_days }} days before its pick-up day; a late one stays here until its return date. It is handed over only once it is ready.{% endif %}</p>
 
               <div class="mo-list{% if panel.blocked %} mo-list--blocked{% endif %}" data-arpg=".mo-row" data-arpg-noun="gowns" data-arpg-top="off" data-arpg-url="off" data-live-region="monitoring-list-{{ panel.key }}" data-live-hold=".mo-btn:disabled">
                 {% if panel.rows and panel.blocked %}
-                <div class="mo-head" aria-hidden="true"><span>Gown &amp; tag</span><span>Dates</span><span>From</span><span>Why</span><span>Action</span></div>
+                <div class="mo-head" aria-hidden="true"><span>Gown</span><span>Tag &amp; Size</span><span>Customer</span><span>Blocked dates</span><span>{% if panel.key == 'soon' %}Starts{% else %}Starts / Ends{% endif %}</span><span>Status</span><span>Action</span></div>
                 {% for row in panel.rows %}
                 <div class="mo-row is-{{ row.kind }}" data-row="{{ row.key }}">
                   {% include "arabela_admin/partials/monitoring_gown_cell.html" %}
-                  <div class="mo-when"><span class="mo-when-l">{{ row.date_label }}</span><b>{{ row.date_text }}</b><span class="mo-sub">{{ row.date_sub }}</span></div>
-                  <div class="mo-cust">{% if row.customer %}<b>{{ row.customer }}</b>{% if row.phone %}<a class="mo-tel" href="tel:{{ row.phone|cut:' ' }}">{{ row.phone }}</a>{% endif %}<a class="mo-code" href="{{ row.booking_url }}" title="{{ row.booking_title }}">{{ row.booking }}</a>{% else %}<b>{{ row.from_title }}</b>{% endif %}{% if row.from_sub %}<span class="mo-sub">{{ row.from_sub }}</span>{% endif %}</div>
-                  <div class="mo-state"><span class="mo-chip mo-chip--{{ row.kind }}">{{ row.status_word }}</span>{% if row.detail %}<span class="mo-detail">{{ row.detail }}</span>{% endif %}{% if row.hint %}<span class="mo-detail"><b>{{ row.hint }}</b></span>{% endif %}</div>
+                  <div class="mo-cust"><span class="mo-lab">Customer</span>{% if row.customer %}<b>{{ row.customer }}</b>{% include "arabela_admin/partials/monitoring_booking_ids.html" with title=row.booking_title %}{% else %}<b>{{ row.from_title }}</b>{% if row.from_sub %}<span class="mo-sub">{{ row.from_sub }}</span>{% endif %}{% endif %}</div>
+                  <div class="mo-when"><span class="mo-lab">Blocked dates</span><b>{% firstof row.date_shown row.date_text %}</b>{% if row.date_sub %}<span class="mo-sub">{{ row.date_sub }}</span>{% endif %}</div>
+                  <div class="mo-event"><span class="mo-lab">{% if panel.key == 'soon' %}Starts{% else %}Starts / Ends{% endif %}</span><b>{{ row.date_when }}</b></div>
+                  <div class="mo-state"><span class="mo-lab">Status</span><span class="mo-chip mo-chip--{{ row.kind }}">{{ row.status_word }}</span>{% if row.customer and row.from_sub %}<span class="mo-detail">{{ row.from_sub }}</span>{% endif %}{% if row.detail %}<span class="mo-detail">{{ row.detail }}</span>{% endif %}</div>
                   <div class="mo-act">
                     {% if row.release_url %}<button type="button" class="mo-btn" data-mo-release="{{ row.release_url }}" data-mo-preview="{{ row.preview_url }}" data-mo-range="{{ row.release_range }}" data-mo-reason="{{ row.reason }}" data-mo-gown="{{ row.gown }} ({{ row.code }})">Release</button>
                     {% elif row.back_url %}<button type="button" class="mo-btn" data-mo-back="{{ row.back_url }}" data-mo-action="{{ row.back_action }}" data-mo-gown="{{ row.gown }} ({{ row.code }})">{% if row.back_action == 'repaired' %}Mark repaired{% else %}Mark available{% endif %}</button>
@@ -1340,13 +1351,14 @@
                 </div>
                 {% endfor %}
                 {% elif panel.rows %}
-                <div class="mo-head" aria-hidden="true"><span>Gown &amp; tag</span><span>Schedule</span><span>Customer</span><span>Status</span><span>Action</span></div>
+                <div class="mo-head" aria-hidden="true"><span>Gown</span><span>Tag &amp; Size</span><span>Customer</span><span>{% if panel.key == 'return' %}Return{% else %}Pick-up{% endif %}</span><span>Event</span><span>Status</span><span>Action</span></div>
                 {% for row in panel.rows %}
                 <div class="mo-row is-{{ row.status }}" data-item-id="{{ row.id }}">
                   {% include "arabela_admin/partials/monitoring_gown_cell.html" %}
-                  <div class="mo-when"><span class="mo-when-l">{{ row.date_label }}</span><b{% if row.date_is_today %} class="is-today"{% endif %}>{{ row.date_text }}</b><span class="mo-sub">Event {{ row.event_text }}</span>{% if row.rest_text %}<a class="mo-sub mo-rest" href="{{ row.rest_url }}" title="See them on the Blocked list">{{ row.rest_text }}</a>{% endif %}</div>
-                  <div class="mo-cust"><b>{{ row.customer }}</b>{% if row.phone %}<a class="mo-tel" href="tel:{{ row.phone|cut:' ' }}">{{ row.phone }}</a>{% endif %}<a class="mo-code" href="{{ row.booking_url }}" title="Open this booking">{{ row.booking }}</a></div>
-                  <div class="mo-state"><span class="mo-chip mo-chip--{{ row.status }}">{{ row.status_word }}</span>{% if row.detail %}<span class="mo-detail">{{ row.detail }}</span>{% endif %}</div>
+                  <div class="mo-cust"><span class="mo-lab">Customer</span><b>{{ row.customer }}</b>{% include "arabela_admin/partials/monitoring_booking_ids.html" with title="Open this booking" %}</div>
+                  <div class="mo-when"><span class="mo-lab">{{ row.date_label }}</span><b{% if row.date_is_today %} class="is-today"{% endif %}>{{ row.date_text }}</b>{% if row.date_note %}<span class="mo-sub mo-bad">{{ row.date_note }}</span>{% endif %}</div>
+                  <div class="mo-event"><span class="mo-lab">Event</span><b>{{ row.event_text }}</b></div>
+                  <div class="mo-state"><span class="mo-lab">Status</span><span class="mo-chip mo-chip--{{ row.status }}">{{ row.status_word }}</span>{% if row.detail %}<span class="mo-detail">{{ row.detail }}</span>{% endif %}</div>
                   <div class="mo-act">
                     {% if row.status == 'prepare' %}{% if row.can_ready %}<button type="button" class="mo-btn mo-btn--main" data-mo-ready="{% url 'arabela_admin:reservation_item_ready' row.id %}">Mark ready</button>{% else %}<span class="mo-later">Mark ready from {{ row.ready_from }}</span>{% endif %}
                     {% elif row.status == 'ready' %}<a class="mo-btn mo-btn--main" href="{{ row.booking_url }}" title="Open this booking to mark it picked up">Open booking</a><button type="button" class="mo-btn" data-mo-undo="{% url 'arabela_admin:reservation_item_unready' row.id %}" data-mo-told="{% if row.told %}1{% else %}0{% endif %}" data-mo-gown="{{ row.gown }}">Undo</button>
@@ -1476,7 +1488,7 @@
         show(next.href);
       }
       window.addEventListener('popstate', function () { show(window.location.href); });
-      // The boxes, "Show", the days and a gown's "Rest days" link all point at this page: they switch in place.
+      // The boxes, "Show" and the days all point at this page: they switch in place.
       document.addEventListener('click', function (event) {
         if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
         var link = event.target && event.target.closest ? event.target.closest('.mo-tabs a[href], .mo-card a[href]') : null;

@@ -50,7 +50,7 @@ def read_dates(params):
 
 
 def booking_days(reservation):
-    """{kind: sorted ISO days} the lists and "Still to Collect" find a booking by."""
+    """{kind: sorted ISO days} the lists and the "Balance Due" box find a booking by."""
     marks = _focus_dates(reservation, list(reservation.items.all()))
     return {"pickup": marks["datesPickup"], "return": marks["datesReturn"], "event": marks["datesEvent"],
             "paid": dashboard_money.payment_days(reservation)}

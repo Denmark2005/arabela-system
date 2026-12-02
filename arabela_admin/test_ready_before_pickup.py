@@ -106,7 +106,7 @@ class GownMonitoringTests(Ready):
         response, html = self.monitoring()
         rows = {row["id"]: row for row in response.context["rows"]}
         count = pickup_rules.days_late(late, self.today)                  # 2, or 3 once today's pick-up time has ended (7 PM)
-        self.assertEqual((rows[late.pk]["date_label"], rows[late.pk]["detail"], rows[late.pk]["can_ready"]), ("Pick-up was", f"{count} days late for pick-up", True))
+        self.assertEqual((rows[late.pk]["date_label"], rows[late.pk]["date_note"], rows[late.pk]["can_ready"]), ("Pick-up was", f"{count} days late", True))
         self.assertNotIn(ended.pk, rows)
         tomorrow, _ = self.monitoring("?when=tomorrow")                  # a view without today leaves the late ones out
         self.assertNotIn(late.pk, [row["id"] for row in tomorrow.context["rows"]])
@@ -120,15 +120,13 @@ class GownMonitoringTests(Ready):
         _, [item] = self.booking(pickup=0)
         GownUnavailability.objects.create(gown=item.gown, start_date=item.return_date + timedelta(days=1), end_date=item.return_date + timedelta(days=5),
                                           reason=GownUnavailability.Reason.COOLDOWN, auto_for_item=item)
-        response, html = self.monitoring()
-        [row] = [r for r in response.context["rows"] if r["id"] == item.pk]
-        self.assertTrue(row["rest_text"].startswith("Rest days: "))
-        self.assertIn("tab=blocked&show=soon", row["rest_url"])
-        self.assertIn("1 coming up", html)
+        _, html = self.monitoring()
+        self.assertIn("1 coming up", html)                                       # said on the Blocked box; the list is one press away
         blocked, html = self.monitoring("?tab=blocked&show=soon")
         [rest] = [r for r in blocked.context["rows"] if r["booking"] == item.reservation.reference_code]
         self.assertTrue(rest["release_url"])
         ReservationItem.objects.filter(pk=item.pk).update(stage=Stage.RETURNED, picked_up_on=self.today, returned_on=self.today)
         blocked, _ = self.monitoring("?tab=blocked")
         [rest] = [r for r in blocked.context["rows"] if r["booking"] == item.reservation.reference_code]
-        self.assertEqual((rest["detail"], rest["hint"]), ("Rest days after this rental", "Checked and clean? Press Release."))
+        self.assertEqual((rest["status_word"], rest["detail"], rest["from_sub"]), ("Resting", "", f"Returned {self.today:%b} {self.today.day}"))
+        self.assertIn("Once a returned gown is checked and clean, press Release.", html)

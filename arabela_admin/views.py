@@ -1974,6 +1974,8 @@ def active_reservations_view(request):
             item.later_fee_planned = Decimal(item.later_days_planned * rate)
             item.change_fee_planned = Decimal(item.change_days_planned * rate)
             item.overdue_fee_planned = Decimal(item.overdue_days_planned * rate)
+            # The rows under the gown's dates: each fee with the days it counts and what they cost.
+            item.fee_rows = active_booking_view.fee_rows(item, planned_days, rate, today)
             # What the change-date calendar needs: the free days (a free-days booking) and the earliest day the return may go back to.
             item.return_floor = _return_floor(item)
             # The day the later return days run up to: the return date, or the day first booked when staff moved it further (that part is a date change).
