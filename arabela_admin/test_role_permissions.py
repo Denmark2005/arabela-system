@@ -227,7 +227,7 @@ class DailyWorkTests(RoleBase):
         self.assertEqual(self.post(reverse("arabela_admin:reservation_reject", args=[to_reject.pk]), {"reason": "Payment unclear"}).status_code, 200)
         self.assertEqual(Reservation.objects.get(pk=pending.pk).status, Reservation.Status.CONFIRMED)
         self.assertEqual(Reservation.objects.get(pk=to_reject.pk).status, Reservation.Status.REJECTED)
-        confirmed, [item] = self.booking(number_from=next(self.serial))
+        confirmed, [item] = self.booking(days_late=1, number_from=next(self.serial))           # a day late for pick-up, still inside its dates
         self.assertEqual(self.client.post(reverse("arabela_admin:reservation_item_mark_picked_up", args=[item.id])).status_code, 200)
         self.assertEqual(ReservationItem.objects.get(pk=item.pk).stage, ReservationItem.Stage.RESERVED)
         photo = SimpleUploadedFile("receipt.jpg", _JPEG, content_type="image/jpeg")

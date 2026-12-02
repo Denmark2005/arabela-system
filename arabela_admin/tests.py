@@ -1384,7 +1384,8 @@ class AdminNotificationsTests(TestCase):
         ReservationItem.objects.create(
             reservation=reservation, gown_name="Late Pickup Notif Gown",
             rental_date=date.today() - timedelta(days=1),
-            return_date=date.today() + timedelta(days=2),
+            return_date=date.today() + timedelta(days=3),
+            event_date=date.today() + timedelta(days=1),             # still to come: on the day itself the alert is critical
         )
         messages_before = CustomerMessage.objects.count()
         notifications = self._notifications_as(self.staff)

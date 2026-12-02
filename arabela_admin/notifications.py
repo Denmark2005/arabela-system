@@ -373,10 +373,11 @@ def build_items(user):
     # to _SCHEDULED_STATUSES (the same filter Active Reservations itself queries on) so
     # a click always lands on a row that's actually visible there.
     #
-    # ONE entry per booking (a three-gown booking used to make three). Two stages:
-    #   * pick-up date passed, event not yet over  -> a warning: call the customer;
-    #   * the event date has passed and nothing in the booking was picked up -> critical, "mark as no-show": the gown can no
-    #     longer be used, and Active Reservations has the Mark as no-show button for exactly this.
+    # ONE entry per booking (a three-gown booking used to make three). Three stages:
+    #   * pick-up date passed, event still to come -> a warning: call the customer;
+    #   * the event is TODAY and a gown is still here -> critical, "remind or call the customer";
+    #   * the event date has passed and nothing in the booking was picked up -> critical, "ask for a new event date, or mark
+    #     as no-show": Active Reservations has both Change dates and Mark as no-show.
     # A booking that also has a gown already out can't be cancelled whole, so it stays a plain warning.
     # Today's pick-ups count too once their pick-up time has ended (7 PM): the same count of missed days Active Reservations shows.
     late_pickup_items = [
@@ -412,7 +413,21 @@ def build_items(user):
                 level="critical",
                 actor=reservation.display_customer_name,
                 text=(f"never picked up {'the gown' if count == 1 else 'the gowns'} and the event date passed "
-                      f"{event_over_by} day{plural} ago. Mark as no-show"),
+                      f"{event_over_by} day{plural} ago. Ask for a new event date, or mark as no-show"),
+                subject=reservation.reference_code,
+                module="Reservations",
+                url=_searchable("arabela_admin:active_reservations", reservation.reference_code),
+                when=first_day,
+                sort=datetime.combine(first_day, time.min),
+            ))
+            continue
+        if event_over_by == 0:
+            items.append(_item(
+                key=f"late_pickup:{reservation_id}:{first_day:%Y-%m-%d}:event",          # a new key: the event day is announced again
+                kind="late_pickup",
+                level="critical",
+                actor=reservation.display_customer_name,
+                text=f"has not picked up {'the gown' if count == 1 else 'the gowns'} and the event is today. Remind or call the customer",
                 subject=reservation.reference_code,
                 module="Reservations",
                 url=_searchable("arabela_admin:active_reservations", reservation.reference_code),

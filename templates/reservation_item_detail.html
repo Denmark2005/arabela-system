@@ -355,7 +355,7 @@
                   <div class="mt-1 border-l-2 border-[#d92d20] bg-[#fef3f2] px-4 py-3 text-sm text-[#b42318]" id="missed-note" role="status">
                     <p class="font-semibold">You missed your pick-up</p>
                     <p class="mt-1 text-[0.8125rem] leading-relaxed text-[#b42318]/85">
-                      Pick-up is 1:00&ndash;7:00 PM. Please come to Arabela as soon as possible.{% if reservation.late_fee_per_day %} PHP {{ reservation.late_fee_per_day|floatformat:"0g" }} is taken from your security deposit for each pick-up day you miss (a day already charged is not charged again).{% endif %} The shop can also mark the gown as a no-show.
+                      Pick-up is 1:00&ndash;7:00 PM. Please come to Arabela as soon as possible. Coming later adds no fee while your return date has not passed. If your event date changed, tell the shop. The shop can also mark the gown as a no-show.
                     </p>
                   </div>
                 {% endif %}

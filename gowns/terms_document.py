@@ -35,6 +35,7 @@ _STYLES = {
     "sub": ParagraphStyle("sub", _BODY, fontName="Helvetica-Bold", fontSize=8.2, textColor=GREY, spaceBefore=4, spaceAfter=3),
     "li": ParagraphStyle("li", _BODY, leftIndent=16, bulletIndent=3, spaceAfter=3.5),
     "li2": ParagraphStyle("li2", _BODY, leftIndent=32, bulletIndent=20, spaceAfter=2.5),        # a case inside an item of a list
+    "li3": ParagraphStyle("li3", _BODY, leftIndent=48, bulletIndent=36, spaceAfter=2.5),        # a case inside a case
     "li_more": ParagraphStyle("li_more", _BODY, leftIndent=16, spaceAfter=3.5),                 # words of an item after its cases
     "cell": ParagraphStyle("cell", _BODY, fontSize=8.8, leading=12.4, spaceAfter=0),
     "amount": ParagraphStyle("amount", _BODY, fontSize=8.8, leading=12.4, spaceAfter=0, alignment=TA_RIGHT),
@@ -141,7 +142,8 @@ def _list(node, out, depth=0):
         body = next((c for c in item.elements() if "ara-terms__item" in c.classes), item)
         parts = [c for c in body.elements() if c.tag in ("p", "ul", "ol")]
         lead = next((c for c in parts if c.tag == "p"), body)
-        out.append(Paragraph(_words(lead), _STYLES["li2" if depth else "li"], bulletText=f"{number}." if node.tag == "ol" else "\u2022"))
+        style = ("li", "li2", "li3")[min(depth, 2)]
+        out.append(Paragraph(_words(lead), _STYLES[style], bulletText=f"{number}." if node.tag == "ol" else ("\u2013" if depth > 1 else "\u2022")))
         if not any(c.tag in ("ul", "ol") for c in parts):
             continue
         for part in parts:

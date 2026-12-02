@@ -2037,17 +2037,14 @@ def active_reservations_view(request):
         # Missed pick-up: a gown still here after its pick-up time ended (7 PM). What may be done about it, and about a gown long overdue.
         for gown_item in booking_items:
             gown_item.missed = pickup_rules.missed_days(gown_item) if gown_item.stage == ReservationItem.Stage.PICKUP else 0
-            gown_item.late_pickup = None
-            if gown_item.stage == ReservationItem.Stage.PICKUP and today > gown_item.rental_date:
-                late_days, late_amount = pickup_rules.late_pickup_charge(reservation, gown_item, booking_items, today)
-                if late_amount > 0:
-                    gown_item.late_pickup = {"days": late_days, "amount": f"{late_amount:,.0f}"}
+            gown_item.return_passed = gown_item.stage == ReservationItem.Stage.PICKUP and today > gown_item.return_date   # needs a new return date
             overdue_for = not_returned.days_overdue(gown_item, today)
             gown_item.can_report = overdue_for >= not_returned.REPORT_AFTER_DAYS
             gown_item.report_days = overdue_for
         missed_gowns = [i for i in live_items if i.missed]
         reservation.missed_days = max((i.missed for i in missed_gowns), default=0)
         reservation.missed_event_passed = bool(missed_gowns) and min(i.effective_event_date for i in missed_gowns) < today
+        reservation.missed_event_today = bool(missed_gowns) and min(i.effective_event_date for i in missed_gowns) == today
         reservation.report_due = any(i.can_report for i in live_items)
         reservation.state = _booking_state(booking_items, today)
         # What the list shows (arabela_admin/active_booking_view.py, display only): the money pill with the lists behind it, the date the
@@ -4333,9 +4330,10 @@ def _lock_open_item(request, item_id):
 def reservation_item_mark_picked_up_view(request, item_id):
     """The gown leaves the shop. Only on or after the booking's CURRENT pick-up date (the
     one the customer moved it to, if they did) -- before that the booking isn't due yet.
-    The recorded pick-up is always today. Late is allowed: a customer who turns up after
-    their day must still be recordable. Never while the booking has money unpaid (the
-    rental, the deposit, or fees over it): the payment is recorded in Payments first."""
+    The recorded pick-up is always today. Coming later than the booked day is allowed and
+    costs nothing, but never after the return date: staff set a new return date first.
+    Never while the booking has money unpaid (the rental, the deposit, or fees over it):
+    the payment is recorded in Payments first."""
     # The booking's row is locked first (the order a date change payment locks things in), then the gown line is judged as it is NOW.
     item, error = _lock_open_item(request, item_id)
     if error:
@@ -4351,6 +4349,14 @@ def reservation_item_mark_picked_up_view(request, item_id):
             ),
         }, status=400)
 
+    if today > item.return_date:
+        return JsonResponse({
+            "error": (
+                f"The return date ({item.return_date:%b %d, %Y}) has passed. Set a new return date first "
+                f"(Change dates), or mark it as a no-show."
+            ),
+        }, status=400)
+
     # No payment, no gown: what the booking still owes, worked out the same way as Payments, with its row locked.
     booking = Reservation.objects.prefetch_related("items", "payments", "deductions", "receipt_records").get(pk=item.reservation_id)
     owed = reservation_ledger.statement(booking, today).balance_due
@@ -4360,10 +4366,6 @@ def reservation_item_mark_picked_up_view(request, item_id):
             "balance": f"{owed:,.2f}",
             "payUrl": reverse("arabela_admin:payments") + "?" + urlencode({"open": item.reservation_id, "pay": "cash"}),
         }, status=409)
-    # A customer who comes on a later day pays for the pick-up days that passed, from the deposit (reservations/pickup_rules.py).
-    gowns = list(booking.items.all())
-    line = next(i for i in gowns if i.pk == item.pk)
-    late_days, late_fee_amount = pickup_rules.late_pickup_charge(booking, line, gowns, today)
     # Claim the pick-up only while the gown is still waiting for it: one conditional UPDATE, so a pick-up marked at the
     # same moment another staff member cancels this gown (or marks it too) can never overwrite what they did.
     claimed = ReservationItem.objects.filter(id=item.id, stage=ReservationItem.Stage.PICKUP).update(
@@ -4376,17 +4378,6 @@ def reservation_item_mark_picked_up_view(request, item_id):
         )
     item.stage = ReservationItem.Stage.RESERVED
     item.picked_up_on = today
-    if late_fee_amount > 0:
-        statement = reservation_ledger.statement(booking, today)
-        late_fee_amount = min(late_fee_amount, max(statement.deposit_paid - statement.deductions_total, Decimal("0")))
-    if late_fee_amount > 0:
-        try:
-            reservation_payments.add_deduction(
-                reservation_id=item.reservation_id, amount=late_fee_amount, user=request.user, item=item, kind=Deduction.Kind.LATE_PICKUP,
-                reason=f"Late pick-up: {item.gown_name} ({late_days} day{'' if late_days == 1 else 's'})"[:200])
-        except reservation_payments.PaymentError as exc:
-            transaction.set_rollback(True)
-            return JsonResponse({"error": exc.message}, status=exc.status)
     if DateChangeRequest.objects.filter(item_id=item.id, status=DateChangeRequest.Status.WAITING, want_pickup__isnull=False).exists():
         date_requests.close(item.reservation_id, note="The gown was picked up.", item_ids=[item.id])
     ReservationStatusEvent.record(
@@ -4397,8 +4388,7 @@ def reservation_item_mark_picked_up_view(request, item_id):
     if item.gown_id and item.gown.status == Gown.Status.AVAILABLE:
         item.gown.status = Gown.Status.RESERVED
         item.gown.save(update_fields=["status", "updated_at"])
-    return JsonResponse({"success": True, "stage": item.stage, "picked_up_on": today.isoformat(),
-                         "late_days": late_days if late_fee_amount > 0 else 0, "late_fee": f"{late_fee_amount:,.2f}" if late_fee_amount > 0 else ""})
+    return JsonResponse({"success": True, "stage": item.stage, "picked_up_on": today.isoformat()})
 
 
 def _date_choices(request, pickup_key, return_key, event_key=None):

@@ -20,29 +20,36 @@ The amounts follow the owner's settings (gowns/context_processors.py).
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">4</span>
-      <p><strong>Pick-up and return, 1:00 to 7:00 PM.</strong> Each pick-up day you miss, and each day after your booked return date, costs {{ site_late_fee_php_short }} per gown, taken from your deposit.</p>
+      <p><strong>Pick-up and return, 1:00 to 7:00 PM.</strong> Picking up later than your booked day adds no fee, while your return date has not passed. Each day after your booked return date costs {{ site_late_fee_php_short }} per gown, taken from your deposit.</p>
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">5</span>
-      <p><strong>Changing dates.</strong> Call the shop{% if site_phone %} at {{ site_phone }}{% endif %} with your booking number. Dates cannot be changed on the website. If the new dates go over your deposit, you pay the difference first.</p>
+      <p><strong>Changing dates.</strong> To change your dates, call the shop{% if site_phone %} at {{ site_phone }}{% endif %} and give your booking number. You can't change them on the website. If the extra days cost more than your deposit, pay the extra amount first.</p>
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">6</span>
-      <p><strong>Damaged, lost or not returned.</strong> The charge depends on how bad the damage is. It is taken from your deposit, and anything over it is paid at the shop{% if paymongo_enabled %} or online from your booking page{% endif %}. A lost gown, or one 7 or more days overdue, is charged at its replacement value.</p>
+      <p><strong>Damaged, lost or not returned.</strong> If the gown is damaged, you pay for the repair. If it is lost, you pay to replace it. This can also happen if you still haven't returned it 7 days after your return date. The money comes out of your deposit first. If that is not enough, you pay the rest at the shop{% if paymongo_enabled %} or online{% endif %}.</p>
     </li>
     <li>
       <span class="ara-terms__num" aria-hidden="true">7</span>
       <div class="ara-terms__item">
-        <p><strong>Cancelling: your security deposit is refundable.</strong> How much is refunded depends on when you booked and when you cancel:</p>
+        <p><strong>Cancelling: your security deposit is refundable.</strong> Your rental payment always comes back to you. How much of your deposit comes back depends on when you booked and when you cancel.</p>
         <ul class="ara-terms__keys-sub">
-          <li><strong>Within 24 hours of booking</strong> (before your pick-up time ends): all of it is refunded.</li>
-          <li><strong>Booked 9 days or fewer before pick-up, cancelled before the pick-up day:</strong> all of it is refunded.</li>
-          <li><strong>Booked 9 days or fewer before pick-up, cancelled on the pick-up day or later:</strong> {{ site_late_fee_php_short }} per gown is kept for each pick-up day. The rest is refunded.</li>
-          <li><strong>Booked 10 days or more before pick-up</strong> (after the first 24 hours): it is not refunded. You may ask the shop within 3 days (not promised).</li>
-          <li><strong>If the shop cannot give you the gown:</strong> everything is refunded.</li>
-          <li><strong>Your rental payment</strong> is always returned.</li>
+          <li><strong>Cancel within 24 hours after booking</strong> (before your pick-up time ends): you get your whole deposit back.</li>
         </ul>
-        <p>If you do not come for your gown, it can be marked as a no-show (section 07).</p>
+        <p><strong>After those 24 hours:</strong></p>
+        <ul class="ara-terms__keys-sub">
+          <li>
+            <p><strong>If you booked less than 10 days before pick-up:</strong></p>
+            <ul class="ara-terms__keys-sub">
+              <li>Cancel before your pick-up day: you get your whole deposit back.</li>
+              <li>Cancel on your pick-up day or later: the shop keeps {{ site_late_fee_php_short }} per gown for each pick-up day. You get the rest.</li>
+            </ul>
+          </li>
+          <li><strong>If you booked 10 days or more before pick-up:</strong> your deposit is not returned. You can ask the shop for it within 3 days after cancelling, but the shop may say no.</li>
+        </ul>
+        <p><strong>If the shop cannot give you your gown,</strong> you get all your money back.</p>
+        <p><strong>If you do not come for your gown,</strong> it can be marked as a "no-show", and you may lose some or all of your deposit (section 07).</p>
       </div>
     </li>
   </ol>

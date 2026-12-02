@@ -86,7 +86,7 @@ class AgreementRecordTests(TestCase):
         self.assertEqual(UserProfile.objects.get(user=user).terms_accepted_at, first)
 
     def test_the_version_label_is_a_readable_date(self):
-        self.assertEqual(terms.label(), "Dec 1, 2026")
+        self.assertEqual(terms.label(), "Dec 2, 2026")
 
 
 class AcceptEndpointTests(TestCase):
@@ -356,28 +356,38 @@ class ShopDetailsTests(ThreePlaces):
 
 
 class NumberSevenTests(ThreePlaces):
+    LEAD = ("Cancelling: your security deposit is refundable. Your rental payment always comes back to you. "
+            "How much of your deposit comes back depends on when you booked and when you cancel.")
+    # number 7 in reading order, as the PDF lays it out: (its block's style, the words)
     CASES = (
-        "Within 24 hours of booking (before your pick-up time ends): all of it is refunded.",
-        "Booked 9 days or fewer before pick-up, cancelled before the pick-up day: all of it is refunded.",
-        "Booked 9 days or fewer before pick-up, cancelled on the pick-up day or later: Php 200 per gown is kept for each pick-up day. The rest is refunded.",
-        "Booked 10 days or more before pick-up (after the first 24 hours): it is not refunded. You may ask the shop within 3 days (not promised).",
-        "If the shop cannot give you the gown: everything is refunded.",
-        "Your rental payment is always returned.",
+        ("li2", "Cancel within 24 hours after booking (before your pick-up time ends): you get your whole deposit back."),
+        ("li_more", "After those 24 hours:"),
+        ("li2", "If you booked less than 10 days before pick-up:"),
+        ("li3", "Cancel before your pick-up day: you get your whole deposit back."),
+        ("li3", "Cancel on your pick-up day or later: the shop keeps Php 200 per gown for each pick-up day. You get the rest."),
+        ("li2", "If you booked 10 days or more before pick-up: your deposit is not returned. "
+                "You can ask the shop for it within 3 days after cancelling, but the shop may say no."),
+        ("li_more", "If the shop cannot give you your gown, you get all your money back."),
+        ("li_more", 'If you do not come for your gown, it can be marked as a "no-show", and you may lose some or all of your deposit (section 07).'),
     )
 
     def test_every_case_is_a_line_of_its_own_in_the_popup(self):
         popup = self.popup()
-        self.assertIn("Cancelling: your security deposit is refundable.", words(popup))
-        sub = popup[popup.index('class="ara-terms__keys-sub"'):]
-        sub = sub[:sub.index("</ul>")]
-        self.assertEqual([words(line).strip() for line in re.findall(r"<li>(.*?)</li>", sub, re.S)], list(self.CASES))
+        seven = popup[popup.index('class="ara-terms__item"'):popup.index('class="ara-terms__keys-note"')]
+        read = words(seven)
+        self.assertIn(self.LEAD, read)
+        places = [read.index(text) for _, text in self.CASES]
+        self.assertEqual(places, sorted(places))                                                        # all there, in this order
+        for style, text in self.CASES:
+            if style != "li_more":
+                with self.subTest(case=text):
+                    self.assertIn(text, [words(line).strip() for line in re.findall(r"<li>((?:(?!<li>|<ul).)*?)(?:</li>|<ul)", seven, re.S)])
 
     def test_every_case_is_a_line_of_its_own_in_the_pdf(self):
         written = self.pdf_words()
-        self.assertEqual([text for style, text in written if style == "li2"], list(self.CASES))
         seven = next(n for n, (style, text) in enumerate(written) if text.startswith("Cancelling: your security deposit is refundable."))
-        self.assertEqual(written[seven + 1][0], "li2")                                                  # its cases come right under it
-        self.assertEqual(written[seven + len(self.CASES) + 1], ("li_more", "If you do not come for your gown, it can be marked as a no-show (section 07)."))
+        self.assertEqual(written[seven], ("li", self.LEAD))
+        self.assertEqual(written[seven + 1:seven + 1 + len(self.CASES)], list(self.CASES))              # its cases come right under it, once each
         numbered = [text for style, text in written if style == "li"]
         self.assertEqual(sum(text.startswith("Security deposit.") for text in numbered), 1)             # the other six are unchanged lines
 
@@ -427,7 +437,7 @@ class TermsMatchTheSystemTests(ThreePlaces):
 
     def test_lost_is_charged_the_same_way_in_the_short_list_and_in_section_six(self):
         popup = words(self.popup())
-        self.assertIn("A lost gown, or one 7 or more days overdue, is charged at its replacement value.", popup)
+        self.assertIn("If it is lost, you pay to replace it. This can also happen if you still haven't returned it 7 days after your return date.", popup)
         self.assertIn("If the gown is lost, you are charged its replacement value, set by the shop for that gown.", popup)
 
 

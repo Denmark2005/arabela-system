@@ -502,6 +502,15 @@ def suggested_message(item, today=None):
         return _body_for(kind, item, today)
 
     code = item.reservation.reference_code
+    if item.stage == ReservationItem.Stage.PICKUP and item.rental_date < today:          # the booked day passed: say what matters now
+        event = item.effective_event_date
+        if event == today:
+            return f"Today is your event day and {item.gown_name} is still waiting for you at Arabela. Please pick it up today, 1:00 PM to 7:00 PM. Reference: {code}."
+        if event < today:
+            return (f"{item.gown_name} was not picked up and your event date ({event:%B %d, %Y}) has passed. "
+                    f"Please tell us your new event date, or if you want to cancel. Reference: {code}.")
+        return (f"{item.gown_name} is waiting for you at Arabela. Please pick it up (1:00 PM to 7:00 PM) before your event on "
+                f"{event:%B %d, %Y}. Reference: {code}.")
     if item.stage == ReservationItem.Stage.PICKUP:
         return (
             f"Reminder about your rental of {item.gown_name}: pick-up is scheduled for "

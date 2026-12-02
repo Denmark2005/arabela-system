@@ -1,9 +1,8 @@
-"""Late pick-up, no-show and cancelling: what the shop keeps of the SECURITY DEPOSIT (the shop's rules of 2026-11-30).
+"""Missed pick-up, no-show and cancelling: what the shop keeps of the SECURITY DEPOSIT (the shop's rules of 2026-11-30 and 2026-12-02).
 
   * A day is MISSED when pick-up time ends (7:00 PM) on a pick-up day of a gown that is still in the shop.
-  * LATE PICK-UP -- the customer comes on a later day: the booking's fee per day for every pick-up day that passed before the day they take the
-    gown, per gown, never more than that gown's share of the deposit. A day another fee charges is not charged again: a booked extra day, or a day
-    past the return date (the late return fee).
+  * COMING LATE costs nothing: the free days are the customer's whichever of them they pick up on (booked extra days are charged by their dates,
+    reservations/ledger.py). After the return date the gown can't be released: staff set a new return date first (arabela_admin/views.py).
   * CANCELLING (the rental and everything else paid always goes back):
       - within 24 hours of booking, before any pick-up time ended: the whole deposit goes back;
       - booked 10 or more days before the first pick-up: none of it goes back;
@@ -81,26 +80,6 @@ def gown_share(reservation, items):
 
 def _rate(reservation):
     return Decimal(int(reservation.late_fee_per_day or 0))
-
-
-def late_pickup_days(item, today):
-    """Pick-up days that passed before `today`, the day the gown is taken, that no other fee charges. A free-days booking: only the passed days inside
-    its free days, because the booked days outside them are extra days and the days past the return date are late return days. An older booking: the
-    passed days up to the return date first booked, because the days after it are the date change or late return fee."""
-    first, last = item.rental_date, today - timedelta(days=1)
-    if item.uses_free_days:
-        first = max(first, item.free_pickup_date)
-        last = min(last, item.free_return_date, item.return_date)
-    else:
-        last = min(last, item.original_return_date or item.return_date)
-    return max((last - first).days + 1, 0)
-
-
-def late_pickup_charge(reservation, item, items, today=None):
-    """(days, amount) taken from the deposit when this gown is picked up `today`."""
-    days = late_pickup_days(item, today or timezone.localdate())
-    amount = min(days * _rate(reservation), gown_share(reservation, items))
-    return (days, amount) if amount > 0 else (0, ZERO)
 
 
 def no_show_charges(reservation, gowns, items, now=None):

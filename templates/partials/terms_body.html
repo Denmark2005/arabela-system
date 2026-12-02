@@ -64,7 +64,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
     <li>The order summary, your booking page and your receipts show the amount before and after you book.</li>
   </ul>
   <p class="terms-sub">Late pick-up</p>
-  <p>If you take your gown on a later day, <span class="terms-strong">{{ site_late_fee_php }} per gown</span> for each pick-up day you missed is taken from your security deposit when you pick it up, never more than that gown's deposit. A day already charged as an extra day is not charged again. Your return date stays the same.</p>
+  <p>Picking up later than your booked day adds <span class="terms-strong">no fee</span>. Your free days stay free, extra days you booked are still charged, and your return date stays the same. After your return date has passed, the gown can be released only with a new return date agreed with the shop (see Changing Your Dates).</p>
   <p class="terms-sub">Late return</p>
   <p>Each day the gown comes back after your booked return date costs <span class="terms-strong">{{ site_late_fee_php }} per gown</span>, on top of any extra days fee, and is taken from your security deposit. Returning within two (2) days after your event is never late.</p>
   <p class="terms-sub">Fees above the deposit</p>
@@ -90,7 +90,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <ul class="terms-list">
     <li>Our staff can change your dates only if the gown is free on the new days, including its five (5) cleaning days after the return.</li>
     <li>Your fee follows the new dates: added days outside the free days are charged, and days you give back are no longer charged.</li>
-    <li>The free days stay the ones around the event you first booked.</li>
+    <li>The free days stay the ones around the event you first booked. Changing only your event date costs nothing.</li>
     <li>When the new dates cost <span class="terms-strong">more than your deposit covers</span>, the shop sends you a payment request for the difference. Pay it online from your booking page, or at the shop, within <span class="terms-strong">24 hours</span> (and before the new pick-up day ends). The new days are held for you meanwhile, and your dates change once it is paid.</li>
     <li>A request that is not paid in time, or that the shop cancels, changes nothing: your dates stay as they were.</li>
   </ul>
@@ -107,7 +107,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
 <article id="terms-deposit" class="terms-sec{% if reveal %} terms-reveal{% endif %}">
   <h2 class="terms-h"><span class="terms-n">05</span>Security Deposit</h2>
   {% if paymongo_enabled %}<p>A security deposit of <span class="terms-strong">{{ site_deposit_php }} per gown</span> is required for every reservation. You pay it online on {{ payment_provider_label }}'s secure payment page with GCash, Maya or QR Ph, either on its own or together with the full rental fee. Your reservation is confirmed automatically once the payment is received; there is nothing to upload.</p>{% else %}<p>A security deposit of <span class="terms-strong">{{ site_deposit_php }} per gown</span> is required for every reservation. This must be paid through the website via GCash only. You must upload your proof of payment on the platform for the admin to verify. The admin cannot confirm your reservation without a verified deposit payment.</p>{% endif %}
-  <p>After the gown is returned and checked, your security deposit is given back to you less any extra days fee, late pick-up fee, late return fee, and damage or loss charges. When every fee and charge is zero, the full deposit is refunded. Your Deposit Return receipt lists every deduction.</p>
+  <p>After the gown is returned and checked, your security deposit is given back to you less any extra days fee, late return fee, and damage or loss charges. When every fee and charge is zero, the full deposit is refunded. Your Deposit Return receipt lists every deduction.</p>
   <p>When a booking is cancelled or marked as a no-show, how much of the deposit is refunded follows section 07.</p>
   {% if not paymongo_enabled %}<p>Privacy: the picture of your GCash receipt is read automatically by Google's Gemini service to check the payment before the shop verifies it.</p>{% endif %}
 </article>
@@ -154,7 +154,7 @@ The amounts (deposit, fee per day, the worked example) follow the owner's settin
   <p class="terms-sub">Missed pick-up and no-show</p>
   <ul class="terms-list">
     <li>Pick-up is from <span class="terms-strong">1:00 PM to 7:00 PM</span> on your pick-up day. If you cannot come, call the shop.</li>
-    <li>If you come on a later day, the late pick-up fee applies (section 03).</li>
+    <li>If you come on a later day, no late pick-up fee is charged (section 03).</li>
     <li>If you do not come, the shop may mark the gown as a <span class="terms-strong">no-show</span>. Booked 10 days or more before pick-up: that gown's deposit is not refunded. Booked 9 days or fewer before: {{ site_late_fee_php }} per gown is kept for each missed day, never more than that gown's deposit.</li>
     <li>The rental paid for that gown is returned, the gown is released for other customers, and the no-show stays on your record at the shop.</li>
   </ul>

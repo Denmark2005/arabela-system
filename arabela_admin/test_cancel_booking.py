@@ -286,7 +286,7 @@ class CancelBellTests(Base):
         reservation, _ = self.booking(days_late=21, gowns=2)
         [entry] = self.late()
         self.assertEqual(entry["level"], "critical")
-        self.assertIn("never picked up the gowns and the event date passed 19 days ago. Mark as no-show", entry["title"])
+        self.assertIn("never picked up the gowns and the event date passed 19 days ago. Ask for a new event date, or mark as no-show", entry["title"])
         self.assertIn(reservation.reference_code, entry["title"])
         self.assertIn(reservation.reference_code, entry["url"])
         self.assertTrue(entry["key"].endswith(":decide"))                 # a new key, so the escalation is announced again
