@@ -368,7 +368,7 @@ class StalePageTests(GownBase):
             return loaded, error
 
         past = self.today - timedelta(days=1)
-        ReservationItem.objects.filter(pk=item.pk).update(rental_date=past)
+        ReservationItem.objects.filter(pk=item.pk).update(rental_date=past, return_date=self.today + timedelta(days=3), ready_at=timezone.now(), ready_for=past)
         with patch.object(admin_views, "_load_open_item", stale):
             response = self.client.post(reverse("arabela_admin:reservation_item_mark_picked_up", args=[item.pk]))
         self.assertEqual(response.status_code, 409)
@@ -377,7 +377,8 @@ class StalePageTests(GownBase):
 
     def test_marking_picked_up_still_works_normally(self):
         item = self.items[0]
-        ReservationItem.objects.filter(pk=item.pk).update(rental_date=self.today - timedelta(days=1), return_date=self.today + timedelta(days=3))
+        ReservationItem.objects.filter(pk=item.pk).update(rental_date=self.today - timedelta(days=1), return_date=self.today + timedelta(days=3),
+                                                          ready_at=timezone.now(), ready_for=self.today - timedelta(days=1))
         response = self.client.post(reverse("arabela_admin:reservation_item_mark_picked_up", args=[item.pk]))
         self.assertEqual(response.status_code, 200, response.content)
         refreshed = ReservationItem.objects.get(pk=item.pk)

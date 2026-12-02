@@ -1,6 +1,7 @@
 """Gown Monitoring (Inventory Management): what staff have to do with the gowns on the days they pick. It took the Gown Board's place.
 
-  To prepare   the gowns customers collect on those days, still waiting in the shop:
+  To prepare   the gowns customers collect on those days, still waiting in the shop -- and, on a view that includes today, the ones whose pick-up day
+               passed but whose return date has not (coming late is allowed, and a gown is only handed over once it is marked ready):
                  TO PREPARE   steam it, check it, hang it on the ready rack
                  PROBLEM      it can't be ready: it needs repair, it is Out-of-Stock, another customer still has it, or it is blocked that day
                  READY        staff marked it (the customer with a website account is told, once per pick-up day)
@@ -32,7 +33,7 @@ from accounts.roles import staff_display_name
 from arabela_admin import audit_describe, gown_photo
 from gowns.models import TAG_COLOR_HEX, Gown, GownUnavailability, SiteSettings
 from gowns.photos import sized
-from reservations import reminders
+from reservations import pickup_rules, reminders
 from reservations.models import NotReturnedReport, Reservation, ReservationItem
 
 from .views import (_NON_RENTAL_STATUSES, _OUT_STAGES, _SCHEDULED_STATUSES, _days_late, _is_admin_staff, _item_gown_tag, _require_admin_staff)
@@ -167,11 +168,12 @@ def gown_problem_details(items, today):
     if not linked:
         return {}
     gown_ids = {i.gown_id for i in linked}
+    day_of = {i.id: max(i.rental_date, today) for i in linked}          # the day it would go out: today, for a pick-up day that already passed
     held = defaultdict(list)
     for other in (ReservationItem.objects.filter(gown_id__in=gown_ids, stage__in=_OUT_STAGES).exclude(reservation__status__in=_NON_RENTAL_STATUSES)
                   .select_related("reservation__customer__profile").order_by("return_date", "id")):
         held[other.gown_id].append(other)
-    first, last = min(i.rental_date for i in linked), max(i.rental_date for i in linked)
+    first, last = min(day_of.values()), max(day_of.values())
     blocks = defaultdict(list)
     for block in GownUnavailability.objects.filter(gown_id__in=gown_ids, start_date__lte=last, end_date__gte=first).order_by("-end_date", "id"):
         blocks[block.gown_id].append(block)
@@ -179,8 +181,8 @@ def gown_problem_details(items, today):
     for item in linked:
         gown, others = item.gown, [o for o in held[item.gown_id] if o.id != item.id]
         late = next((o for o in others if o.return_date < today), None)
-        busy = next((o for o in others if o.return_date >= item.rental_date), None)
-        block = next((b for b in blocks[item.gown_id] if b.start_date <= item.rental_date <= b.end_date and b.auto_for_item_id != item.id), None)
+        busy = next((o for o in others if o.return_date >= day_of[item.id]), None)
+        block = next((b for b in blocks[item.gown_id] if b.start_date <= day_of[item.id] <= b.end_date and b.auto_for_item_id != item.id), None)
         if gown.condition == Gown.Condition.NEEDS_REPAIR:
             word, why = "Needs repair", "Needs repair"
         elif gown.status == Gown.Status.OUT_OF_STOCK:
@@ -199,10 +201,13 @@ def gown_problem_details(items, today):
 
 
 def prepare_rows(selection, today, tag_colors):
-    """The gowns waiting to be collected on the chosen days, the earliest day first: a problem, then to prepare, then ready."""
-    items = list(_items().select_related("ready_by").filter(
-        stage=STAGE.PICKUP, rental_date__gte=selection["start"], rental_date__lte=selection["end"], reservation__status__in=_SCHEDULED_STATUSES,
-    ).order_by("rental_date", "id"))
+    """The gowns waiting to be collected on the chosen days, the earliest day first: a problem, then to prepare, then ready. A view that includes today
+    also lists the gowns late for pick-up that are still inside their dates, at the top."""
+    due = Q(rental_date__gte=selection["start"], rental_date__lte=selection["end"])
+    if selection["start"] <= today <= selection["end"]:
+        due |= Q(rental_date__lt=today, return_date__gte=today)
+    items = list(_items().select_related("ready_by").filter(due, stage=STAGE.PICKUP, reservation__status__in=_SCHEDULED_STATUSES)
+                 .order_by("rental_date", "id"))
     problems = gown_problems(items, today)
     rows = []
     for item in items:
@@ -218,9 +223,13 @@ def prepare_rows(selection, today, tag_colors):
         elif status == PROBLEM and item.is_ready_for_pickup:
             detail = f"{why} (it was marked ready)"
         mark_from = item.rental_date - timedelta(days=READY_AHEAD_DAYS)
+        late_days = pickup_rules.days_late(item, today) if item.rental_date < today else 0       # the count Active Reservations shows
+        if late_days > 0 and status == PREPARE:
+            detail = f"{late_days} day{'' if late_days == 1 else 's'} late for pick-up"
         row.update({
             "status": status, "status_word": STATUS_WORDS[status], "detail": detail, "day": item.rental_date,
-            "date_label": "Pick-up", "date_text": _day_word(item.rental_date, today), "date_is_today": item.rental_date == today,
+            "date_label": "Pick-up was" if late_days > 0 else "Pick-up", "date_text": _day_word(item.rental_date, today),
+            "date_is_today": item.rental_date == today,
             "event_text": _short(item.effective_event_date, today),
             "can_ready": status == PREPARE and today >= mark_from,
             "ready_from": "" if status != PREPARE or today >= mark_from else _short(mark_from, today),
@@ -229,7 +238,20 @@ def prepare_rows(selection, today, tag_colors):
         rows.append(row)
     order = {PROBLEM: 0, PREPARE: 1, READY: 2}
     rows.sort(key=lambda r: (r["day"], order[r["status"]], r["customer"].lower(), r["id"]))
+    _add_rest_days(rows, selection, today)
     return rows
+
+
+def _add_rest_days(rows, selection, today):
+    """Under a gown still to go out or still out: the rest days that follow this rental, with a link to them on the Blocked list. One query."""
+    found = GownUnavailability.objects.filter(auto_for_item_id__in=[row["id"] for row in rows], reason=GownUnavailability.Reason.COOLDOWN,
+                                              end_date__gte=today)
+    blocks = {block.auto_for_item_id: block for block in found}
+    for row in rows:
+        block = blocks.get(row["id"])
+        if block is not None:
+            row["rest_text"] = f"Rest days: {_span(block.start_date, block.end_date, today)}"
+            row["rest_url"] = page_url("blocked", selection["query"], "soon" if block.start_date > selection["end"] else "now")
 
 
 # ---------------------------------------------------------------- for return
@@ -253,6 +275,7 @@ def return_rows(selection, today, tag_colors):
         elif item.return_date >= start:
             add(item, DUE, "", "Return", _day_word(item.return_date, today), (1, item.return_date.toordinal()))
     rows.sort(key=lambda r: (r["sort"], r["customer"].lower(), r["id"]))
+    _add_rest_days(rows, selection, today)
     return rows
 
 
@@ -335,6 +358,8 @@ def _block_row(block, today, tag_colors):
     if item is not None:                       # added by the system for a booking: its own note is for the records, not for this line
         row.update(_from_booking(item, today))
         row["detail"] = "Rest days after this rental" if kind == REST else block.note
+        if kind == REST and item.stage == STAGE.RETURNED:
+            row["hint"] = "Checked and clean? Press Release."
     else:
         added = timezone.localtime(block.created_at).date()
         row.update({"from_title": "Added automatically" if kind == REST else "Added by staff", "from_sub": f"on {_short(added, today)}",
@@ -442,15 +467,19 @@ def gown_monitoring_view(request):
     prepare = prepare_rows(selection, today, tag_colors)
     returns = return_rows(selection, today, tag_colors)
     blocked = blocked_rows(selection, today, tag_colors)
-    soon = coming_up_rows(selection, today, tag_colors) if show == "soon" else None
-    rows = {"return": returns, "blocked": soon if show == "soon" else blocked}.get(tab, prepare)
+    # All four lists are drawn into the page, which switches between them itself (no reload). The one asked for comes first.
+    soon = coming_up_rows(selection, today, tag_colors)
+    view = "soon" if show == "soon" else tab
+    lists = {"prepare": prepare, "return": returns, "blocked": blocked, "soon": soon}
+    rows = lists[view]
+    panels = [{"key": key, "rows": lists[key], "blocked": key in ("blocked", "soon")} for key in sorted(lists, key=lambda key: key != view)]
     tally = _tally_kinds(blocked)
     return render(request, "arabela_admin/gown-monitoring.html", {
-        "page": "gown-monitoring", "tab": tab, "show": show, "selection": selection, "rows": rows,
+        "page": "gown-monitoring", "tab": tab, "show": show, "selection": selection, "rows": rows, "view": view, "panels": panels,
         "prepare_count": len(prepare), "prepare_tally": _tally(prepare, PROBLEM, PREPARE, READY),
         "return_count": len(returns), "return_tally": _tally(returns, LATE, DUE),
         "blocked_count": len(blocked), "blocked_tally": tally,
-        "soon_count": len(soon) if soon is not None else _coming_up(selection).count(),
+        "soon_count": len(soon),
         "prepare_url": page_url("prepare", selection["query"]), "return_url": page_url("return", selection["query"]),
         "blocked_url": page_url("blocked", selection["query"]), "soon_url": page_url("blocked", selection["query"], "soon"),
         "today_url": page_url(tab, None, show), "tomorrow_url": page_url(tab, {"when": "tomorrow"}, show),
@@ -476,7 +505,7 @@ def tell_customer_ready(reservation, item):
     gown of that day staff marked ready -- marking the next gown brings the same message up to date (unread again) instead of adding another."""
     ready = [i for i in ReservationItem.objects.filter(reservation=reservation, rental_date=item.rental_date).order_by("id") if i.is_ready_for_pickup]
     names = reminders._gown_list(ready)
-    day = _long(item.rental_date)
+    day = _long(max(item.rental_date, timezone.localdate()))               # a late pick-up is ready from today, not on the day that passed
     body = f"{READY_OPENING}{names} {'is' if len(ready) == 1 else 'are'}{READY_MIDDLE}{day} ({PICKUP_HOURS}). Reference: {reservation.reference_code}."
     earlier = CustomerMessage.objects.filter(
         recipient_id=reservation.customer_id, category=CustomerMessage.Category.GENERAL, body__startswith=READY_OPENING,
@@ -514,7 +543,8 @@ def _refuse(message, status=409):
 @audited('item.ready', 'Bookings', audit_describe.item_ready)
 @transaction.atomic
 def reservation_item_ready_view(request, item_id):
-    """Mark a gown ready for its pick-up (today or up to READY_AHEAD_DAYS ahead, and only when nothing keeps it from being ready)."""
+    """Mark a gown ready for its pick-up: from READY_AHEAD_DAYS before the pick-up day until the return date (a customer may come late), and only when
+    nothing keeps it from being ready. Used by Gown Monitoring and by Active Reservations; a gown is only handed over once it is marked."""
     if not _is_admin_staff(request):
         return JsonResponse({"error": "Unauthorized"}, status=401)
     reservation, item = _locked(item_id)
@@ -523,8 +553,8 @@ def reservation_item_ready_view(request, item_id):
     if reservation.status not in _SCHEDULED_STATUSES or item.stage != STAGE.PICKUP:
         return _refuse("This gown is no longer waiting for pick-up. The list will refresh.")
     today = timezone.localdate()
-    if item.rental_date < today:
-        return _refuse("Its pick-up day has passed. Check the booking in Active Reservations.")
+    if item.return_date < today:
+        return _refuse("Its return date has passed. Set a new return date in Active Reservations first.")
     if item.rental_date > today + timedelta(days=READY_AHEAD_DAYS):
         return _refuse(f"It can be marked ready from {_short(item.rental_date - timedelta(days=READY_AHEAD_DAYS), today)}, "
                        f"{READY_AHEAD_DAYS} days before its pick-up.", status=400)

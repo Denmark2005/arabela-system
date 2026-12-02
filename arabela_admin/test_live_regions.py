@@ -104,7 +104,7 @@ ADMIN_PAGES = {
     "dashboard": ["overview-alerts", "overview-today", "today-schedule", "overview-bookings", "overview-top", "period-figures", "latest-transactions",
                   "quick-verify"],
     "pending_approval": ["pending-list"],
-    "gown_monitoring": ["monitoring-tabs", "monitoring-list"],
+    "gown_monitoring": ["monitoring-tabs", "monitoring-days", "monitoring-label", "monitoring-show", "monitoring-list-prepare", "monitoring-list-return", "monitoring-list-blocked", "monitoring-list-soon"],
     "active_reservations": ["active-list", "active-filters"],
     "payment_verification": ["pv-list", "pv-verified-today"],
     "security_deposits": ["sd-list", "sd-filters", "sd-month"],

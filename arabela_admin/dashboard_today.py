@@ -148,10 +148,11 @@ def build(today):
         if state in ("overdue", "missed"):
             late.append(_late_line(booking, items, live, today, state))
 
-    # The gowns collected today and the two days after it that are still in the shop, and what keeps any of them from being ready -- asked once, by Gown
-    # Monitoring's own rules (today's waiting pick-ups are among them).
+    # The gowns collected today and the two days after it that are still in the shop -- and the ones late for pick-up still inside their dates, as Gown
+    # Monitoring lists them -- and what keeps any of them from being ready, asked once, by its rules (today's waiting pick-ups are among them).
     last_day = today + timedelta(days=monitoring.NEXT_DAYS - 1)
-    soon = [g for booking in running for g in booking.items.all() if g.stage == STAGE.PICKUP and today <= g.rental_date <= last_day]
+    soon = [g for booking in running for g in booking.items.all()
+            if g.stage == STAGE.PICKUP and (today <= g.rental_date <= last_day or g.rental_date < today <= g.return_date)]
     problems = monitoring.gown_problem_details(soon, today)
     pickup_rows = _ordered([_pickup_line(booking, gowns, today, problems) for booking, gowns in pickups], PICKUP_ORDER)
     return_rows = _ordered([_return_line(booking, gowns, today) for booking, gowns in returns], RETURN_ORDER)
@@ -188,7 +189,7 @@ def build(today):
          "empty": "Nothing in the next 3 days",
          "parts": _parts((troubled, "{} with a problem", "bad"), (ready, "{} ready", "ok")),
          "lead": "Not ready, next 3 days" if soon else "",
-         "hint": "Gowns to be picked up in the next 3 days that are not ready yet. Opens Gown Monitoring."},
+         "hint": "Gowns to be picked up in the next 3 days, or late for pick-up, that are not ready yet. Opens Gown Monitoring."},
         {"key": "late", "title": "Late", "number": len(late_rows),
          "url": _active(state="overdue") if overdue else _active(state="missed") if missed else _active(), "day": "",
          "empty": "Nobody is late",

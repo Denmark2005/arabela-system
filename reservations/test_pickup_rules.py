@@ -201,8 +201,13 @@ class CancelAndNoShowTests(Base):
         response = self.post("arabela_admin:reservation_no_show", [reservation.pk], {"items": [item.pk]}, user=plain)
         self.assertEqual(response.status_code, 403)
 
+    def ready(self, item):
+        response = self.post("arabela_admin:reservation_item_ready", [item.pk])                 # a late gown can still be marked ready
+        self.assertEqual(response.status_code, 200, response.content)
+
     def test_picking_up_late_costs_nothing(self):
         reservation, [item] = self.booking(pickup=-2)
+        self.ready(item)
         self.assertNotContains(self.client.get(reverse("arabela_admin:active_reservations")), "data-ended=")
         response = self.post("arabela_admin:reservation_item_mark_picked_up", [item.pk])
         self.assertEqual(response.status_code, 200, response.content)
@@ -216,6 +221,7 @@ class CancelAndNoShowTests(Base):
         reservation, [item] = self.booking(pickup=-7, back=8)
         ReservationItem.objects.filter(pk=item.pk).update(
             free_pickup_date=self.today - timedelta(days=7), free_return_date=self.today - timedelta(days=3))
+        self.ready(item)
         self.assertEqual(self.post("arabela_admin:reservation_item_mark_picked_up", [item.pk]).status_code, 200)
         self.assertEqual(self.post("arabela_admin:reservation_item_mark_returned", [item.pk], {"condition": "Good"}).status_code, 200)
         statement = ledger.statement(self.fresh(reservation))
@@ -234,6 +240,7 @@ class CancelAndNoShowTests(Base):
         self.assertEqual((item.stage, item.picked_up_on), (Stage.PICKUP, None))
         changed = self.post("arabela_admin:reservation_item_change_return", [item.pk], {"date": self.today.isoformat()})
         self.assertEqual(changed.status_code, 200, changed.content)
+        self.ready(item)
         response = self.post("arabela_admin:reservation_item_mark_picked_up", [item.pk])
         self.assertEqual(response.status_code, 200, response.content)
         # the two days the return moved are charged as a date change; nothing for coming late
@@ -242,6 +249,7 @@ class CancelAndNoShowTests(Base):
 
     def test_on_the_return_date_itself_the_gown_can_still_be_taken(self):
         _, [item] = self.booking(pickup=-4)                                                  # due back today
+        self.ready(item)
         self.assertEqual(self.post("arabela_admin:reservation_item_mark_picked_up", [item.pk]).status_code, 200)
 
     def bell(self):

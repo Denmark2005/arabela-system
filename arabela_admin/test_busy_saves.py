@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 from unittest import mock
 
+from django.db.models import F
+from django.utils import timezone
 from django.conf import settings
 from django.urls import reverse
 
@@ -52,6 +54,9 @@ class Base(DateBase):
         self.assertTrue(done, "the request never locked the booking")
         return response
 
+    def ready(self, item):
+        ReservationItem.objects.filter(pk=item.pk).update(ready_at=timezone.now(), ready_for=F("rental_date"))
+
     def cancel(self, item):
         cancellation.cancel_by_staff(item.reservation_id, staff_name="Staff", reason_key="customer_asked", note="",
                                      typed_code=item.reservation.reference_code)
@@ -81,12 +86,15 @@ class OverlappingSaveTests(Base):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(item.reservation.status_events.filter(label__endswith="picked up").count(), 0)
 
-    def test_a_gown_changed_meanwhile_is_picked_up_under_its_new_name(self):
+    def test_a_gown_changed_meanwhile_is_not_handed_over_until_the_new_one_is_ready(self):
         item = self.paid()
+        self.ready(item)
         old, new = item.gown, self.gown()
         swap = lambda: gown_changes.change(item_id=item.id, gown_id=new.id, user=self.staff, by=GownChange.By.STAFF, request_id="busy-1")
         response = self.while_waiting_for_the_lock(swap, lambda: self.post("reservation_item_mark_picked_up", item.id))
-        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual((response.status_code, response.json()["needsReady"]), (409, True), response.content)
+        self.ready(item)
+        self.assertEqual(self.post("reservation_item_mark_picked_up", item.id).status_code, 200)
         old.refresh_from_db()
         new.refresh_from_db()
         self.assertEqual((old.status, new.status), (Gown.Status.AVAILABLE, Gown.Status.RESERVED))
@@ -118,6 +126,7 @@ class OverlappingSaveTests(Base):
 
     def test_the_ordinary_saves_still_work(self):
         item = self.paid()
+        self.ready(item)
         self.assertEqual(self.post("reservation_item_mark_picked_up", item.id).status_code, 200)
         self.assertEqual(self.post("reservation_item_undo_pickup", item.id).status_code, 200)
         item.refresh_from_db()
@@ -125,6 +134,7 @@ class OverlappingSaveTests(Base):
         self.assertEqual(self.post("reservation_item_undo_pickup", item.id).status_code, 400)
         self.assertEqual(self.change(item, self.day(1)).status_code, 200)
         ReservationItem.objects.filter(pk=item.pk).update(rental_date=self.day(0))
+        self.ready(item)
         self.assertEqual(self.post("reservation_item_mark_picked_up", item.id).status_code, 200)
         self.assertEqual(self.post("reservation_item_mark_returned", item.id, {"condition": "Good"}).status_code, 200)
         item.refresh_from_db()

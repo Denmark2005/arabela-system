@@ -118,6 +118,11 @@ class CollectWhenTests(Desk):
 
 
 class NoPaymentNoGownTests(Desk):
+    def prepare(self, booking):
+        from django.db.models import F
+        from django.utils import timezone
+        ReservationItem.objects.filter(reservation=booking).update(ready_at=timezone.now(), ready_for=F("rental_date"))
+
     def pick_up(self, booking):
         item = ReservationItem.objects.filter(reservation=booking).order_by("id").first()
         return self.client.post(reverse("arabela_admin:reservation_item_mark_picked_up", args=[item.pk])), item
@@ -144,6 +149,7 @@ class NoPaymentNoGownTests(Desk):
         self.record(booking, P.BALANCE, "3499")
         self.assertEqual(self.pick_up(booking)[0].status_code, 409)                  # one peso short is still short
         self.record(booking, P.BALANCE, "1")
+        self.prepare(booking)
         response, item = self.pick_up(booking)
         self.assertEqual(response.status_code, 200, response.content)
         item.refresh_from_db()
@@ -168,6 +174,7 @@ class NoPaymentNoGownTests(Desk):
 
     def test_the_page_asks_for_the_payment_and_offers_no_way_around_it(self):
         booking = make_booking(pickup=0, ret=4)
+        self.prepare(booking)                                                       # prepared, so the pick-up button is the one on offer
         html = self.html()
         for piece in ("Payment needed first", "Record payment", "icon: 'warn'", f'data-pay-url="{reverse("arabela_admin:payments")}?open={booking.pk}&amp;pay=cash"'):
             self.assertIn(piece, html)

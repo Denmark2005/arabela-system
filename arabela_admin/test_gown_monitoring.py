@@ -87,6 +87,12 @@ class Base(TestCase):
         self.assertEqual(response.status_code, 200)
         return response, response.content.decode()
 
+    def panel(self, html, key):
+        """One of the four lists the page holds."""
+        start = html.index(f'data-mo-panel="{key}"')
+        end = html.find("data-mo-panel=", start + 10)
+        return html[start:end if end != -1 else html.index("</main>", start)]
+
     def row_html(self, html, item):
         start = html.index(f'data-item-id="{item.pk}"')
         end = html.find('<div class="mo-row', start + 10)
@@ -655,13 +661,13 @@ class ReadyMarkTests(Base):
     def test_the_marks_that_are_refused(self):
         problem = self.book(0, 3, gown=self.gown(condition=Gown.Condition.NEEDS_REPAIR))
         far = self.book(3, 6)
-        past = self.book(-1, 3)
+        past = self.book(-5, -1)                                     # its return date passed (a gown only late for pick-up can still be marked)
         out = self.book(0, 3, S.RESERVED)
         pending = self.book(0, 3, status=Reservation.Status.PENDING)
         cases = (
             (problem, 409, "It can't be marked ready yet: Needs repair."),
             (far, 400, "It can be marked ready from"),
-            (past, 409, "pick-up day has passed"),
+            (past, 409, "return date has passed"),
             (out, 409, "no longer waiting for pick-up"),
             (pending, 409, "no longer waiting for pick-up"),
         )
@@ -747,7 +753,8 @@ class PageTests(Base):
         self.assertIn(f'href="{URL}?tab=return&amp;when=tomorrow"', html)
         self.assertIn(f'href="{URL}?when=tomorrow"', html)
         self.assertIn("Ana", html)
-        self.assertNotIn("Ben", html[html.index('class="mo-list"'):])                          # the other list is not mixed in
+        self.assertNotIn("Ben", self.panel(html, "prepare"))                                   # the other list is not mixed in
+        self.assertIn("Ben", self.panel(html, "return"))                                       # it is on the page already, one press away
         _, returns = self.page("?tab=return&when=tomorrow")
         self.assertIn('<input type="hidden" name="tab" value="return">', returns)
         self.assertIn("Ben", returns)
@@ -773,9 +780,9 @@ class PageTests(Base):
         self.rest_block(back, 1, 5)
         _, returns = self.page("?tab=return")
         self.assertIn(">View booking</a>", self.row_html(returns, late))
-        self.assertNotIn(f'data-item-id="{back.pk}"', returns)                                      # a gown that is back is under Blocked
+        self.assertNotIn(f'data-item-id="{back.pk}"', self.panel(returns, "return"))                # a gown that is back is under Blocked
         self.assertIn("2 days overdue", returns)
-        self.assertNotIn("cleaning</span>", returns)
+        self.assertNotIn("cleaning</span>", self.panel(returns, "return"))
 
     def test_the_blocked_tile_and_list_with_their_buttons(self):
         resting = self.book(-4, 0, S.RETURNED, gown=self.gown(), returned_on=0, name="Rest Rita")
@@ -795,26 +802,36 @@ class PageTests(Base):
                       ">Mark repaired</button>", ">Mark available</button>", f'data-gpw-name="{out.name}"'):
             with self.subTest(piece=piece):
                 self.assertIn(piece, html)
-        self.assertNotIn("Bea Booked", html[html.index('class="mo-list mo-list--blocked"'):html.index("</main>")])
+        self.assertNotIn("Bea Booked", self.panel(html, "blocked"))
         for reason in ("Cleaning", "Repair", "Alteration", "Other"):
             self.assertIn(f'<option value="{reason}">{reason}</option>', html)
         self.assertNotIn('<option value="Cooldown">', html)
         response, soon = self.page("?tab=blocked&show=soon")
         self.assertEqual((response.context["show"], len(response.context["rows"])), ("soon", 1))
-        listed = soon[soon.index('class="mo-list mo-list--blocked"'):soon.index("</main>")]
+        listed = self.panel(soon, "soon")
         self.assertIn("Bea Booked", listed)
         self.assertNotIn("Rest Rita", listed)
         self.assertIn('<input type="hidden" name="show" value="soon">', soon)
         self.assertIn(f'href="{URL}?tab=blocked&amp;show=soon&amp;when=tomorrow"', soon)
 
-    def test_the_other_lists_carry_no_block_window_and_ignore_the_show_choice(self):
+    def test_the_other_lists_hide_the_show_bar_and_ignore_the_show_choice(self):
         for query in ("", "?tab=return", "?show=soon", "?tab=return&show=soon"):
             with self.subTest(query=query):
                 response, html = self.page(query)
                 self.assertEqual(response.context["show"], "now")
-                self.assertNotIn('id="bw-win"', html)
-                self.assertNotIn("data-mo-block-open>", html)
+                self.assertRegex(html, r"data-mo-showbar hidden>")                      # "Block dates" belongs to the Blocked list
+                for key in ("prepare", "return", "blocked", "soon"):
+                    self.assertEqual(f'data-mo-panel="{key}">' in html, key == response.context["view"])
         self.assertEqual(self.page("?tab=blocked&show=nonsense")[0].context["show"], "now")
+        self.assertNotRegex(self.page("?tab=blocked")[1], r"data-mo-showbar hidden>")
+
+    def test_the_lists_and_the_days_switch_inside_the_page(self):
+        _, html = self.page()
+        self.assertNotIn("this.form.submit()", html)                                    # the date box no longer reloads the page
+        for words in ("window.history.pushState", "live.refreshNow()", "'.mo-tabs a[href], .mo-card a[href]'", 'data-arpg-url="off"'):
+            self.assertIn(words, html)
+        for name in ("monitoring-days", "monitoring-label", "monitoring-list-prepare", "monitoring-list-return", "monitoring-list-blocked", "monitoring-list-soon"):
+            self.assertEqual(html.count(f'data-live-region="{name}"'), 1)
 
     def test_what_staff_typed_in_a_note_cannot_become_markup(self):
         gown = self.gown()
@@ -825,7 +842,7 @@ class PageTests(Base):
         self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
         for leak in ("{%", "{{", "{#"):
             self.assertNotIn(leak, html)
-        for name in ("monitoring-tabs", "monitoring-list", "monitoring-show"):
+        for name in ("monitoring-tabs", "monitoring-list-blocked", "monitoring-show"):
             self.assertEqual(html.count(f'data-live-region="{name}"'), 1)
 
     def test_empty_days_say_so(self):
@@ -859,7 +876,7 @@ class PageTests(Base):
         _, html = self.page()
         for leak in ("{%", "{{", "{#"):
             self.assertNotIn(leak, html)
-        for name in ("monitoring-tabs", "monitoring-list"):
+        for name in ("monitoring-tabs", "monitoring-list-prepare"):
             self.assertEqual(html.count(f'data-live-region="{name}"'), 1)
         self.assertIn('data-arpg=".mo-row" data-arpg-noun="gowns"', html)
 

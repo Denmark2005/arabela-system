@@ -145,15 +145,15 @@ class DropdownContentTests(ActiveDropdownBase):
         self.assertEqual(dates_button(w1).groups(), ("pickup", "1", "1"))                  # one Change dates button: both days can move
         def button(kind, item):
             return re.search(r'<button[^>]*class="resv-%s-btn[^"]*"[^>]*data-item-id="%d"' % (kind, item.id), html, re.S)
-        self.assertIsNotNone(button("mark-pickedup", w1))
-        self.assertIsNotNone(button("mark-pickedup", o1))
+        self.assertIsNone(button("mark-pickedup", w1))                                   # too early even to prepare it (test_ready_before_pickup.py)
+        self.assertIsNone(button("mark-pickedup", o1))
+        self.assertIn("Can prepare from", html)
         self.assertIsNotNone(button("mark-returned", o2))
         self.assertIsNotNone(button("undo-pickup", o2))
         self.assertIsNone(button("mark-pickedup", o2))                                   # a gown that is out cannot be "picked up" again
         self.assertEqual(dates_button(o2).groups(), ("return", "0", "1"))               # already out: only the return moves
         for kind in ("mark-pickedup", "mark-returned", "undo-pickup"):
             self.assertIsNone(button(kind, o3))                                          # already back
-        self.assertIn('title="Mark as picked up"', html)                                 # the words are on the button, and in the tooltip and the screen-reader label
         self.assertIn('title="Mark as returned"', html)
         self.assertEqual(html.count('class="resv-remind-btn'), 2)                        # the account holder's two gowns still to come back
         self.assertEqual(html.count('onclick="sendReminder(this)"'), 2)

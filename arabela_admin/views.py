@@ -1832,6 +1832,28 @@ def _booking_state(items, today):
     return "confirmed"
 
 
+def _set_preparation(item, problems, today, ahead, monitoring_url):
+    """Where a gown waiting for pick-up stands before it can be handed over (the same "ready" mark as Gown Monitoring): item.prep is "ready", "todo"
+    (can be marked now), "later" (too early), "problem" (can't be got ready) or "" (not waiting, or past its return date)."""
+    item.prep = ""
+    if item.stage != ReservationItem.Stage.PICKUP or today > item.return_date:
+        return
+    why = problems.get(item.id)
+    if why:
+        item.prep, item.prep_why = "problem", why
+        item.prep_url = monitoring_url("prepare", {"date": item.rental_date.isoformat()} if item.rental_date > today else None)
+    elif item.is_ready_for_pickup:
+        when = timezone.localtime(item.ready_at)
+        clock = when.strftime("%I:%M %p").lstrip("0")
+        item.prep = "ready"
+        item.prep_by = ((f"by {staff_display_name(item.ready_by)}, " if item.ready_by else "")
+                        + (clock if when.date() == today else f"{when:%b} {when.day}, {clock}"))
+    elif today >= item.rental_date - timedelta(days=ahead):
+        item.prep = "todo"
+    else:
+        item.prep, item.prep_from = "later", item.rental_date - timedelta(days=ahead)
+
+
 def _why_not_listed(reservation):
     """Why a booking is not on Active Reservations: "cancelled", "finished", or "" (it is listed there, or still waits for an answer)."""
     if reservation.status in (Reservation.Status.CANCELLED, Reservation.Status.REJECTED):
@@ -1894,7 +1916,7 @@ def active_reservations_view(request):
     reservations = reservation_timeline.attach_to_reservations(
         Reservation.objects.filter(status__in=_SCHEDULED_STATUSES)
         .select_related("customer__profile", "identity_check")
-        .prefetch_related("items__gown", "payments", "deductions", "receipt_records")
+        .prefetch_related("items__gown", "items__ready_by", "payments", "deductions", "receipt_records")
     )
 
     # The wording staff see pre-filled in the Send Reminder dialog. Computed here rather
@@ -1910,6 +1932,9 @@ def active_reservations_view(request):
     rest_item_ids = set(
         GownUnavailability.objects.filter(auto_for_item_id__in=[i.id for r in reservations for i in r.items.all()]).values_list("auto_for_item_id", flat=True)
     )
+    # Which waiting gowns can't be got ready, and why: Gown Monitoring's own check, asked once for the whole page.
+    from .monitoring import READY_AHEAD_DAYS, gown_problems, page_url as monitoring_url      # imported here: monitoring imports this module
+    problems = gown_problems([i for r in reservations for i in r.items.all() if i.stage == ReservationItem.Stage.PICKUP], today)
     for reservation in reservations:
         for item in reservation.items.all():
             # The exact gown this line is matched to + its tag color, shown under the
@@ -2038,6 +2063,7 @@ def active_reservations_view(request):
         for gown_item in booking_items:
             gown_item.missed = pickup_rules.missed_days(gown_item) if gown_item.stage == ReservationItem.Stage.PICKUP else 0
             gown_item.return_passed = gown_item.stage == ReservationItem.Stage.PICKUP and today > gown_item.return_date   # needs a new return date
+            _set_preparation(gown_item, problems, today, READY_AHEAD_DAYS, monitoring_url)
             overdue_for = not_returned.days_overdue(gown_item, today)
             gown_item.can_report = overdue_for >= not_returned.REPORT_AFTER_DAYS
             gown_item.report_days = overdue_for
@@ -4333,7 +4359,8 @@ def reservation_item_mark_picked_up_view(request, item_id):
     The recorded pick-up is always today. Coming later than the booked day is allowed and
     costs nothing, but never after the return date: staff set a new return date first.
     Never while the booking has money unpaid (the rental, the deposit, or fees over it):
-    the payment is recorded in Payments first."""
+    the payment is recorded in Payments first. And never before the gown is marked ready
+    (here or on Gown Monitoring), or while something keeps it from being ready."""
     # The booking's row is locked first (the order a date change payment locks things in), then the gown line is judged as it is NOW.
     item, error = _lock_open_item(request, item_id)
     if error:
@@ -4366,6 +4393,13 @@ def reservation_item_mark_picked_up_view(request, item_id):
             "balance": f"{owed:,.2f}",
             "payUrl": reverse("arabela_admin:payments") + "?" + urlencode({"open": item.reservation_id, "pay": "cash"}),
         }, status=409)
+    # No Ready, no pick-up: somebody prepared this gown for this booking, and nothing has gone wrong with it since.
+    from .monitoring import gown_problems                      # imported here: monitoring imports this module
+    why = gown_problems([item], today).get(item.id)
+    if why:
+        return JsonResponse({"error": f"This gown can't be handed over yet: {why}. See Gown Monitoring."}, status=409)
+    if not item.is_ready_for_pickup:
+        return JsonResponse({"error": "Prepare this gown first: mark it ready, here or on Gown Monitoring.", "needsReady": True}, status=409)
     # Claim the pick-up only while the gown is still waiting for it: one conditional UPDATE, so a pick-up marked at the
     # same moment another staff member cancels this gown (or marks it too) can never overwrite what they did.
     claimed = ReservationItem.objects.filter(id=item.id, stage=ReservationItem.Stage.PICKUP).update(

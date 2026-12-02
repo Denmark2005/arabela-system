@@ -7,6 +7,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
+from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escapejs
@@ -2090,6 +2091,7 @@ class StatusEventHookTests(TestCase):
 
     def test_marking_picked_up_records_a_pick_up_event(self):
         self._confirm()
+        ReservationItem.objects.filter(pk=self.item.pk).update(ready_at=timezone.now(), ready_for=F("rental_date"))       # no Ready, no pick-up
         response = self.client.post(reverse("arabela_admin:reservation_item_mark_picked_up", args=[self.item.id]))
         self.assertEqual(response.status_code, 200, response.content)
         self.assertIn("Hook Gown picked up", self._labels())
@@ -3835,6 +3837,8 @@ class ScheduleActionsTests(TestCase):
         )
 
     def _post(self, name, item, date_=None):
+        if name == "reservation_item_mark_picked_up":            # these are about the dates: the gown is already prepared (test_ready_before_pickup.py)
+            ReservationItem.objects.filter(pk=item.pk).update(ready_at=timezone.now(), ready_for=F("rental_date"))
         kwargs = {"data": json.dumps({"date": date_.isoformat()}), "content_type": "application/json"} if date_ else {}
         return self.client.post(reverse(f"arabela_admin:{name}", args=[item.id]), **kwargs)
 
@@ -4180,7 +4184,7 @@ class ScheduleActionsTests(TestCase):
         self.assertEqual(response.context["today_iso"], self.today.isoformat())
         self.assertIn(f'data-kind="pickup" data-item-id="{waiting.id}"', html)
         self.assertRegex(html, r'(?s)data-item-id="%d".{0,200}data-allow-pickup="1" data-allow-return="1"' % waiting.id)   # one button: both days can move
-        self.assertRegex(html, r'<button[^>]*class="resv-mark-pickedup-btn[^"]*"[^>]*data-item-id="%d"' % waiting.id)      # an icon button now (its words are the tooltip)
+        self.assertRegex(html, r'<button[^>]*class="resv-ready-btn[^"]*"[^>]*data-item-id="%d"' % waiting.id)              # not prepared yet: "Mark ready" first
         self.assertNotIn(f'data-kind="pickup" data-item-id="{out.id}"', html)   # already out
         self.assertIn(f'data-kind="return" data-item-id="{out.id}"', html)
         self.assertRegex(html, r'<button[^>]*class="resv-undo-pickup-btn[^"]*"[^>]*data-item-id="%d"' % out.id)

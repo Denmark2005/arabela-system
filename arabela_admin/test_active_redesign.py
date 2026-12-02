@@ -25,6 +25,7 @@ PERSON = "M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"
 
 
 from arabela_admin.morning import in_the_morning
+from django.utils import timezone
 
 class GownCircleTests(ActiveDropdownBase):
     """_gown_circle: the colour and the number a gown's circle carries (the same three colours as the booking's own status)."""
@@ -146,7 +147,7 @@ class RedesignedPageTests(ActiveDropdownBase):
     def test_every_gown_action_is_an_icon_with_its_words_a_tooltip_and_a_label(self):
         icons = re.findall(r'<button\b[^>]*class="(?:resv-[a-z-]+-btn )?ar-ib[^"]*"[^>]*>.*?</button>', self.card, flags=re.S)
         self.assertGreaterEqual(len(icons), 10)
-        allowed = {"Mark as picked up", "Mark as returned", "Change dates", "Change gown", "Set new event date", "More", "Send reminder", "Undo pick-up", "Customer", "Timeline", "Receipt"}
+        allowed = {"Mark ready", "Undo ready", "Mark as picked up", "Mark as returned", "Change dates", "Change gown", "Set new event date", "More", "Send reminder", "Undo pick-up", "Customer", "Timeline", "Receipt"}
         for tag in icons:
             with self.subTest(tag=tag[:90]):
                 self.assertRegex(tag, r"title=")
@@ -231,7 +232,12 @@ class RedesignedPageTests(ActiveDropdownBase):
             self.assertIn(needle, script)
 
     def test_every_hook_the_pages_script_looks_for_is_still_there(self):
-        for hook in ("resv-remind-btn", "resv-mark-pickedup-btn", "resv-mark-returned-btn", "resv-change-date-btn", "resv-undo-pickup-btn", "cb-open-btn"):
+        ready, waiting = self.w_items[0], self.m_items[0]                  # one gown due today and ready, one due today and not prepared yet
+        ReservationItem.objects.filter(pk__in=[ready.pk, waiting.pk]).update(rental_date=self.today)
+        ReservationItem.objects.filter(pk=ready.pk).update(ready_at=timezone.now(), ready_for=self.today)
+        _, html = self.page()
+        self.card = html[html.index('class="ar-card"'):html.index('x-show="openCustomerModal"')]
+        for hook in ("resv-remind-btn", "resv-ready-btn", "resv-unready-btn", "resv-mark-pickedup-btn", "resv-mark-returned-btn", "resv-change-date-btn", "resv-undo-pickup-btn", "cb-open-btn"):
             self.assertIn(hook, self.card)
         for attr in ('data-kind="pickup"', 'data-kind="return"', "data-current=", "data-original=", "data-rental=", "data-return=", "data-suggested=", 'onclick="sendReminder(this)"'):
             self.assertIn(attr, self.card)

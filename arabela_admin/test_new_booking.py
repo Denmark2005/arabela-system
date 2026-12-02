@@ -565,6 +565,8 @@ class EverywhereElseTests(Base):
             reservation, _ = self.walk_in(event=self.today + timedelta(days=2))
         item = reservation.items.get()
         self.assertEqual(item.rental_date, self.today)
+        with patch("gowns.availability.now_local", return_value=morning):
+            self.assertEqual(self.client.post(reverse("arabela_admin:reservation_item_ready", args=[item.id]), data="{}", content_type="application/json").status_code, 200)
         response = self.client.post(reverse("arabela_admin:reservation_item_mark_picked_up", args=[item.id]))
         self.assertEqual(response.status_code, 200, response.content)
 

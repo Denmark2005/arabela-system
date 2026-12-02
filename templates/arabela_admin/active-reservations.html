@@ -1800,7 +1800,7 @@
                             </div>
                             {% endif %}
                             <!-- Where the gown stands, in words (a phone has no hover, and the circle's colour alone is easy to misread). -->
-                            <div class="ar-gstat" data-item-status="{{ item.id }}">{% if item.event_off %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400">Event date needs updating</span>{% endif %}{% for remark in item.line_remarks %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium {% if remark.tone == 'warning' %}bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400{% elif remark.tone == 'success' %}bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500{% elif remark.tone == 'primary' %}bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400{% elif remark.tone == 'danger' %}bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500{% else %}bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400{% endif %}">{{ remark.text }}</span>{% endfor %}</div>
+                            <div class="ar-gstat" data-item-status="{{ item.id }}">{% if item.prep == "ready" %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500">Ready &middot; {{ item.prep_by }}</span>{% elif item.prep == "todo" %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400">Not prepared</span>{% elif item.prep == "problem" %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500">Can&rsquo;t be ready: {{ item.prep_why }}</span>{% elif item.prep == "later" %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400">Can prepare from {{ item.prep_from|date:"M j" }}</span>{% endif %}{% if item.event_off %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400">Event date needs updating</span>{% endif %}{% for remark in item.line_remarks %}<span class="inline-flex items-center rounded-full px-2 py-0.5 text-theme-xs font-medium {% if remark.tone == 'warning' %}bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400{% elif remark.tone == 'success' %}bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500{% elif remark.tone == 'primary' %}bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400{% elif remark.tone == 'danger' %}bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500{% else %}bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400{% endif %}">{{ remark.text }}</span>{% endfor %}</div>
                             {% if item_count == 1 %}{% include "arabela_admin/partials/ar_booking_facts.html" %}{% endif %}
                           </div>
 
@@ -1830,10 +1830,19 @@
 
                           <div class="ar-gbar" data-item-actions="{{ item.id }}">
                             {% if item.stage == "Pick-up" %}
+                            <!-- No Ready, no pick-up: a gown not prepared yet gets "Mark ready" here (the same mark as Gown Monitoring); once it is ready the
+                                 same place says "Mark as picked up". Past its return date the pick-up button explains what to do instead. -->
+                            {% if item.prep == "todo" %}
+                            <button type="button" class="resv-ready-btn ar-ib ar-lb ar-go" title="Mark ready" aria-label="Mark {{ item.gown_name }} ready" data-item-id="{{ item.id }}"
+                              data-url="{% url 'arabela_admin:reservation_item_ready' item.id %}" data-gown="{{ item.gown_name }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Mark ready</button>
+                            {% elif item.prep == "problem" %}
+                            <a class="ar-ib ar-lb" href="{{ item.prep_url }}" title="Open Gown Monitoring" aria-label="Open Gown Monitoring for {{ item.gown_name }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Open Gown Monitoring</a>
+                            {% elif item.prep != "later" %}
                             <!-- One click records today as the pick-up. The server only allows it on or after the booking's CURRENT pick-up date (the customer's
                                  changed one if they moved it) and says so if it's too early. -->
                             <button type="button" class="resv-mark-pickedup-btn ar-ib ar-lb ar-go" title="Mark as picked up" aria-label="Mark {{ item.gown_name }} as picked up"
                               data-item-id="{{ item.id }}"{% if r.balance_due > 0 %} data-balance="{{ r.balance_text }}" data-pay-url="{% url 'arabela_admin:payments' %}?open={{ r.id }}&amp;pay=cash"{% endif %}{% if item.return_passed %} data-ended="{{ item.return_date|date:'M j, Y' }}"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Mark as picked up</button>
+                            {% endif %}
                             {% elif item.stage == "Reserved" or item.stage == "Return" or item.stage == "Overdue" %}
                             <!-- Opens the "Mark as returned" window (partials/return_window.html): condition, repair and totals. -->
                             <button type="button" class="resv-mark-returned-btn ar-ib ar-lb ar-go" title="Mark as returned" aria-label="Mark {{ item.gown_name }} as returned"
@@ -1893,6 +1902,10 @@
                                 data-suggested="{{ item.suggested_reminder }}"
                                 title="Send reminder" aria-label="Send a reminder to the customer about {{ item.gown_name }}"
                                 onclick="sendReminder(this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>Send reminder</button>
+                              {% endif %}
+                              {% if item.prep == "ready" %}
+                              <button type="button" class="resv-unready-btn ar-ib ar-lb" title="Undo ready" aria-label="Take back the ready mark of {{ item.gown_name }}"
+                                data-url="{% url 'arabela_admin:reservation_item_unready' item.id %}" data-gown="{{ item.gown_name }}" data-told="{% if r.has_account and item.ready_told_for == item.rental_date %}1{% else %}0{% endif %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 103-7.7L3 8"/></svg>Undo ready</button>
                               {% endif %}
                               <!-- No website account (a walk-in): no Send reminder button, a message can't reach them. Staff call the cellphone number of the booking. -->
                               {% include "arabela_admin/partials/ar_booking_buttons.html" with part="links" %}
@@ -3270,6 +3283,12 @@
       var pickedUpBtn = e.target.closest('.resv-mark-pickedup-btn');
       if (pickedUpBtn) { markPickedUp(pickedUpBtn); return; }
 
+      var readyBtn = e.target.closest('.resv-ready-btn');
+      if (readyBtn) { markReady(readyBtn); return; }
+
+      var unreadyBtn = e.target.closest('.resv-unready-btn');
+      if (unreadyBtn) { undoReady(unreadyBtn); return; }
+
       var undoPickupBtn = e.target.closest('.resv-undo-pickup-btn');
       if (undoPickupBtn) {
         var undoItemId = undoPickupBtn.dataset.itemId;
@@ -3324,6 +3343,27 @@
       if (btn.dataset.balance) { askForPayment(btn.dataset.balance, btn.dataset.payUrl); return; }
       savePickUp(btn);
     }
+    // The same "ready" mark as Gown Monitoring, pressed from the booking: one short question first, so it stays a real check of the gown.
+    function markReady(btn) {
+      adminConfirm({ title: 'Mark ready?', message: 'Is ' + btn.dataset.gown + ' checked, clean and complete?', confirmText: 'Yes, mark ready', cancelText: 'Not yet' })
+        .then(function (ok) { if (ok) { saveReady(btn, "Can't mark this ready"); } });
+    }
+    function undoReady(btn) {
+      var told = btn.dataset.told === '1' ? ' The customer was already told it was ready, so let them know.' : '';
+      adminConfirm({ title: 'Undo ready?', message: btn.dataset.gown + ' goes back to Not prepared.' + told, confirmText: 'Undo ready', cancelText: 'Keep it', danger: true })
+        .then(function (ok) { if (ok) { saveReady(btn, "Can't undo this"); } });
+    }
+    function saveReady(btn, failed) {
+      btn.disabled = true;
+      window.arabelaBusy.start('Saving…');
+      postJson(btn.dataset.url, {})
+        .then(function () { return arAfterChange(); })
+        .catch(function (err) {
+          window.arabelaBusy.stop();
+          btn.disabled = false;
+          adminAlert({ title: failed, message: err.message, danger: true }).then(arAfterChange);
+        });
+    }
     function savePickUp(btn) {
       btn.disabled = true;
       window.arabelaBusy.start('Saving\u2026');
@@ -3333,7 +3373,7 @@
           window.arabelaBusy.stop();
           btn.disabled = false;
           if (err.data && err.data.balance) { askForPayment(err.data.balance, err.data.payUrl); return; }
-          adminAlert({ title: "Can't mark this picked up", message: err.message, danger: true }).then(arAfterChange);
+          adminAlert({ title: err.data && err.data.needsReady ? 'Prepare this gown first' : "Can't mark this picked up", message: err.message, danger: true }).then(arAfterChange);
         });
     }
 

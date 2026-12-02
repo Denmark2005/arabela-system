@@ -38,6 +38,14 @@
     .mo-card { margin-bottom: 1.25rem; overflow: hidden; border: 1px solid #e4e7ec; border-radius: 1rem; background: #fff; }
     .dark .mo-card { border-color: #1d2939; background: rgba(255,255,255,.03); }
     .mo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .75rem; padding: 1rem 1.25rem .5rem; }
+    .mo-bar[hidden], .mo-panel[hidden] { display: none; }
+    /* New days or a saved change: the card stays and updates in place; a small circle only if the server takes a moment. */
+    .mo-card { position: relative; }
+    .mo-panel { transition: opacity .15s ease-out; }
+    .mo-card.is-loading .mo-panel { opacity: .45; pointer-events: none; }
+    .mo-card.is-loading::after { content: ""; position: absolute; left: 50%; bottom: 1.5rem; width: 1.9rem; height: 1.9rem; margin-left: -.95rem; border: 3px solid rgba(70, 95, 255, .25); border-top-color: #465fff; border-radius: 999px; animation: mo-spin .7s linear infinite; }
+    @keyframes mo-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .mo-panel { transition: none; } .mo-card.is-loading::after { animation-duration: 2s; } }
     .mo-bar-l { font-size: .875rem; color: #667085; }
     .dark .mo-bar-l { color: #98a2b3; }
     .mo-seg { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border-radius: .75rem; background: #f2f4f7; }
@@ -118,11 +126,15 @@
     .mo-list--blocked .mo-act > .mo-btn { white-space: nowrap; }
     .mo-detail { margin-top: .3rem; font-size: .8125rem; line-height: 1.4; color: #475467; overflow-wrap: anywhere; }
     .dark .mo-detail { color: #d0d5dd; }
-    .mo-act { display: flex; justify-content: flex-end; min-width: 0; }
+    .mo-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; min-width: 0; }
+    .mo-act > .mo-btn { white-space: nowrap; }
     .mo-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .4rem .95rem; border: 1px solid #d0d5dd; border-radius: .65rem; background: #fff; color: #344054; font: inherit; font-size: .875rem; font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s; }
     .mo-btn:hover:not(:disabled) { background: #f2f4f7; }
     .dark .mo-btn { border-color: #344054; background: transparent; color: #d0d5dd; }
     .dark .mo-btn:hover:not(:disabled) { background: rgba(255,255,255,.06); }
+    .mo-rest { color: #465fff; text-decoration: underline; text-underline-offset: 3px; }
+    .dark .mo-rest { color: #9cb9ff; }
+    a.mo-btn--main:hover { color: #fff; }
     .mo-btn--main { border-color: #465fff; background: #465fff; color: #fff; }
     .mo-btn--main:hover:not(:disabled) { background: #3641f5; }
     .dark .mo-btn--main { border-color: #465fff; background: #465fff; color: #fff; }
@@ -1280,7 +1292,7 @@
               </a>
               <a href="{{ blocked_url }}" class="mo-tab{% if tab == 'blocked' %} is-on{% endif %}"{% if tab == 'blocked' %} aria-current="page"{% endif %} data-mo-tab="blocked">
                 <span class="mo-tab-top"><span class="mo-tab-name">Blocked</span><span class="mo-tab-num">{{ blocked_count }}</span></span>
-                <span class="mo-tab-sub">{% if blocked_count %}{% if blocked_tally.repair %}<b class="mo-nw">{{ blocked_tally.repair }} repair</b> &middot; {% endif %}<span class="mo-nw">{{ blocked_tally.resting }} resting</span>{% if blocked_tally.other %} &middot; <span class="mo-nw">{{ blocked_tally.other }} other</span>{% endif %}{% if blocked_tally.out %} &middot; <span class="mo-nw">{{ blocked_tally.out }} off the website</span>{% endif %}{% else %}Nothing blocked {{ selection.words }}{% endif %}</span>
+                <span class="mo-tab-sub">{% if blocked_count %}{% if blocked_tally.repair %}<b class="mo-nw">{{ blocked_tally.repair }} repair</b> &middot; {% endif %}<span class="mo-nw">{{ blocked_tally.resting }} resting</span>{% if blocked_tally.other %} &middot; <span class="mo-nw">{{ blocked_tally.other }} other</span>{% endif %}{% if blocked_tally.out %} &middot; <span class="mo-nw">{{ blocked_tally.out }} off the website</span>{% endif %}{% else %}Nothing blocked {{ selection.words }}{% endif %}{% if soon_count %} &middot; <span class="mo-nw">{{ soon_count }} coming up</span>{% endif %}</span>
               </a>
             </div>
 
@@ -1288,37 +1300,38 @@
               <form method="get" action="{% url 'arabela_admin:gown_monitoring' %}" class="mo-bar" role="search" aria-label="Choose the days">
                 {% if tab != 'prepare' %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}{% if show == 'soon' %}<input type="hidden" name="show" value="soon">{% endif %}
                 <span class="mo-bar-l">Date:</span>
-                <span class="mo-seg">
+                <span class="mo-seg" data-mo-days data-live-region="monitoring-days">
                   <a href="{{ today_url }}" class="{% if selection.mode == 'today' %}is-on{% endif %}"{% if selection.mode == 'today' %} aria-current="true"{% endif %}>Today</a>
                   <a href="{{ tomorrow_url }}" class="{% if selection.mode == 'tomorrow' %}is-on{% endif %}"{% if selection.mode == 'tomorrow' %} aria-current="true"{% endif %}>Tomorrow</a>
                   <a href="{{ next_url }}" class="{% if selection.mode == 'next3' %}is-on{% endif %}"{% if selection.mode == 'next3' %} aria-current="true"{% endif %}>Next {{ next_days }} days</a>
                 </span>
                 {# Typing a year fires "change" for every digit: only a day from today on is sent. #}
-                <input type="date" name="date" class="mo-date{% if selection.mode == 'date' %} is-on{% endif %}" value="{{ date_value }}" min="{{ today_iso }}" max="{{ last_iso }}" aria-label="Pick one exact date" title="Pick one exact date" onchange="if (this.value &amp;&amp; this.value &gt;= this.min) { this.form.submit(); }">
+                <input type="date" name="date" class="mo-date{% if selection.mode == 'date' %} is-on{% endif %}" value="{{ date_value }}" min="{{ today_iso }}" max="{{ last_iso }}" aria-label="Pick one exact date" title="Pick one exact date">
                 <noscript><button type="submit" class="mo-btn">Show</button></noscript>
-                <span class="mo-days">{{ selection.label }}</span>
+                <span class="mo-days" data-live-region="monitoring-label">{{ selection.label }}</span>
               </form>
-              {% if tab == 'blocked' %}
-              <div class="mo-bar mo-bar--show">
+              <div class="mo-bar mo-bar--show" data-mo-showbar{% if tab != 'blocked' %} hidden{% endif %}>
                 <span class="mo-bar-l">Show:</span>
-                <span class="mo-seg" data-live-region="monitoring-show">
+                <span class="mo-seg" data-mo-show data-live-region="monitoring-show">
                   <a href="{{ blocked_url }}" class="{% if show == 'now' %}is-on{% endif %}"{% if show == 'now' %} aria-current="true"{% endif %}>Blocked now<span class="mo-n">{{ blocked_count }}</span></a>
                   <a href="{{ soon_url }}" class="{% if show == 'soon' %}is-on{% endif %}"{% if show == 'soon' %} aria-current="true"{% endif %}>Coming up<span class="mo-n">{{ soon_count }}</span></a>
                 </span>
                 <button type="button" class="mo-btn mo-btn--main mo-add" data-mo-block-open>+ Block dates</button>
               </div>
-              {% endif %}
-              <p class="mo-note">{% if tab == 'return' %}Overdue gowns show on every date. Returns are recorded in Active Reservations (View booking).{% elif tab == 'blocked' %}{% if show == 'soon' %}Blocks that start after the chosen days, such as the rest days of gowns that are still booked.{% else %}Gowns that are blocked or off the website on the chosen days. Release dates once the gown is checked and ready.{% endif %}{% else %}Pick-ups are {{ pickup_hours }}. A gown can be marked ready on its pick-up day or up to {{ ready_ahead_days }} days before.{% endif %}</p>
+              {% comment %}All four lists are on the page; the boxes and "Show" switch between them without loading anything (the script below).{% endcomment %}
+              {% for panel in panels %}
+              <div class="mo-panel" data-mo-panel="{{ panel.key }}"{% if panel.key != view %} hidden{% endif %}>
+              <p class="mo-note">{% if panel.key == 'return' %}Overdue gowns show on every date. Returns are recorded in Active Reservations (View booking).{% elif panel.key == 'soon' %}Blocks that start after the chosen days, such as the rest days of gowns that are still booked.{% elif panel.key == 'blocked' %}Gowns that are blocked or off the website on the chosen days. Release dates once the gown is checked and ready.{% else %}Pick-ups are {{ pickup_hours }}. A gown can be marked ready up to {{ ready_ahead_days }} days before its pick-up day; a late one stays here until its return date. It is handed over only once it is ready.{% endif %}</p>
 
-              <div class="mo-list{% if tab == 'blocked' %} mo-list--blocked{% endif %}" data-arpg=".mo-row" data-arpg-noun="gowns" data-arpg-top="off" data-live-region="monitoring-list" data-live-hold=".mo-btn:disabled">
-                {% if rows and tab == 'blocked' %}
+              <div class="mo-list{% if panel.blocked %} mo-list--blocked{% endif %}" data-arpg=".mo-row" data-arpg-noun="gowns" data-arpg-top="off" data-arpg-url="off" data-live-region="monitoring-list-{{ panel.key }}" data-live-hold=".mo-btn:disabled">
+                {% if panel.rows and panel.blocked %}
                 <div class="mo-head" aria-hidden="true"><span>Gown &amp; tag</span><span>Dates</span><span>From</span><span>Why</span><span>Action</span></div>
-                {% for row in rows %}
+                {% for row in panel.rows %}
                 <div class="mo-row is-{{ row.kind }}" data-row="{{ row.key }}">
                   {% include "arabela_admin/partials/monitoring_gown_cell.html" %}
                   <div class="mo-when"><span class="mo-when-l">{{ row.date_label }}</span><b>{{ row.date_text }}</b><span class="mo-sub">{{ row.date_sub }}</span></div>
                   <div class="mo-cust">{% if row.customer %}<b>{{ row.customer }}</b>{% if row.phone %}<a class="mo-tel" href="tel:{{ row.phone|cut:' ' }}">{{ row.phone }}</a>{% endif %}<a class="mo-code" href="{{ row.booking_url }}" title="{{ row.booking_title }}">{{ row.booking }}</a>{% else %}<b>{{ row.from_title }}</b>{% endif %}{% if row.from_sub %}<span class="mo-sub">{{ row.from_sub }}</span>{% endif %}</div>
-                  <div class="mo-state"><span class="mo-chip mo-chip--{{ row.kind }}">{{ row.status_word }}</span>{% if row.detail %}<span class="mo-detail">{{ row.detail }}</span>{% endif %}</div>
+                  <div class="mo-state"><span class="mo-chip mo-chip--{{ row.kind }}">{{ row.status_word }}</span>{% if row.detail %}<span class="mo-detail">{{ row.detail }}</span>{% endif %}{% if row.hint %}<span class="mo-detail"><b>{{ row.hint }}</b></span>{% endif %}</div>
                   <div class="mo-act">
                     {% if row.release_url %}<button type="button" class="mo-btn" data-mo-release="{{ row.release_url }}" data-mo-preview="{{ row.preview_url }}" data-mo-range="{{ row.release_range }}" data-mo-reason="{{ row.reason }}" data-mo-gown="{{ row.gown }} ({{ row.code }})">Release</button>
                     {% elif row.back_url %}<button type="button" class="mo-btn" data-mo-back="{{ row.back_url }}" data-mo-action="{{ row.back_action }}" data-mo-gown="{{ row.gown }} ({{ row.code }})">{% if row.back_action == 'repaired' %}Mark repaired{% else %}Mark available{% endif %}</button>
@@ -1326,25 +1339,27 @@
                   </div>
                 </div>
                 {% endfor %}
-                {% elif rows %}
+                {% elif panel.rows %}
                 <div class="mo-head" aria-hidden="true"><span>Gown &amp; tag</span><span>Schedule</span><span>Customer</span><span>Status</span><span>Action</span></div>
-                {% for row in rows %}
+                {% for row in panel.rows %}
                 <div class="mo-row is-{{ row.status }}" data-item-id="{{ row.id }}">
                   {% include "arabela_admin/partials/monitoring_gown_cell.html" %}
-                  <div class="mo-when"><span class="mo-when-l">{{ row.date_label }}</span><b{% if row.date_is_today %} class="is-today"{% endif %}>{{ row.date_text }}</b><span class="mo-sub">Event {{ row.event_text }}</span></div>
+                  <div class="mo-when"><span class="mo-when-l">{{ row.date_label }}</span><b{% if row.date_is_today %} class="is-today"{% endif %}>{{ row.date_text }}</b><span class="mo-sub">Event {{ row.event_text }}</span>{% if row.rest_text %}<a class="mo-sub mo-rest" href="{{ row.rest_url }}" title="See them on the Blocked list">{{ row.rest_text }}</a>{% endif %}</div>
                   <div class="mo-cust"><b>{{ row.customer }}</b>{% if row.phone %}<a class="mo-tel" href="tel:{{ row.phone|cut:' ' }}">{{ row.phone }}</a>{% endif %}<a class="mo-code" href="{{ row.booking_url }}" title="Open this booking">{{ row.booking }}</a></div>
                   <div class="mo-state"><span class="mo-chip mo-chip--{{ row.status }}">{{ row.status_word }}</span>{% if row.detail %}<span class="mo-detail">{{ row.detail }}</span>{% endif %}</div>
                   <div class="mo-act">
                     {% if row.status == 'prepare' %}{% if row.can_ready %}<button type="button" class="mo-btn mo-btn--main" data-mo-ready="{% url 'arabela_admin:reservation_item_ready' row.id %}">Mark ready</button>{% else %}<span class="mo-later">Mark ready from {{ row.ready_from }}</span>{% endif %}
-                    {% elif row.status == 'ready' %}<button type="button" class="mo-btn" data-mo-undo="{% url 'arabela_admin:reservation_item_unready' row.id %}" data-mo-told="{% if row.told %}1{% else %}0{% endif %}" data-mo-gown="{{ row.gown }}">Undo</button>
+                    {% elif row.status == 'ready' %}<a class="mo-btn mo-btn--main" href="{{ row.booking_url }}" title="Open this booking to mark it picked up">Open booking</a><button type="button" class="mo-btn" data-mo-undo="{% url 'arabela_admin:reservation_item_unready' row.id %}" data-mo-told="{% if row.told %}1{% else %}0{% endif %}" data-mo-gown="{{ row.gown }}">Undo</button>
                     {% else %}<a class="mo-btn" href="{{ row.booking_url }}">View booking</a>{% endif %}
                   </div>
                 </div>
                 {% endfor %}
                 {% else %}
-                <div class="mo-empty">{% if tab == 'return' %}<b>Nothing for return {{ selection.words }}.</b><span>No gown is due back {{ selection.words }}, and none is overdue.</span>{% elif tab == 'blocked' and show == 'soon' %}<b>Nothing coming up.</b><span>No block starts after the chosen days.</span>{% elif tab == 'blocked' %}<b>Nothing is blocked {{ selection.words }}.</b><span>No gown is resting, in repair, blocked or off the website {{ selection.words }}.</span>{% else %}<b>Nothing to prepare {{ selection.words }}.</b><span>No gown is waiting to be picked up {{ selection.words }}.</span>{% endif %}</div>
+                <div class="mo-empty">{% if panel.key == 'return' %}<b>Nothing for return {{ selection.words }}.</b><span>No gown is due back {{ selection.words }}, and none is overdue.</span>{% elif panel.key == 'soon' %}<b>Nothing coming up.</b><span>No block starts after the chosen days.</span>{% elif panel.key == 'blocked' %}<b>Nothing is blocked {{ selection.words }}.</b><span>No gown is resting, in repair, blocked or off the website {{ selection.words }}.</span>{% else %}<b>Nothing to prepare {{ selection.words }}.</b><span>No gown is waiting to be picked up {{ selection.words }}.</span>{% endif %}</div>
                 {% endif %}
               </div>
+              </div>
+              {% endfor %}
             </div>
           </div>
         </main>
@@ -1379,13 +1394,116 @@
         document.body.appendChild(node);
         window.setTimeout(function () { node.remove(); }, 6000);
       }
-      // The page is drawn again from the server after a change (the same lines, same page of 15 and same place on the screen).
-      function redraw(note) {
+      // After a change the lists are fetched again and drawn in place (same page of 15, same place on the screen, no loading screen). If that can't be
+      // done, the whole page is loaded again.
+      function reload(note) {
         if (note) { keep(NOTE, note); }
         var box = scroller();
         if (box) { keep(SCROLL, String(box.scrollTop)); }
         window.location.reload();
       }
+      function redraw(note) {
+        var live = window.ArabelaLive, mine = ++asked;
+        if (!live) { reload(note); return; }
+        live.refreshNow().then(function (ok) {
+          if (mine !== asked) { if (note) { toast(note); } return; }          // something newer is on its way and draws the lists
+          if (!ok) { reload(note); return; }
+          paint(viewOf(window.location.href));
+          if (note) { toast(note); }
+        });
+      }
+
+      // ---- the four lists and the days, switched inside the page -------------------------------------------------------------
+      var asked = 0, dayTimer = 0;
+      function query(url) { return new URL(url, window.location.href).searchParams; }
+      function viewOf(url) {
+        var q = query(url), tab = q.get('tab');
+        if (tab === 'return') { return 'return'; }
+        if (tab === 'blocked') { return q.get('show') === 'soon' ? 'soon' : 'blocked'; }
+        return 'prepare';
+      }
+      function daysOf(url) { var q = query(url); return (q.get('when') || '') + '|' + (q.get('date') || ''); }
+      var drawnDays = daysOf(window.location.href);
+      function plusDays(iso, n) {
+        var d = new Date(iso + 'T00:00:00Z');
+        d.setUTCDate(d.getUTCDate() + n);
+        return d.toISOString().slice(0, 10);
+      }
+      function each(selector, fn) { Array.prototype.forEach.call(document.querySelectorAll(selector), fn); }
+      function mark(link, on, current) {
+        link.classList.toggle('is-on', on);
+        if (on) { link.setAttribute('aria-current', current); } else { link.removeAttribute('aria-current'); }
+      }
+      function paint(view) {
+        var tab = view === 'soon' ? 'blocked' : view;
+        each('[data-mo-panel]', function (panel) { panel.hidden = panel.getAttribute('data-mo-panel') !== view; });
+        each('[data-mo-tab]', function (link) { mark(link, link.getAttribute('data-mo-tab') === tab, 'page'); });
+        each('[data-mo-showbar]', function (bar) { bar.hidden = tab !== 'blocked'; });
+        each('[data-mo-show] a', function (link) { mark(link, viewOf(link.href) === view, 'true'); });
+      }
+      // The date box and the "Block dates" window follow the days in the address (the box is never written over while someone types in it).
+      function paintDays(url) {
+        var box = document.querySelector('.mo-date'), q = query(url), when = q.get('when'), day = q.get('date');
+        each('[data-mo-days] a', function (link) { mark(link, daysOf(link.href) === daysOf(url), 'true'); });
+        if (!box) { return; }
+        var today = box.min, shown = day || (when === 'tomorrow' ? plusDays(today, 1) : when === 'next3' ? '' : today);
+        if (document.activeElement !== box) { box.value = shown; }
+        box.classList.toggle('is-on', !!day && day !== today);
+        var win = document.getElementById('bw-win');
+        if (win) { win.setAttribute('data-shown-until', day || (when === 'tomorrow' ? plusDays(today, 1) : when === 'next3' ? plusDays(today, 2) : today)); }
+      }
+      function loadDays() {
+        var live = window.ArabelaLive, card = document.querySelector('.mo-card'), mine = ++asked;
+        if (!live) { window.location.reload(); return; }
+        var slow = window.setTimeout(function () { card.classList.add('is-loading'); }, 200);
+        live.refreshNow().then(function (ok) {
+          window.clearTimeout(slow);
+          if (mine !== asked) { return; }
+          card.classList.remove('is-loading');
+          if (!ok) { window.location.reload(); return; }
+          paint(viewOf(window.location.href));
+          if (window.arabelaPager) { each('.mo-list', function (list) { window.arabelaPager.toFirst(list); }); }
+        });
+      }
+      function show(url) {
+        paint(viewOf(url));
+        if (daysOf(url) !== drawnDays) { drawnDays = daysOf(url); paintDays(url); loadDays(); }
+      }
+      function go(url) {
+        var next = new URL(url, window.location.href);
+        next.searchParams.delete('page');
+        window.history.pushState(null, '', next.pathname + next.search);
+        show(next.href);
+      }
+      window.addEventListener('popstate', function () { show(window.location.href); });
+      // The boxes, "Show", the days and a gown's "Rest days" link all point at this page: they switch in place.
+      document.addEventListener('click', function (event) {
+        if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
+        var link = event.target && event.target.closest ? event.target.closest('.mo-tabs a[href], .mo-card a[href]') : null;
+        if (!link || link.pathname !== window.location.pathname) { return; }
+        event.preventDefault();
+        go(link.href);
+      });
+      function pickDay(box) {
+        if (!box.value || box.value < box.min) { return; }                    // typing a year changes the box digit by digit
+        var next = new URL(window.location.href);
+        next.searchParams.delete('when');
+        next.searchParams.delete('date');
+        if (box.value !== box.min) { next.searchParams.set('date', box.value); }
+        if (daysOf(next.href) !== drawnDays) { go(next.href); }
+      }
+      document.addEventListener('change', function (event) {
+        if (!event.target.matches || !event.target.matches('.mo-date')) { return; }
+        var box = event.target;
+        window.clearTimeout(dayTimer);
+        dayTimer = window.setTimeout(function () { pickDay(box); }, 500);
+      });
+      document.addEventListener('submit', function (event) {
+        if (!event.target.matches || !event.target.matches('form.mo-bar')) { return; }
+        event.preventDefault();
+        window.clearTimeout(dayTimer);
+        pickDay(event.target.querySelector('.mo-date'));
+      });
       window.ArabelaMonitoring = { redraw: redraw, token: token };
       function send(button, url, body, done) {
         var words = button.textContent;
@@ -1460,7 +1578,7 @@
   </script>
 
 {% include "arabela_admin/partials/dialog.html" %}
-{% if tab == 'blocked' %}{% include "arabela_admin/partials/block_window.html" %}{% endif %}
+{% include "arabela_admin/partials/block_window.html" %}
 {% include "arabela_admin/partials/gown_photo_window.html" %}
 </body>
 </html>
