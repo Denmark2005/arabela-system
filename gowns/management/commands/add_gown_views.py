@@ -10,12 +10,13 @@ python live.py add_gown_views --luxury
 python live.py add_gown_views --barong
 python live.py add_gown_views --dresses
 python live.py add_gown_views --guest
+python live.py add_gown_views --bridesmaid
 
 Gives gowns their side and back photos: the suits, or with --wedding / --mother / --ball / --kids / --evening / --long / --luxury /
---guest / --filipiniana / --barong / --dresses the wedding, mother, ball, kids, evening, long, luxury or guest gowns, the filipinianas, the
-barongs or the dresses. For each design it takes the two pictures from that set's folder, matches them to the design's front photo (the same
-height on a white picture of the same size, gowns/view_fit.py), uploads them and sets them on every size of the design. The front photo is never
-changed. A design that already has a view keeps it (--replace uploads it again).
+--guest / --filipiniana / --barong / --dresses / --bridesmaid the wedding, mother, ball, kids, evening, long, luxury or guest gowns, the
+filipinianas, the barongs, the dresses or the bridesmaid dresses. For each design it takes the two pictures from that set's folder, matches them
+to the design's front photo (the same height on a white picture of the same size, gowns/view_fit.py), uploads them and sets them on every size of
+the design. The front photo is never changed. A design that already has a view keeps it (--replace uploads it again).
 
     --wedding         the wedding gowns instead of the suits
     --mother          the mother gowns instead of the suits
@@ -28,6 +29,7 @@ changed. A design that already has a view keeps it (--replace uploads it again).
     --barong          the barongs instead of the suits
     --dresses         the dresses instead of the suits
     --guest           the guest gowns instead of the suits
+    --bridesmaid      the bridesmaid dresses instead of the suits
     --design NAME     only this design (can be repeated); without it, the whole set
     --dry-run         report what would happen: nothing is uploaded or saved
     --preview FOLDER  also write the matched pictures there, to look at them
@@ -56,7 +58,10 @@ changed. A design that already has a view keeps it (--replace uploads it again).
                       Dresses: Downloads\\Arabela Dress Gowns\\views, one Dress_NN folder per dress, numbered in the order of the names
                       (01 is Beige Dress 1, 09 is Yellow Dress 1).
                       Guest gowns: Downloads\\Arabela Guest Gowns\\views, one Guest_Gown_NN folder per gown, numbered in the order of
-                      the names (01 is Blue Guest Gown 1, 11 is Rose Gold Guest Gown 1, 17 is Slate Blue Guest Gown 2)."""
+                      the names (01 is Blue Guest Gown 1, 11 is Rose Gold Guest Gown 1, 17 is Slate Blue Guest Gown 2).
+                      Bridesmaid dresses: Downloads\\Arabela Bridesmaid Gowns\\views, one Bridesmaid_Gown_NN folder per dress,
+                      numbered like the pictures received (01 is Black Bridesmaid Dress 1, 02 is Navy Blue Bridesmaid Dress 1,
+                      13 is White Bridesmaid Dress 2, then 14 is Black Bridesmaid Dress 4 and 15 is Dusty Blue Bridesmaid Dress 2)."""
 from pathlib import Path
 from typing import NamedTuple
 
@@ -109,6 +114,9 @@ DRESSES = tuple(f"{colour} Dress {number}" for colour, count in (
 GUEST_GOWNS = tuple(f"{colour} Guest Gown {number}" for colour, count in (
     ("Blue", 1), ("Blush Pink", 2), ("Brown", 1), ("Champagne", 2), ("Navy Blue", 1), ("Pink", 1), ("Purple", 1), ("Red", 1), ("Rose Gold", 1),
     ("Sage Green", 3), ("Silver", 1), ("Slate Blue", 2)) for number in range(1, count + 1))
+BRIDESMAIDS = tuple(f"{colour} Bridesmaid Dress {number}" for colour, number in (        # the order the pictures were numbered in
+    ("Black", 1), ("Navy Blue", 1), ("Navy Blue", 2), ("Black", 2), ("Black", 3), ("Old Rose", 1), ("White", 3), ("Beige", 1),
+    ("Dusty Blue", 1), ("Emerald Green", 1), ("Sage Green", 1), ("White", 1), ("White", 2), ("Black", 4), ("Dusty Blue", 2)))
 # These pictures show a mannequin head or a stand in one view and not in the front, so matching the whole figure would shrink the dress. They are
 # matched by where the dress starts and ends instead (view_fit.fit_to_front, spans): ((front top, bottom), (view top, bottom)), as shares of
 # each picture's height, read off these designs' present photos.
@@ -154,6 +162,8 @@ BARONG_SET = PictureSet(Gown.Category.BARONG, BARONGS, "Barong", Path.home() / "
 DRESS_SET = PictureSet(Gown.Category.DRESSES, DRESSES, "Dress", Path.home() / "Downloads" / "Arabela Dress Gowns" / "views", "dress", False)
 GUEST_SET = PictureSet(Gown.Category.GUEST_GOWN, GUEST_GOWNS, "Guest_Gown", Path.home() / "Downloads" / "Arabela Guest Gowns" / "views",
                        "guest gown", False)
+BRIDESMAID_SET = PictureSet(Gown.Category.BRIDESMAID_DRESSES, BRIDESMAIDS, "Bridesmaid_Gown",
+                            Path.home() / "Downloads" / "Arabela Bridesmaid Gowns" / "views", "bridesmaid dress", False)
 
 
 def _shape(data):
@@ -178,6 +188,7 @@ class Command(BaseCommand):
         which.add_argument("--barong", action="store_true")
         which.add_argument("--dresses", action="store_true")
         which.add_argument("--guest", action="store_true")
+        which.add_argument("--bridesmaid", action="store_true")
         parser.add_argument("--folder")
         parser.add_argument("--design", action="append", default=[])
         parser.add_argument("--dry-run", action="store_true")
@@ -187,7 +198,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         sets = (("wedding", WEDDING_SET), ("mother", MOTHER_SET), ("ball", BALL_SET), ("kids", KIDS_SET), ("filipiniana", FILIPINIANA_SET),
                 ("evening", EVENING_SET), ("long", LONG_SET), ("luxury", LUXURY_SET), ("barong", BARONG_SET), ("dresses", DRESS_SET),
-                ("guest", GUEST_SET))
+                ("guest", GUEST_SET), ("bridesmaid", BRIDESMAID_SET))
         pictures = next((chosen for flag, chosen in sets if options[flag]), SUIT_SET)
         folder = Path(options["folder"] or pictures.folder)
         if not folder.is_dir():
