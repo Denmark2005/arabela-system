@@ -1,0 +1,52 @@
+{% comment %}
+  The "ring" loading look the Gown Catalog has: when a list is asked for again in the same page (the Dashboard's date buttons, the Payments tabs), the list HIDES, a grey
+  ring turns in the middle of the place it was, and the new list fades in. No fade-to-grey of the old list, no "Loading..." line.
+  Each page decides WHAT hides (its own CSS: `[aria-busy="true"] ... { display: none; }`) and puts one <div class="ar-ring" role="status"><span>Loading</span></div> where the ring
+  belongs. This file gives the look and window.arabelaRing, which only keeps the time and the height:
+    begin(area, measure)   a press: the ring shows (aria-busy on `area`), the place keeps the height of `measure` (260-400 px: a tall list is not copied in full, so the ring stays near the buttons just pressed, even on a small screen) so the page does not jump. A second press
+                           while the ring is up changes nothing (it keeps its time and height) and cancels a draw that was waiting.
+    end(area, done)        the answer is in (or it failed): after the ring has been up for at least 0.4 s, `done()` draws it (or says what went wrong), the ring goes
+                           and the new list fades in. A `done` that fails still takes the ring away, so the page can never be left on a ring.
+{% endcomment %}
+<style>
+  .ar-ring { display: none; align-items: center; justify-content: center; min-height: var(--ar-ring-h, 280px); }
+  .ar-ring::before { content: ""; width: 2.5rem; height: 2.5rem; border-radius: 9999px; border: 4px solid #d0d5dd; border-top-color: transparent; animation: ar-ring-spin 1s linear infinite; }
+  .dark .ar-ring::before { border-color: #475467; border-top-color: transparent; }
+  .ar-ring > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  [aria-busy="true"] > .ar-ring, [aria-busy="true"] .ar-ring { display: flex; }
+  @keyframes ar-ring-spin { to { transform: rotate(360deg); } }
+  @keyframes ar-ring-in { from { opacity: 0; } to { opacity: 1; } }
+</style>
+<script>
+  (function () {
+    if (window.arabelaRing) { return; }
+    var MIN_MS = 400;                                   // the ring is up at least this long: an answer faster than that would only make it flash
+    var shownAt = new WeakMap(), waiting = new WeakMap();
+    function cancelWaiting(area) {
+      var timer = waiting.get(area);
+      if (timer) { window.clearTimeout(timer); waiting.delete(area); }
+    }
+    window.arabelaRing = {
+      begin: function (area, measure) {
+        cancelWaiting(area);                            // a newer press: the draw that was waiting is for older buttons
+        if (area.getAttribute('aria-busy') === 'true') { return; }
+        var height = (measure || area).offsetHeight || 0;
+        area.style.setProperty('--ar-ring-h', Math.min(400, Math.max(260, height)) + 'px');
+        shownAt.set(area, Date.now());
+        area.setAttribute('aria-busy', 'true');
+      },
+      end: function (area, done) {
+        cancelWaiting(area);
+        var wait = Math.max(0, MIN_MS - (Date.now() - (shownAt.get(area) || 0)));
+        waiting.set(area, window.setTimeout(function () {
+          waiting.delete(area);
+          try { done(); } catch (e) { if (window.console) { window.console.error(e); } }
+          area.removeAttribute('aria-busy');
+          area.style.removeProperty('--ar-ring-h');
+          area.classList.add('ar-swapped');             // the new list fades in (the page's own CSS says which part)
+          window.setTimeout(function () { area.classList.remove('ar-swapped'); }, 400);
+        }, wait));
+      }
+    };
+  })();
+</script>

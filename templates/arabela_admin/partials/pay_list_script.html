@@ -9,7 +9,7 @@
   (function () {
     var root = document.getElementById('pl-root'), wait = document.getElementById('pl-wait');
     if (!root) { return; }
-    var wanted = null, sending = false, typing = null;
+    var wanted = null, sending = false, typing = null, ring = window.arabelaRing, toTop = false;
 
     function say(words, bad) {
       if (!wait) { return; }
@@ -42,17 +42,29 @@
     }
     // ONE request at a time: pressing again while one is on its way sends nothing extra, and when that answer comes in it is for older buttons, so the newest
     // press is asked for instead.
-    function load(address) {
+    // The button that was pressed shows as pressed AT ONCE (the answer redraws every button the way the server says), so nobody wonders whether the press was taken.
+    function press(link) {
+      var group = link && link.closest ? link.closest('.mb-boxes, .ar-filters, .pl-group') : null;
+      if (!group) { return; }
+      Array.prototype.forEach.call(group.querySelectorAll('a[data-pl], button[data-pl-range]'), function (other) {
+        var on = other === link && !other.hasAttribute('data-pl-all');                 // the "all receipts" card is the way back to every kind: it is never shown as pressed
+        other.classList.toggle('is-on', on);
+        if (on) { other.setAttribute('aria-current', 'true'); } else { other.removeAttribute('aria-current'); }
+      });
+    }
+    function load(address, link) {
       var target = new URL(address, window.location.href);
       if (!window.fetch || !window.URL) { window.location.assign(target.href); return; }
       wanted = target;
-      root.setAttribute('aria-busy', 'true');
-      say('Loading...');
+      toTop = !!(link && link.closest && link.closest('.pm-pages'));                  // a page button: the new page is shown from its top
+      press(link);
+      ring.begin(root, root.querySelector('.pl-list'));                              // the list hides and the ring turns in its place
+      say('');
       send();
     }
     function send() {
       if (sending || !wanted) { return; }
-      var target = wanted;
+      var target = wanted, showTop = toTop;
       wanted = null;
       sending = true;
       var controller = window.AbortController ? new AbortController() : null;
@@ -71,16 +83,21 @@
         if (wanted) { send(); return; }                                   // a newer press was made meanwhile: this answer is for older buttons
         if (data === null) { window.location.assign(target.href); return; }
         if (!data || typeof data.html !== 'string') { throw new Error('unexpected answer'); }
-        draw(data.html);
-        try { window.history.replaceState(window.history.state, '', target.pathname + target.search); } catch (e) { /* the address stays as it was */ }
-        root.removeAttribute('aria-busy');
-        say('');
+        // The ring stays up for at least 0.4 s, then the new list is drawn in its place (and the ring goes even if the drawing fails).
+        ring.end(root, function () {
+          draw(data.html);
+          try { window.history.replaceState(window.history.state, '', target.pathname + target.search); } catch (e) { /* the address stays as it was */ }
+          say('');
+          if (showTop) {
+            var card = root.querySelector('.pm-card'), top = card ? card.getBoundingClientRect().top : 0;
+            if (top < 80) { window.scrollBy({ top: top - 100, behavior: 'smooth' }); }
+          }
+        });
       }).catch(function () {
         clearTimeout(timer);
         sending = false;
         if (wanted) { send(); return; }
-        root.removeAttribute('aria-busy');
-        say('This list could not be loaded just now. Press the button again.', true);
+        ring.end(root, function () { say('This list could not be loaded just now. Press the button again.', true); });
       });
     }
 
@@ -89,7 +106,7 @@
       if (link && root.contains(link)) {
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }      // a new tab stays a new tab
         event.preventDefault();
-        load(link.getAttribute('href'));
+        load(link.getAttribute('href'), link);
         return;
       }
       var range = event.target.closest ? event.target.closest('[data-pl-range]') : null;

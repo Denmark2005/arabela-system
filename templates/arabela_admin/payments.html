@@ -1655,6 +1655,7 @@
             <div class="pl-root" id="pl-root">
               {% if mode == "online" %}{% include "arabela_admin/partials/pay_online_region.html" %}{% else %}{% include "arabela_admin/partials/pay_receipts_region.html" %}{% endif %}
             </div><!-- /pl-root -->
+            {% include "arabela_admin/partials/ring_loading.html" %}
             {% include "arabela_admin/partials/pay_list_script.html" %}
             {% endif %}
           </div>

@@ -16,6 +16,7 @@
 {% if nothing_needs_a_look and show != "attention" %}<p class="pl-ok">Nothing needs a look. Every online payment became a booking or went back to the customer.</p>{% endif %}
 <div class="pm-card">
   {% include "arabela_admin/partials/pay_list_toolbar.html" with placeholder="Search by customer, booking number or payment number..." search_label="Search online payments" status_label="Show online payments by status" %}
+  <div class="pl-list">
   <div style="overflow-x: auto;">
     <table class="pm-table" id="pm-online-table">
       <thead><tr><th>Date</th><th>Customer</th><th>For</th><th class="r">Amount</th><th>Paid with</th><th>Status</th><th>Booking</th><th>Note</th><th>Actions</th></tr></thead>
@@ -48,4 +49,6 @@
     {% if page_links.next %}<a class="pm-b pm-b--small" href="{{ page_links.next }}" data-pl>Next</a>{% endif %}
   </div>
   {% endif %}
+  </div>
+  <div class="ar-ring" role="status"><span>Loading</span></div>
 </div>

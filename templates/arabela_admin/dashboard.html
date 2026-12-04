@@ -211,8 +211,10 @@
     .db-wait.is-bad { color: #b42318; }
     .dark .db-wait.is-bad { color: #fda29b; }
     .db-wait[hidden] { display: none; }
-    .db-results { display: grid; gap: 1.25rem; transition: opacity .15s; }
-    .db-results[aria-busy="true"] { opacity: .55; pointer-events: none; }
+    .db-results { display: grid; gap: 1.25rem; }
+    .db-results[aria-busy="true"] > [data-live-region] { display: none; }          /* the ring (partials/ring_loading.html) takes their place while the dates are asked for */
+    .db-results.ar-swapped > [data-live-region] { animation: ar-ring-in .2s ease-out; }
+    @media (prefers-reduced-motion: reduce) { .db-results.ar-swapped > [data-live-region] { animation: none; } }
     .db-results .db-row:empty { display: none; }
     .db-results .lt-card { margin-bottom: 0; }
     .db-tx { min-width: 0; }
@@ -1603,6 +1605,7 @@
                   <div data-live-region="latest-transactions">
                     {% include "arabela_admin/partials/dashboard_period_transactions.html" %}
                   </div>
+                  <div class="ar-ring" role="status"><span>Loading</span></div>
                 </div>
               </div>
 
@@ -1858,6 +1861,7 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); } });
   })();
 </script>
+{% include "arabela_admin/partials/ring_loading.html" %}
 <script>
   /* Today's schedule has three tabs; the one chosen stays chosen when the live updates draw the list again. "By date": the five buttons change what is
      under them without reloading the page (the address keeps the dates, and live-regions.js draws that address). If that cannot be done, the page simply
@@ -1884,7 +1888,7 @@
     var bar = document.getElementById('db-period'), form = document.getElementById('db-dates');
     var results = document.getElementById('db-results'), error = document.getElementById('db-err'), wait = document.getElementById('db-wait');
     if (!bar || !form || !results || !error) { return; }
-    var wanted = null, sending = false;
+    var wanted = null, sending = false, ring = window.arabelaRing;
     function mark(key) {
       each('[data-db-period]', function (link) {
         var on = link.getAttribute('data-db-period') === key;
@@ -1923,17 +1927,18 @@
         if (wanted) { send(); return; }                                    // a newer button was pressed: this answer is for older dates
         if (data === null) { window.location.assign(now.url); return; }
         if (!data || typeof data.figures !== 'string' || typeof data.transactions !== 'string') { throw new Error('unexpected answer'); }
-        var drawn = window.ArabelaLive && window.ArabelaLive.setRegions
-          ? window.ArabelaLive.setRegions({ 'period-figures': data.figures, 'latest-transactions': data.transactions }) : 0;
-        if (!drawn) { window.location.assign(now.url); return; }
-        results.removeAttribute('aria-busy');
-        say('');
+        // The ring stays up for at least 0.4 s, then the new boxes are drawn in its place (and the ring goes even if the drawing fails).
+        ring.end(results, function () {
+          var drawn = window.ArabelaLive && window.ArabelaLive.setRegions
+            ? window.ArabelaLive.setRegions({ 'period-figures': data.figures, 'latest-transactions': data.transactions }) : 0;
+          if (!drawn) { window.location.assign(now.url); return; }
+          say('');
+        });
       }).catch(function () {
         clearTimeout(timer);
         sending = false;
         if (wanted) { send(); return; }
-        results.removeAttribute('aria-busy');
-        say('These dates could not be loaded just now. Press the button again.', true);
+        ring.end(results, function () { say('These dates could not be loaded just now. Press the button again.', true); });
       });
     }
     function show(url, key) {
@@ -1941,8 +1946,8 @@
       try { window.history.replaceState(window.history.state, '', url); } catch (e) { window.location.assign(url); return; }
       if (!window.fetch || !window.URL) { window.location.assign(url); return; }
       wanted = { url: url, key: key };
-      results.setAttribute('aria-busy', 'true');
-      say('Loading...');
+      ring.begin(results, results);
+      say('');
       send();
     }
     function showCustom() {

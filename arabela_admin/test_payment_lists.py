@@ -516,16 +516,18 @@ class TheScriptAndTheOtherTabsTests(TestCase):
         for needle in ("part.searchParams.set('part', 'list');", "if (sending || !wanted) { return; }", "if (wanted) { send(); return; }", "wanted = target;",
                        "if (res.redirected || res.status === 401 || res.status === 403) { return null; }", "if (data === null) { window.location.assign(target.href); return; }",
                        "if (!window.fetch || !window.URL) { window.location.assign(target.href); return; }", "setTimeout(function () { if (controller) { controller.abort(); } }, 25000)",
-                       "say('Loading...');", "This list could not be loaded just now. Press the button again.", "root.removeAttribute('aria-busy');",
+                       "ring.begin(root, root.querySelector('.pl-list'));", "ring.end(root, function () {", "This list could not be loaded just now. Press the button again.",
                        "window.history.replaceState(", "event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey",
                        "typing = setTimeout(function () { load(urlOf(field.form)); }, 400);", "again.value = kept.value;"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.script)
 
-    def test_a_list_that_is_loading_is_only_dimmed_so_the_newest_press_can_still_be_made(self):
+    def test_a_list_that_is_loading_hides_and_a_ring_takes_its_place_while_every_button_stays_pressable(self):
         styles = (BASE / "templates" / "arabela_admin" / "partials" / "pay_list_styles.html").read_text(encoding="utf-8")
-        self.assertIn('.pl-root[aria-busy="true"] { opacity: .55; }', styles)
-        self.assertNotIn("pointer-events", styles)
+        self.assertIn('.pl-root[aria-busy="true"] .pl-list { display: none; }', styles)          # only the LIST hides: the cards, the search and the buttons stay
+        self.assertNotIn("opacity: .55", styles)                                                   # the old fade-to-grey is gone
+        self.assertNotIn("pointer-events", styles)                                                 # a button can still be pressed: the newest press wins
+        self.assertNotIn("say('Loading...')", self.script)                                         # and no "Loading..." line
 
     def test_what_is_drawn_again_has_no_script_and_every_press_is_inside_the_list(self):
         make_booking()

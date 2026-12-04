@@ -133,12 +133,16 @@ class PeriodPartScriptTests(TestCase):
                 self.assertIn(needle, self.page)
         self.assertNotIn("refreshNow", self.page)                                        # the whole page is no longer asked for by a date button
 
-    def test_the_wait_is_said_and_never_left_grey(self):
-        self.assertIn('id="db-wait"', self.page)
-        self.assertIn("say('Loading...');", self.page)
+    def test_the_wait_is_a_ring_and_a_failed_answer_is_said_and_never_left_on_the_ring(self):
+        self.assertIn('id="db-wait"', self.page)                                                    # still the place for "could not be loaded"
+        self.assertNotIn("say('Loading...')", self.page)                                            # no "Loading..." line any more
+        self.assertIn("ring.begin(results, results);", self.page)
         self.assertIn("These dates could not be loaded just now. Press the button again.", self.page)
-        # both the way out of a good answer and the way out of a failed one take the grey away
-        self.assertEqual(self.page.count("results.removeAttribute('aria-busy');"), 2)
+        # both the way out of a good answer and the way out of a failed one go through ring.end, which takes the ring away whatever happens
+        self.assertEqual(self.page.count("ring.end(results, function () {"), 2)
+        self.assertIn('.db-results[aria-busy="true"] > [data-live-region] { display: none; }', self.page)
+        self.assertNotRegex(self.page, r'\.db-results\[aria-busy="true"\][^{]*\{[^}]*opacity')                    # the old fade-to-grey is gone
+        self.assertEqual(self.page.count('<div class="ar-ring" role="status">'), 1)
         self.assertIn("setTimeout(function () { if (controller) { controller.abort(); } }, 25000)", self.page)
 
     def test_a_ended_session_or_an_old_script_opens_the_address_as_before(self):

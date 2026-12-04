@@ -5,7 +5,7 @@
 {% endcomment %}
 <div class="mb-sum">
   <div class="mb-boxes">
-    <a class="mb-box" href="{{ card_links.all }}" data-pl title="Show every receipt, received and returned">
+    <a class="mb-box" href="{{ card_links.all }}" data-pl data-pl-all title="Show every receipt, received and returned">
       <span class="mb-head"><span class="mb-ic mb-ic--line" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg></span><span class="mb-title">Receipts</span></span>
       <span class="mb-num" data-total="count">{{ totals.count }}</span>
       {% if totals.voided %}<span class="pl-card-note">{{ totals.voided }} voided, not counted in the money</span>{% endif %}
@@ -22,6 +22,7 @@
 </div>
 <div class="pm-card">
   {% include "arabela_admin/partials/pay_list_toolbar.html" with placeholder="Search by receipt, booking number, customer or GCash number..." search_label="Search receipts" status_label="Show receipts by status" %}
+  <div class="pl-list">
   <div class="rc-list">
     <div class="rc-head rc-grid" aria-hidden="true"><span>Receipt</span><span>Customer</span><span>Payment</span><span>Paid by</span><span>Served by</span><span class="r">Amount</span><span class="r">Actions</span></div>
     {% for p in receipts %}
@@ -49,4 +50,6 @@
     {% if page_links.next %}<a class="pm-b pm-b--small" href="{{ page_links.next }}" data-pl>Next</a>{% endif %}
   </div>
   {% endif %}
+  </div>
+  <div class="ar-ring" role="status"><span>Loading</span></div>
 </div>

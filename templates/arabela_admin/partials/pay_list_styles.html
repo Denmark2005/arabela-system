@@ -28,8 +28,11 @@
   .dark .pl-wait { color: #98a2b3; }
   .dark .pl-wait.is-bad { color: #fda29b; }
   .pl-wait[hidden] { display: none; }
-  .pl-root { transition: opacity .15s; }
-  .pl-root[aria-busy="true"] { opacity: .55; }          /* only dimmed: a button can still be pressed, and the newest press wins */
+  /* While a list is asked for, the LIST hides and a ring turns in its place (partials/ring_loading.html); the cards, the search and the buttons stay, so the pressed one
+     is seen, and every button can still be pressed (the newest press wins). The new list fades in. */
+  .pl-root[aria-busy="true"] .pl-list { display: none; }
+  .pl-root.ar-swapped .pl-list { animation: ar-ring-in .2s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .pl-root.ar-swapped .pl-list { animation: none; } }
   .pl-method { display: inline-flex; align-items: center; max-width: 100%; padding: .12rem .6rem; border-radius: 999px; background: #f2f4f7; color: #344054; font-size: .8125rem; font-weight: 600; line-height: 1.3; }
   .dark .pl-method { background: #1d2939; color: #d0d5dd; }
   .rc-row.is-void .pl-method { color: #98a2b3; }
