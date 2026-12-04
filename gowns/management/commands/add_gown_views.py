@@ -4,17 +4,28 @@ python live.py add_gown_views --mother
 python live.py add_gown_views --ball
 python live.py add_gown_views --kids
 python live.py add_gown_views --filipiniana
+python live.py add_gown_views --evening
+python live.py add_gown_views --long
+python live.py add_gown_views --luxury
+python live.py add_gown_views --barong
+python live.py add_gown_views --dresses
 
-Gives gowns their side and back photos: the suits, or with --wedding / --mother / --ball / --kids / --filipiniana the wedding, mother, ball or
-kids gowns or the filipinianas. For each design it takes the two pictures from that set's folder, matches them to the design's front photo (the same height on a white picture of the same
-size, gowns/view_fit.py), uploads them and sets them on every size of the design. The front photo is never changed. A design that already has a
-view keeps it (--replace uploads it again).
+Gives gowns their side and back photos: the suits, or with --wedding / --mother / --ball / --kids / --evening / --long / --luxury /
+--filipiniana / --barong / --dresses the wedding, mother, ball, kids, evening, long or luxury gowns, the filipinianas, the barongs or the
+dresses. For each design it takes the two pictures from that set's folder, matches them to the design's front photo (the same height on a white
+picture of the same size, gowns/view_fit.py), uploads them and sets them on every size of the design. The front photo is never changed. A design
+that already has a view keeps it (--replace uploads it again).
 
     --wedding         the wedding gowns instead of the suits
     --mother          the mother gowns instead of the suits
     --ball            the ball gowns (Ball Gown Tulle) instead of the suits
     --kids            the kids gowns instead of the suits
     --filipiniana     the filipinianas instead of the suits
+    --evening         the evening gowns instead of the suits
+    --long            the long gowns instead of the suits
+    --luxury          the luxury gowns instead of the suits
+    --barong          the barongs instead of the suits
+    --dresses         the dresses instead of the suits
     --design NAME     only this design (can be repeated); without it, the whole set
     --dry-run         report what would happen: nothing is uploaded or saved
     --preview FOLDER  also write the matched pictures there, to look at them
@@ -28,7 +39,20 @@ view keeps it (--replace uploads it again).
                       received (colour by colour, "Pink and ..." before the plain pinks: 01 is Blue Kids Gown 1, 12 is Pink Kids
                       Gown 1, 33 is Yellow Kids Gown 2).
                       Filipinianas: Downloads\\Arabela Filipiniana\\views, one Filipiniana_NN folder per design, numbered the same way
-                      (01 is Beige Filipiniana 1, 13 is Black Filipiniana 1, 30 is Silver Filipiniana 2)."""
+                      (01 is Beige Filipiniana 1, 13 is Black Filipiniana 1, 30 is Silver Filipiniana 2).
+                      Evening gowns: Downloads\\Arabela Evening Gowns\\views, one Evening_Gown_NN folder per gown, numbered in the order
+                      of the names (01 is Black Evening Gown 1, 15 is Emerald Green Evening Gown 1, 25 is White Evening Gown 4).
+                      Long gowns: Downloads\\Arabela Long Gowns\\views, one Long_Gown_NN folder per gown, numbered like the pictures
+                      received ("Black and White" before the plain blacks: 01 is Black and White Long Gown 1, 02 is Black Long Gown 1,
+                      22 is Silver Long Gown 4, 25 is White Long Gown 3).
+                      Luxury gowns: Downloads\\Arabela Luxury Gowns\\views, one Luxury_Gown_NN folder per gown, numbered the same way
+                      (01 is Black and Red Luxury Gown 1, 16 is Red and Gold Luxury Gown 1, 17 is Red Luxury Gown 1, 21 is Silver
+                      Luxury Gown 2).
+                      Barongs: Downloads\\Arabela Barong Gowns\\views, one Barong_NN folder per design, numbered like the pictures
+                      received (01 is Beige Barong 2, 02 to 04 are White Barong 1 to 3, 05 is White & Light Blue Barong 1, then
+                      06 is Beige Barong 1 and 07 is Beige Barong 3).
+                      Dresses: Downloads\\Arabela Dress Gowns\\views, one Dress_NN folder per dress, numbered in the order of the names
+                      (01 is Beige Dress 1, 09 is Yellow Dress 1)."""
 from pathlib import Path
 from typing import NamedTuple
 
@@ -64,6 +88,20 @@ KIDS_GOWNS = tuple(f"{colour} Kids Gown {number}" for colour, count in (
 FILIPINIANAS = tuple(f"{colour} Filipiniana {number}" for colour, count in (
     ("Beige", 9), ("Black and Beige", 1), ("Black and Purple", 1), ("Black and White", 1), ("Black", 3), ("Blue", 1), ("Cream", 2), ("Gold", 1),
     ("Gray", 1), ("Multicolored", 1), ("Navy Blue", 1), ("Peach", 1), ("Pink", 4), ("Red", 1), ("Silver", 2)) for number in range(1, count + 1))
+EVENING_GOWNS = tuple(f"{colour} Evening Gown {number}" for colour, count in (
+    ("Black", 4), ("Blush Pink", 1), ("Burgundy", 4), ("Champagne", 2), ("Cream", 1), ("Dusty Rose", 2), ("Emerald Green", 1), ("Gold", 1),
+    ("Maroon", 1), ("Navy Blue", 1), ("Rose Gold", 1), ("Rust Brown", 1), ("Silver", 1), ("White", 4)) for number in range(1, count + 1))
+LONG_GOWNS = tuple(f"{colour} Long Gown {number}" for colour, count in (
+    ("Black and White", 1), ("Black", 5), ("Blue", 1), ("Burgundy", 2), ("Champagne", 2), ("Dusty Pink", 1), ("Navy Blue", 1), ("Rose Gold", 5),
+    ("Silver", 4), ("White", 3)) for number in range(1, count + 1))
+LUXURY_GOWNS = tuple(f"{colour} Luxury Gown {number}" for colour, count in (
+    ("Black and Red", 1), ("Black", 1), ("Burgundy", 3), ("Charcoal", 1), ("Emerald Green", 2), ("Lavender", 1), ("Light Pink", 1),
+    ("Maroon", 1), ("Navy Blue", 2), ("Peach", 1), ("Purple", 1), ("Red and Gold", 1), ("Red", 1), ("Rose Gold", 1), ("Royal Blue", 1),
+    ("Silver", 2)) for number in range(1, count + 1))
+BARONGS = ("Beige Barong 2", "White Barong 1", "White Barong 2", "White Barong 3", "White & Light Blue Barong 1", "Beige Barong 1",
+           "Beige Barong 3")        # the order the pictures were numbered in; the last two came later
+DRESSES = tuple(f"{colour} Dress {number}" for colour, count in (
+    ("Beige", 1), ("Light Pink", 3), ("Navy Blue", 1), ("Old Rose", 1), ("Pink", 1), ("White", 1), ("Yellow", 1)) for number in range(1, count + 1))
 # These pictures show a mannequin head or a stand in one view and not in the front, so matching the whole figure would shrink the dress. They are
 # matched by where the dress starts and ends instead (view_fit.fit_to_front, spans): ((front top, bottom), (view top, bottom)), as shares of
 # each picture's height, read off these designs' present photos.
@@ -99,6 +137,14 @@ KIDS_SET = PictureSet(Gown.Category.KIDS_GOWN, KIDS_GOWNS, "Kids_Gown", Path.hom
                       "kids gown", False)
 FILIPINIANA_SET = PictureSet(Gown.Category.FILIPINIANA, FILIPINIANAS, "Filipiniana",
                              Path.home() / "Downloads" / "Arabela Filipiniana" / "views", "filipiniana", False)
+EVENING_SET = PictureSet(Gown.Category.EVENING_GOWN, EVENING_GOWNS, "Evening_Gown", Path.home() / "Downloads" / "Arabela Evening Gowns" / "views",
+                         "evening gown", False)
+LONG_SET = PictureSet(Gown.Category.LONG_GOWN, LONG_GOWNS, "Long_Gown", Path.home() / "Downloads" / "Arabela Long Gowns" / "views",
+                      "long gown", False)
+LUXURY_SET = PictureSet(Gown.Category.LUXURY_GOWN, LUXURY_GOWNS, "Luxury_Gown", Path.home() / "Downloads" / "Arabela Luxury Gowns" / "views",
+                        "luxury gown", False)
+BARONG_SET = PictureSet(Gown.Category.BARONG, BARONGS, "Barong", Path.home() / "Downloads" / "Arabela Barong Gowns" / "views", "barong", True)
+DRESS_SET = PictureSet(Gown.Category.DRESSES, DRESSES, "Dress", Path.home() / "Downloads" / "Arabela Dress Gowns" / "views", "dress", False)
 
 
 def _shape(data):
@@ -117,6 +163,11 @@ class Command(BaseCommand):
         which.add_argument("--ball", action="store_true")
         which.add_argument("--kids", action="store_true")
         which.add_argument("--filipiniana", action="store_true")
+        which.add_argument("--evening", action="store_true")
+        which.add_argument("--long", action="store_true")
+        which.add_argument("--luxury", action="store_true")
+        which.add_argument("--barong", action="store_true")
+        which.add_argument("--dresses", action="store_true")
         parser.add_argument("--folder")
         parser.add_argument("--design", action="append", default=[])
         parser.add_argument("--dry-run", action="store_true")
@@ -124,7 +175,8 @@ class Command(BaseCommand):
         parser.add_argument("--preview")
 
     def handle(self, *args, **options):
-        sets = (("wedding", WEDDING_SET), ("mother", MOTHER_SET), ("ball", BALL_SET), ("kids", KIDS_SET), ("filipiniana", FILIPINIANA_SET))
+        sets = (("wedding", WEDDING_SET), ("mother", MOTHER_SET), ("ball", BALL_SET), ("kids", KIDS_SET), ("filipiniana", FILIPINIANA_SET),
+                ("evening", EVENING_SET), ("long", LONG_SET), ("luxury", LUXURY_SET), ("barong", BARONG_SET), ("dresses", DRESS_SET))
         pictures = next((chosen for flag, chosen in sets if options[flag]), SUIT_SET)
         folder = Path(options["folder"] or pictures.folder)
         if not folder.is_dir():

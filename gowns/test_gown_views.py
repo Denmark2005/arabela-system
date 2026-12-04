@@ -17,9 +17,16 @@ from django.urls import reverse
 from PIL import Image, ImageDraw
 
 from gowns import design_details, photos, view_fit
+from gowns.management.commands.add_barongs import BARONGS as ADDED_BARONGS
+from gowns.management.commands.add_dresses import DRESSES as ADDED_DRESSES
+from gowns.management.commands.add_evening_gowns import EVENING_GOWNS as ADDED_EVENING_GOWNS
 from gowns.management.commands.add_filipiniana import FILIPINIANAS as ADDED_FILIPINIANAS
-from gowns.management.commands.add_gown_views import BALL_GOWNS, BY_THE_DRESS, FILIPINIANAS, KIDS_GOWNS, MOTHER_GOWNS, SUITS
+from gowns.management.commands.add_gown_views import (
+    BALL_GOWNS, BARONGS, BY_THE_DRESS, DRESSES, EVENING_GOWNS, FILIPINIANAS, KIDS_GOWNS, LONG_GOWNS, LUXURY_GOWNS, MOTHER_GOWNS, SUITS,
+)
 from gowns.management.commands.add_kids_gowns import KIDS_GOWNS as ADDED_KIDS_GOWNS
+from gowns.management.commands.add_long_gowns import LONG_GOWNS as ADDED_LONG_GOWNS
+from gowns.management.commands.add_luxury_gowns import LUXURY_GOWNS as ADDED_LUXURY_GOWNS
 from gowns.models import Gown
 
 IN_MEMORY = {**settings.STORAGES, "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"}}
@@ -427,6 +434,118 @@ class AddGownViewsCommandTests(TestCase):
         self.assertEqual(spans, [None, None, BY_THE_DRESS["Black Filipiniana 3"]["side"], BY_THE_DRESS["Black Filipiniana 3"]["back"]])
         for unit in Gown.objects.filter(category=Gown.Category.FILIPINIANA):
             self.assertTrue(unit.side_photo_url and unit.back_photo_url, unit.name)
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_evening_gowns_follow_the_order_of_their_names_and_one_without_pictures_is_left_alone(self):
+        self.assertEqual(len(EVENING_GOWNS), 25)
+        self.assertEqual(list(EVENING_GOWNS), sorted(EVENING_GOWNS))
+        self.assertEqual((EVENING_GOWNS[0], EVENING_GOWNS[14], EVENING_GOWNS[24]),
+                         ("Black Evening Gown 1", "Emerald Green Evening Gown 1", "White Evening Gown 4"))
+        self.assertEqual(sorted(EVENING_GOWNS), sorted(row[0] for row in ADDED_EVENING_GOWNS))     # the same names the catalog was built with
+        front = default_storage.url(default_storage.save("gown_photos/evening.jpg", ContentFile(FRONT)))
+        for number, name in enumerate(("Black Evening Gown 1", "Emerald Green Evening Gown 1"), start=1):
+            gown(name, number=number, category=Gown.Category.EVENING_GOWN, front=front)
+        folder = Path(self.folder.name) / "Evening_Gown_01"
+        folder.mkdir()
+        for view in ("Side", "Back"):
+            (folder / f"Evening_Gown_01_{view}.png").write_bytes(picture((400, 700), (120, 40, 280, 690), fmt="PNG"))
+        out = StringIO()
+        call_command("add_gown_views", "--evening", f"--folder={self.folder.name}", "--design=Black Evening Gown 1",
+                     "--design=Emerald Green Evening Gown 1", stdout=out)
+        self.assertIn("Emerald Green Evening Gown 1: no Side picture in Evening_Gown_15", out.getvalue())
+        self.assertIn("1 evening gown design(s) got side/back photos; 1 left as they were.", out.getvalue())
+        done = Gown.objects.get(name="Black Evening Gown 1")
+        self.assertTrue(done.side_photo_url and done.back_photo_url)
+        other = Gown.objects.get(name="Emerald Green Evening Gown 1")
+        self.assertEqual((other.side_photo_url, other.back_photo_url), ("", ""))
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_long_gowns_follow_the_numbering_of_their_pictures_and_one_without_pictures_is_left_alone(self):
+        self.assertEqual(len(LONG_GOWNS), 25)
+        self.assertEqual((LONG_GOWNS[0], LONG_GOWNS[1], LONG_GOWNS[21], LONG_GOWNS[24]),
+                         ("Black and White Long Gown 1", "Black Long Gown 1", "Silver Long Gown 4", "White Long Gown 3"))
+        self.assertEqual(sorted(LONG_GOWNS), sorted(row[0] for row in ADDED_LONG_GOWNS))           # the same names the catalog was built with
+        front = default_storage.url(default_storage.save("gown_photos/long.jpg", ContentFile(FRONT)))
+        for number, name in enumerate(("Black and White Long Gown 1", "Silver Long Gown 4"), start=1):
+            gown(name, number=number, category=Gown.Category.LONG_GOWN, front=front)
+        folder = Path(self.folder.name) / "Long_Gown_01"
+        folder.mkdir()
+        for view in ("Side", "Back"):
+            (folder / f"Long_Gown_01_{view}.png").write_bytes(picture((400, 700), (120, 40, 280, 690), fmt="PNG"))
+        out = StringIO()
+        call_command("add_gown_views", "--long", f"--folder={self.folder.name}", "--design=Black and White Long Gown 1",
+                     "--design=Silver Long Gown 4", stdout=out)
+        self.assertIn("Silver Long Gown 4: no Side picture in Long_Gown_22", out.getvalue())
+        self.assertIn("1 long gown design(s) got side/back photos; 1 left as they were.", out.getvalue())
+        done = Gown.objects.get(name="Black and White Long Gown 1")
+        self.assertTrue(done.side_photo_url and done.back_photo_url)
+        other = Gown.objects.get(name="Silver Long Gown 4")
+        self.assertEqual((other.side_photo_url, other.back_photo_url), ("", ""))
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_luxury_gowns_follow_the_numbering_of_their_pictures_and_fill_every_size(self):
+        self.assertEqual(len(LUXURY_GOWNS), 21)
+        self.assertEqual((LUXURY_GOWNS[0], LUXURY_GOWNS[1], LUXURY_GOWNS[15], LUXURY_GOWNS[16], LUXURY_GOWNS[20]),
+                         ("Black and Red Luxury Gown 1", "Black Luxury Gown 1", "Red and Gold Luxury Gown 1", "Red Luxury Gown 1",
+                          "Silver Luxury Gown 2"))
+        self.assertEqual(sorted(LUXURY_GOWNS), sorted(row[0] for row in ADDED_LUXURY_GOWNS))       # the same names the catalog was built with
+        front = default_storage.url(default_storage.save("gown_photos/luxury.jpg", ContentFile(FRONT)))
+        for number, size in ((1, Gown.Size.LARGE), (2, Gown.Size.EXTRA_LARGE)):
+            gown("Red Luxury Gown 1", number=number, size=size, category=Gown.Category.LUXURY_GOWN, front=front)
+        folder = Path(self.folder.name) / "Luxury_Gown_17"
+        folder.mkdir()
+        for view in ("Side", "Back"):
+            (folder / f"Luxury_Gown_17_{view}.png").write_bytes(picture((400, 700), (120, 40, 280, 690), fmt="PNG"))
+        out = StringIO()
+        call_command("add_gown_views", "--luxury", f"--folder={self.folder.name}", "--design=Red Luxury Gown 1", stdout=out)
+        self.assertIn("Red Luxury Gown 1: side and back uploaded to 2 gown(s)", out.getvalue())
+        self.assertIn("1 luxury gown design(s) got side/back photos", out.getvalue())
+        views = set(Gown.objects.filter(name="Red Luxury Gown 1").values_list("side_photo_url", "back_photo_url"))
+        self.assertEqual(len(views), 1)
+        self.assertTrue(all(views.pop()))
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_barongs_follow_the_numbering_of_their_pictures_and_swapped_files_are_put_right(self):
+        self.assertEqual(sorted(BARONGS), sorted(row[0] for row in ADDED_BARONGS))                 # the same names the catalog was built with
+        self.assertEqual((BARONGS[0], BARONGS[4], BARONGS[5], BARONGS[6]),
+                         ("Beige Barong 2", "White & Light Blue Barong 1", "Beige Barong 1", "Beige Barong 3"))
+        front = default_storage.url(default_storage.save("gown_photos/barong.jpg", ContentFile(FRONT)))
+        for number, name in enumerate(("Beige Barong 2", "Beige Barong 1"), start=1):
+            gown(name, number=number, category=Gown.Category.BARONG, front=front)
+        folder = Path(self.folder.name) / "Barong_01"
+        folder.mkdir()
+        (folder / "Barong_01_Side.png").write_bytes(picture((400, 700), (40, 40, 360, 690), fmt="PNG"))       # wider than the back: swapped
+        (folder / "Barong_01_Back.png").write_bytes(picture((400, 700), (160, 40, 240, 690), fmt="PNG"))
+        out = StringIO()
+        call_command("add_gown_views", "--barong", f"--folder={self.folder.name}", "--design=Beige Barong 2", "--design=Beige Barong 1",
+                     stdout=out)
+        self.assertIn("wrong way round", out.getvalue())
+        self.assertIn("Beige Barong 1: no Side picture in Barong_06", out.getvalue())
+        self.assertIn("1 barong design(s) got side/back photos; 1 left as they were.", out.getvalue())
+        done = Gown.objects.get(name="Beige Barong 2")
+        side, back = (view_fit.garment(self.stored(url))[1] for url in (done.side_photo_url, done.back_photo_url))
+        self.assertLess(side[2] - side[0], back[2] - back[0])
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_dresses_follow_the_order_of_their_names_and_one_without_pictures_is_left_alone(self):
+        self.assertEqual(list(DRESSES), sorted(DRESSES))
+        self.assertEqual(sorted(DRESSES), sorted(row[0] for row in ADDED_DRESSES))                 # the same names the catalog was built with
+        self.assertEqual((DRESSES[0], DRESSES[8]), ("Beige Dress 1", "Yellow Dress 1"))
+        front = default_storage.url(default_storage.save("gown_photos/dress.jpg", ContentFile(FRONT)))
+        for number, size in ((1, Gown.Size.LARGE), (2, Gown.Size.EXTRA_LARGE)):
+            gown("Beige Dress 1", number=number, size=size, category=Gown.Category.DRESSES, front=front)
+        gown("Yellow Dress 1", number=3, category=Gown.Category.DRESSES, front=front)
+        folder = Path(self.folder.name) / "Dress_01"
+        folder.mkdir()
+        for view in ("Side", "Back"):
+            (folder / f"Dress_01_{view}.png").write_bytes(picture((400, 700), (120, 40, 280, 690), fmt="PNG"))
+        out = StringIO()
+        call_command("add_gown_views", "--dresses", f"--folder={self.folder.name}", "--design=Beige Dress 1", "--design=Yellow Dress 1",
+                     stdout=out)
+        self.assertIn("Beige Dress 1: side and back uploaded to 2 gown(s)", out.getvalue())
+        self.assertIn("Yellow Dress 1: no Side picture in Dress_09", out.getvalue())
+        self.assertIn("1 dress design(s) got side/back photos; 1 left as they were.", out.getvalue())
+        self.assertEqual(Gown.objects.get(name="Yellow Dress 1").side_photo_url, "")
         self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
 
     def test_kids_gowns_follow_the_numbering_of_their_pictures_and_fill_every_size(self):
