@@ -53,6 +53,17 @@
     .au-lbl { font-size: 0.8125rem; font-weight: 600; letter-spacing: .01em; color: #667085; }
     .dark .au-lbl { color: #98a2b3; }
     .au-field .ar-search-input { padding-left: .8rem; font-size: .875rem; }
+    .au-dates { display: contents; }                      /* the From, To and Show boxes sit in the same row as Person and When, on one baseline */
+    .au-dates[hidden], .au-err[hidden] { display: none; }
+    .au-field--day { flex: 0 1 9.75rem; min-width: 8.5rem; }
+    .au-pair { display: flex; align-items: flex-end; gap: .75rem; flex: 0 1 auto; }                /* the To day and its Show button wrap together */
+    .au-date { color-scheme: light; }
+    .dark .au-date { color-scheme: dark; }
+    .au-show { height: 2.5rem; padding: 0 1.25rem; border: 1px solid #465fff; border-radius: .6rem; background: #465fff; color: #fff; font-size: .875rem; font-weight: 600; cursor: pointer; }
+    .au-show:hover { background: #3641f5; border-color: #3641f5; }
+    .au-show:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+    .au-err { flex: 1 1 100%; margin: 0; font-size: .8125rem; font-weight: 500; color: #b42318; }
+    .dark .au-err { color: #fda29b; }
     .au-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-left: auto; }
     .au-toggles .ar-filter { height: 2.5rem; white-space: nowrap; }
     a.ar-filter { text-decoration: none; }
@@ -1303,7 +1314,7 @@
                 <button type="button" class="au-tab" role="tab" id="au-tab-staff" aria-controls="au-pane-staff" aria-selected="{% if tab == 'staff' %}true{% else %}false{% endif %}" :aria-selected="tab === 'staff' ? 'true' : 'false'" @click="tab = 'staff'">Staff activity <span class="au-n">{{ activity|length }}</span></button>
               </div>
               <div id="au-pane-actions" role="tabpanel" aria-labelledby="au-tab-actions" x-show="tab === 'actions'"{% if tab == 'staff' %} x-cloak{% endif %}>
-              <form method="get" class="au-toolbar" id="au-form">
+              <form method="get" class="au-toolbar" id="au-form" data-today="{{ today_iso }}" novalidate>
                 {% if filters.important %}<input type="hidden" name="important" value="1">{% endif %}
                 {% if filters.signins %}<input type="hidden" name="signins" value="1">{% endif %}
                 <div class="au-toolrow">
@@ -1317,25 +1328,30 @@
                 </div>
                 <div class="au-filters">
                   <label class="au-field"><span class="au-lbl">Person</span>
-                    <select name="staff" class="ar-search-input au-select" onchange="this.form.submit()" aria-label="Show one person only">
+                    <select name="staff" class="ar-search-input au-select" aria-label="Show one person only">
                       <option value="all">Everyone</option>
                       {% for person in staff_choices %}<option value="{{ person.id }}"{% if filters.staff == person.id %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
                     </select>
                   </label>
                   <label class="au-field"><span class="au-lbl">When</span>
-                    <select name="range" class="ar-search-input au-select" onchange="this.form.submit()" aria-label="Show one period only">
-                      {% for key, label in ranges %}<option value="{{ key }}"{% if filters.range == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    <select name="range" id="au-range" class="ar-search-input au-select" aria-label="Show one period only" aria-controls="au-dates">
+                      {% for key, label in ranges %}<option value="{{ key }}"{% if filters.range == key %} selected{% endif %}>{% if key == "custom" and filters.range == "custom" and range_words %}{{ range_words }}{% else %}{{ label }}{% endif %}</option>{% endfor %}
                     </select>
                   </label>
-                  {% if filters.range == "custom" %}
-                  <label class="au-field"><span class="au-lbl">From</span><input type="date" name="from" value="{{ filters.from }}" class="ar-search-input au-date" onchange="this.form.submit()" aria-label="From this day"></label>
-                  <label class="au-field"><span class="au-lbl">Up to</span><input type="date" name="to" value="{{ filters.to }}" class="ar-search-input au-date" onchange="this.form.submit()" aria-label="Up to this day"></label>
-                  {% endif %}
+                  <!-- "Pick dates...": a From day and a To day (the same day twice is one exact day) and a Show button, the same way as Rental History. It opens at once, on this page. -->
+                  <div class="au-dates" id="au-dates" role="group" aria-label="Pick the dates"{% if filters.range != "custom" %} hidden{% endif %}>
+                    <label class="au-field au-field--day"><span class="au-lbl">From</span><input type="date" id="au-from" name="from" value="{{ filters.from }}" max="{{ today_iso }}" class="ar-search-input au-date" aria-label="From this day"></label>
+                    <div class="au-pair">
+                      <label class="au-field au-field--day"><span class="au-lbl">To</span><input type="date" id="au-to" name="to" value="{{ filters.to }}" max="{{ today_iso }}" class="ar-search-input au-date" aria-label="To this day"></label>
+                      <button type="submit" class="au-show">Show</button>
+                    </div>
+                  </div>
                   <label class="au-field"><span class="au-lbl">Type</span>
-                    <select name="category" class="ar-search-input au-select" onchange="this.form.submit()" aria-label="Show one kind of action">
+                    <select name="category" class="ar-search-input au-select" aria-label="Show one kind of action">
                       {% for c in categories %}<option value="{{ c.key }}"{% if filters.category == c.key %} selected{% endif %}>{% if c.key == "all" %}All kinds{% else %}{{ c.label }}{% endif %} ({{ c.count }})</option>{% endfor %}
                     </select>
                   </label>
+                  <p class="au-err" id="au-err" role="alert"{% if not range_error %} hidden{% endif %}>{{ range_error }}</p>
                   <div class="au-toggles">
                     <a href="{{ important_link }}" class="ar-filter ar-filter--hot au-toolbar-pill{% if filters.important %} is-on{% endif %}" title="Important: something a staff member did that matters (deleting, cancelling, changing a setting) or an attempt that was refused. Everyday work shows a grey circle."{% if filters.important %} aria-pressed="true"{% endif %}><span class="ar-dot au-dot--sensitive"></span>Important only</a>
                     <a href="{{ signins_link }}" class="ar-filter au-signins-pill{% if filters.signins %} is-on{% endif %}" title="Everyday sign-ins and sign-outs are left out so the work is easy to see. A failed sign-in is always shown."{% if filters.signins %} aria-pressed="true"{% endif %}>Show sign-ins{% if hidden_signins %} <span class="ar-n">{{ hidden_signins }}</span>{% endif %}</a>
@@ -1420,6 +1436,49 @@
     </div>
     <!-- ===== Page Wrapper End ===== -->
 
+  <script>
+    // The filters of the Actions list. Person, Type and "When" send the form as soon as they change; "Pick dates..." instead opens the From / To boxes (nothing is sent until
+    // Show is pressed). Both days are needed, To may not be before From (the same day twice is one exact day) and a day that has not come yet has no actions.
+    (function () {
+      var form = document.getElementById('au-form');
+      if (!form) { return; }
+      var range = document.getElementById('au-range'), box = document.getElementById('au-dates'), from = document.getElementById('au-from'), to = document.getElementById('au-to'),
+          err = document.getElementById('au-err'), today = form.getAttribute('data-today') || '';
+      function say(words) { err.textContent = words || ''; err.hidden = !words; }
+      function problem() {
+        if (range.value !== 'custom') { return ''; }
+        if (!from.value || !to.value) { return 'Pick a From date and a To date.'; }
+        if (to.value < from.value) { return "The To date can't be before the From date."; }
+        if (today && (from.value > today || to.value > today)) { return 'Pick days up to today: a day that has not come yet has no actions.'; }
+        return '';
+      }
+      function send() { if (form.requestSubmit) { form.requestSubmit(); } else { form.dispatchEvent(new Event('submit', { cancelable: true })) && form.submit(); } }
+      form.addEventListener('submit', function (event) {
+        var words = problem();
+        if (words) { event.preventDefault(); say(words); (from.value ? to : from).focus(); return; }
+        say('');
+        from.disabled = to.disabled = range.value !== 'custom';          // another period: no stale dates in the address
+      });
+      range.addEventListener('change', function () {
+        if (range.value === 'custom') {
+          box.hidden = false; say('');
+          if (!from.value) { from.focus(); } else if (!problem()) { send(); }
+          return;
+        }
+        box.hidden = true; say(''); send();
+      });
+      Array.prototype.forEach.call(form.querySelectorAll('select[name="staff"], select[name="category"]'), function (select) {
+        select.addEventListener('change', function () { send(); });          // with "Pick dates..." half done, send() says what is missing instead
+      });
+      // Choosing the From day fills an empty To with the same day (one choice = one exact day). Only once the year is complete, so typing 2026 never fills a year 0002.
+      from.addEventListener('change', function () {
+        say('');
+        if (from.value && !to.value && Number(from.value.slice(0, 4)) >= 1990) { to.value = from.value; }
+      });
+      to.addEventListener('change', function () { say(''); });
+      window.addEventListener('pageshow', function () { from.disabled = to.disabled = false; });          // the Back button can bring the page back with the boxes still switched off
+    })();
+  </script>
   <script defer src="{% static 'arabela_admin/smooth-motion.js' %}?v={{ admin_asset_version }}"></script>
   <script defer src="{% static 'arabela_admin/bundle.js' %}?v={{ admin_asset_version }}"></script>
   <script defer src="{% static 'arabela_admin/global-search.js' %}"></script>

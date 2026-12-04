@@ -26,6 +26,7 @@ PAGE_SIZE = 15           # lines a page: the same number static/arabela_admin/pa
 MAX_EXPORT_ROWS = 10000
 RANGES = (("today", "Today"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("all", "Everything kept"), ("custom", "Pick dates..."))
 DEFAULT_RANGE = "7"
+BACKWARDS_WORDS = "The To date can't be before the From date."
 _CATEGORY_ORDER = [value for value, _label in AuditLog.Category.choices]
 
 # Where a line's "about" chip leads: the page that lists that kind of thing, searched for the label.
@@ -61,8 +62,12 @@ def read_filters(params):
     start, end = _parse_day(params.get("from")), _parse_day(params.get("to"))
     if range_key == "custom" and start is None and end is None:
         range_key = DEFAULT_RANGE
+    # "Pick dates": both days make a stretch (the same day twice is one exact day); a stretch that ends before it starts is not guessed at, the page says so.
+    error = ""
+    if range_key == "custom" and start and end and end < start:
+        error = BACKWARDS_WORDS
     return {
-        "category": category, "staff": staff, "range": range_key,
+        "category": category, "staff": staff, "range": range_key, "error": error,
         "from": start.isoformat() if start else "", "to": end.isoformat() if end else "",
         "q": (params.get("q") or "").strip()[:100],
         "important": params.get("important") == "1",
@@ -81,6 +86,8 @@ def _base_queryset(filters, now=None):
     elif key in ("7", "30"):
         rows = rows.filter(created_at__gte=_local_midnight(today - dt.timedelta(days=int(key) - 1)))
     elif key == "custom":
+        if filters["error"]:
+            return rows.none()
         if filters["from"]:
             rows = rows.filter(created_at__gte=_local_midnight(dt.date.fromisoformat(filters["from"])))
         if filters["to"]:
@@ -112,6 +119,23 @@ def filtered_queryset(filters, now=None):
     elif hides_sign_ins(filters):
         rows = rows.exclude(category=AuditLog.Category.SIGN_IN, outcome=AuditLog.Outcome.OK)
     return rows
+
+
+def range_words(filters):
+    """The chosen dates in plain words, for the "When" box: "Dec 4, 2026" (one day), "Dec 1 – Dec 4, 2026", "Dec 28, 2025 – Jan 3, 2026", "Since Dec 1, 2026",
+    "Up to Dec 4, 2026". Empty when the range is not "Pick dates"."""
+    if filters["range"] != "custom":
+        return ""
+    start = dt.date.fromisoformat(filters["from"]) if filters["from"] else None
+    end = dt.date.fromisoformat(filters["to"]) if filters["to"] else None
+    full = lambda day: date_format(day, "M j, Y")          # noqa: E731
+    if start and end:
+        if start == end:
+            return full(start)
+        if start.year == end.year:
+            return f"{date_format(start, 'M j')} – {full(end)}"
+        return f"{full(start)} – {full(end)}"
+    return f"Since {full(start)}" if start else f"Up to {full(end)}"
 
 
 def _tone(row):
@@ -400,6 +424,9 @@ def audit_log_view(request):
         "today_important_link": link(range="today", category="all", important="1", signins="", staff="all", q=""),
         "export_link": reverse("arabela_admin:audit_log_export") + link(),
         "ranges": RANGES,
+        "range_words": range_words(filters),
+        "range_error": filters["error"],
+        "today_iso": today.isoformat(),
         "staff_choices": [{"id": u.id, "name": staff_display_name(u)} for u in User.objects.filter(is_staff=True).order_by("first_name", "username")],
         "starts_on": date_format(timezone.localtime(first), "M j, Y") if first else "",
         "activity": staff_activity(),

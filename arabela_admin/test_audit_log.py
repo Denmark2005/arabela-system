@@ -8,7 +8,7 @@ search, pager and CSV (including the spreadsheet-formula guard) work; the dashbo
 import csv
 import io
 import json
-from datetime import timedelta
+from datetime import datetime, time as day_time, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -596,6 +596,105 @@ class PageTests(AuditBase):
         with CaptureQueriesContext(connection) as many:
             audit_views.staff_activity()
         self.assertLessEqual(len(many), len(few) + 2)
+
+
+class PickDatesTests(AuditBase):
+    """"Pick dates...": a From day and a To day (the same day twice is one exact day), with a Show button, the way Rental History does it."""
+
+    def setUp(self):
+        super().setUp()
+        self.today = timezone.localdate()
+        self.day = self.today - timedelta(days=10)
+        self.url = reverse("arabela_admin:audit_log")
+        self.client.force_login(self.owner)
+
+    def at(self, day, hour, minute=0, second=0, **overrides):
+        """A line written at a local time on `day` (the clock is moved to it)."""
+        moment = timezone.make_aware(datetime.combine(day, day_time(hour, minute, second)))
+        values = dict(category="Gowns", action="gown.update", summary=f"edit at {day} {hour:02d}:{minute:02d}:{second:02d}", sensitive=False, outcome="ok")
+        values.update(overrides)
+        with patch("django.utils.timezone.now", return_value=moment):
+            return audit.record(self.maria, **values)
+
+    def get(self, **params):
+        return self.client.get(self.url, params)
+
+    def summaries(self, response):
+        return sorted(r["summary"] for r in response.context["rows"])
+
+    def test_one_exact_day_runs_from_its_first_second_to_its_last(self):
+        self.at(self.day - timedelta(days=1), 23, 59, 59)             # the evening before: out
+        self.at(self.day, 0, 0, 0)                                    # the first second of the day: in
+        self.at(self.day, 12, 30)
+        self.at(self.day, 23, 59, 59)                                 # the last second of the day: in
+        self.at(self.day + timedelta(days=1), 0, 0, 0)                # the first second of the next day: out
+        response = self.get(range="custom", **{"from": self.day.isoformat(), "to": self.day.isoformat()})
+        self.assertEqual(self.summaries(response), [f"edit at {self.day} 00:00:00", f"edit at {self.day} 12:30:00", f"edit at {self.day} 23:59:59"])
+
+    def test_a_stretch_of_days_includes_both_ends_and_nothing_outside(self):
+        start, end = self.day, self.day + timedelta(days=2)
+        for offset in (-1, 0, 1, 2, 3):
+            self.at(self.day + timedelta(days=offset), 9)
+        response = self.get(range="custom", **{"from": start.isoformat(), "to": end.isoformat()})
+        self.assertEqual(self.summaries(response), [f"edit at {self.day + timedelta(days=n)} 09:00:00" for n in (0, 1, 2)])
+
+    def test_a_stretch_that_ends_before_it_starts_says_so_and_lists_nothing(self):
+        self.at(self.day, 9)
+        backwards = {"range": "custom", "from": self.day.isoformat(), "to": (self.day - timedelta(days=2)).isoformat()}
+        response = self.get(**backwards)
+        self.assertEqual(response.context["rows"], [])
+        self.assertEqual(response.context["range_error"], "The To date can't be before the From date.")
+        self.assertIn("The To date can&#x27;t be before the From date.", response.content.decode())
+        export = self.client.get(reverse("arabela_admin:audit_log_export"), backwards)
+        self.assertEqual(len(export.content.decode("utf-8-sig").strip().splitlines()), 1)                    # the heading line only
+
+    def test_one_date_alone_still_works_for_an_older_link(self):
+        self.at(self.day - timedelta(days=3), 9)
+        self.at(self.day + timedelta(days=3), 9)
+        since = self.get(range="custom", **{"from": self.day.isoformat()})
+        self.assertEqual(self.summaries(since), [f"edit at {self.day + timedelta(days=3)} 09:00:00"])
+        until = self.get(range="custom", to=self.day.isoformat())
+        self.assertEqual(self.summaries(until), [f"edit at {self.day - timedelta(days=3)} 09:00:00"])
+        self.assertEqual(self.get(range="custom").context["filters"]["range"], "7")                           # no dates at all: the usual last seven days
+
+    def test_the_chosen_dates_are_written_in_plain_words(self):
+        words = audit_views.range_words
+        self.assertEqual(words({"range": "custom", "from": "2026-12-04", "to": "2026-12-04"}), "Dec 4, 2026")
+        self.assertEqual(words({"range": "custom", "from": "2026-12-01", "to": "2026-12-04"}), "Dec 1 – Dec 4, 2026")
+        self.assertEqual(words({"range": "custom", "from": "2025-12-28", "to": "2026-01-03"}), "Dec 28, 2025 – Jan 3, 2026")
+        self.assertEqual(words({"range": "custom", "from": "2026-12-01", "to": ""}), "Since Dec 1, 2026")
+        self.assertEqual(words({"range": "custom", "from": "", "to": "2026-12-04"}), "Up to Dec 4, 2026")
+        self.assertEqual(words({"range": "7", "from": "", "to": ""}), "")
+
+    def test_the_page_opens_the_dates_row_only_for_pick_dates_and_shows_the_chosen_dates_in_the_when_box(self):
+        plain = self.get().content.decode()
+        self.assertIn('id="au-dates"', plain)
+        self.assertIn("hidden", plain.split('id="au-dates"', 1)[1].split(">", 1)[0])                        # closed until "Pick dates..." is chosen
+        self.assertIn(">Pick dates...</option>", plain)
+        chosen = self.get(range="custom", **{"from": "2026-12-01", "to": "2026-12-04"}).content.decode()
+        self.assertNotIn("hidden", chosen.split('id="au-dates"', 1)[1].split(">", 1)[0])                    # open, with the two days in their boxes
+        self.assertIn('id="au-from" name="from" value="2026-12-01"', chosen)
+        self.assertIn('id="au-to" name="to" value="2026-12-04"', chosen)
+        self.assertIn(f'max="{self.today.isoformat()}"', chosen)                                              # a day that has not come has no actions
+        self.assertIn(">Dec 1 – Dec 4, 2026</option>", chosen)
+        self.assertIn('<button type="submit" class="au-show">Show</button>', chosen)
+
+    def test_nothing_sends_the_form_by_itself_while_pick_dates_is_half_done(self):
+        html = self.get().content.decode()
+        form = html.split('class="au-toolbar"', 1)[1].split("</form>", 1)[0]
+        self.assertNotIn("this.form.submit()", form)                                                         # no inline submit left on any filter
+        for needle in ("Pick a From date and a To date.", "The To date can't be before the From date.", "to.value = from.value", "Number(from.value.slice(0, 4)) >= 1990",
+                       "from.disabled = to.disabled = range.value !== 'custom'"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, html)
+
+    def test_every_other_filter_and_the_download_keep_the_dates(self):
+        response = self.get(range="custom", category="Gowns", **{"from": "2026-12-01", "to": "2026-12-04"})
+        for link in (response.context["important_link"], response.context["signins_link"], response.context["export_link"], response.context["categories"][0]["link"]):
+            with self.subTest(link=link):
+                self.assertIn("range=custom", link)
+                self.assertIn("from=2026-12-01", link)
+                self.assertIn("to=2026-12-04", link)
 
 
 class ExportTests(AuditBase):
