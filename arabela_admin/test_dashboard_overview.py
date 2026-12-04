@@ -50,7 +50,7 @@ class AlertTests(SimpleTestCase):
         self.assertEqual(dashboard_money.alerts(None), [])
         self.assertEqual(dashboard_money.alerts({"late_gowns": 0, "pickups_owing": 0, "online_attention": 0}), [])
         one = dashboard_money.alerts({"late_gowns": 1, "pickups_owing": 1, "online_attention": 1})
-        # a late gown is not in this line: the "Late" box counts it
+        # a late gown is not in this line: the "Overdue" box counts it
         self.assertEqual([a["text"] for a in one], ["1 pick-up in the next 2 days still has a balance", "1 online payment needs a look"])
         self.assertEqual([a["url"] for a in one], [reverse("arabela_admin:payments"), reverse("arabela_admin:payment_online")])
         two = dashboard_money.alerts({"late_gowns": 2, "pickups_owing": 3, "online_attention": 2})

@@ -961,7 +961,7 @@ class PageTests(Base):
         self.assertRedirects(response, URL + "?date=2026-12-01", fetch_redirect_response=False)
 
     def test_the_dashboard_has_no_late_warning_line_of_its_own(self):
-        # Late bookings are counted by the Dashboard's "Late" box, which opens Active Reservations (arabela_admin/test_dashboard_today.py).
+        # Late bookings are counted by the Dashboard's "Overdue" box, which opens Active Reservations (arabela_admin/test_dashboard_today.py).
         self.assertEqual(dashboard_money.alerts({"late_gowns": 2, "pickups_owing": 0, "online_attention": 0}), [])
 
     def test_it_is_closed_to_everyone_but_staff(self):

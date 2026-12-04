@@ -17,7 +17,7 @@ from arabela_admin import notifications, rental_report
 from arabela_admin.morning import in_the_morning
 from arabela_admin.test_active_dropdown import ActiveDropdownBase
 from gowns.models import Gown, GownUnavailability
-from reservations import payments
+from reservations import payments, pickup_rules
 from reservations.models import Payment, Reservation, ReservationItem
 
 User = get_user_model()
@@ -126,7 +126,8 @@ class PickUpTests(Base):
         self.assertEqual(self.tab(work, "pickups")["rows"][0]["word"], "Missed pick-up")
         self.assertEqual(self.words(self.box(work, "returns")), ["1 due today"])
         self.assertEqual(self.tab(work, "returns")["rows"][0]["word"], "Due today")
-        self.assertEqual(self.words(self.box(work, "late")), ["1 missed pick-up"])
+        overdue = self.box(work, "overdue")                                              # due today is not overdue, and a missed pick-up never is
+        self.assertEqual((overdue["number"], self.words(overdue)), (0, []))
 
     def test_a_booking_with_two_gowns_is_one_line_and_a_cancelled_gown_is_left_out(self):
         self.book("Two Gowns", "09170000000", [(0, 4, S.PICKUP, {}), (0, 4, S.PICKUP, {})])
@@ -163,23 +164,50 @@ class ReturnTests(Base):
         self.assertEqual(self.words(self.box(self.work(), "returns")), [])
 
 
-class LateAndPrepareTests(Base):
-    def test_late_counts_the_two_filters_and_the_most_days_come_first(self):
+class OverdueAndPrepareTests(Base):
+    def test_overdue_counts_that_filter_alone_and_the_most_days_come_first(self):
         self.one("Overdue Long", -12, -8, S.RESERVED, picked_up_on=self.today - timedelta(days=12))
         self.one("Overdue Short", -5, -1, S.RESERVED, picked_up_on=self.today - timedelta(days=5))
-        self.one("Missed Two", -2, 2)
-        work = self.work()
-        box = self.box(work, "late")
-        self.assertEqual((box["number"], self.words(box), box["url"]), (3, ["1 missed pick-up", "2 overdue"], f"{ACTIVE}?state=overdue"))
-        self.assertEqual([p["url"] for p in box["parts"]], [f"{ACTIVE}?state=missed", f"{ACTIVE}?state=overdue"])
-        tab = self.tab(work, "late")
-        self.assertEqual([(r["customer"], r["word"]) for r in tab["rows"]], [
-            ("Overdue Long", "Overdue 8 days"), ("Missed Two", "Missed pick-up 2 days"), ("Overdue Short", "Overdue 1 day")])
-        self.assertEqual([link["url"] for link in tab["links"]], [f"{ACTIVE}?state=overdue", f"{ACTIVE}?state=missed"])
+        self.one("Missed Two", -2, 2)                                                    # never collected: not overdue
+        self.one("Due Today", -4, 0, S.RESERVED, picked_up_on=self.today - timedelta(days=4))    # not overdue until tomorrow
+        response, html = self.dashboard()
+        work = response.context["today_work"]
+        box = self.box(work, "overdue")
+        self.assertEqual((box["title"], box["number"], self.words(box), box["url"]), ("Overdue", 2, ["2 gowns still out", "longest 8 days"], f"{ACTIVE}?state=overdue"))
+        tab = self.tab(work, "overdue")
+        self.assertEqual((tab["label"], tab["count"]), ("Overdue", 2))
+        self.assertEqual([(r["customer"], r["word"]) for r in tab["rows"]], [("Overdue Long", "Overdue 8 days"), ("Overdue Short", "Overdue 1 day")])
+        self.assertEqual([link["url"] for link in tab["links"]], [f"{ACTIVE}?state=overdue"])
+        self.assertIn('class="db-box db-box--overdue is-hot"', html)
+        self.assertNotIn(">Late<", html)
+        pickups = self.box(work, "pickups")
+        self.assertEqual((pickups["number"], self.words(pickups)), (0, ["1 missed earlier"]))
+        self.assertEqual([p.get("url") for p in pickups["parts"]], [f"{ACTIVE}?state=missed"])
+        self.assertIn(f'<a class="db-part db-part--bad" href="{ACTIVE}?state=missed">1 missed earlier</a>', html)
 
-    def test_only_missed_pick_ups_make_the_box_open_that_filter(self):
-        self.one("Missed", -1, 3)
-        self.assertEqual(self.box(self.work(), "late")["url"], f"{ACTIVE}?state=missed")
+    def test_one_booking_with_two_gowns_out_is_one_booking_and_two_gowns(self):
+        out = {"picked_up_on": self.today - timedelta(days=9)}
+        self.book("Two Out", "09170000000", [(-9, -6, S.RESERVED, dict(out)), (-9, -2, S.RESERVED, dict(out))])
+        work = self.work()
+        box = self.box(work, "overdue")
+        self.assertEqual((box["number"], self.words(box)), (1, ["2 gowns still out", "longest 6 days"]))
+        [row] = self.tab(work, "overdue")["rows"]
+        self.assertEqual((row["customer"], row["more"], row["word"]), ("Two Out", 1, "Overdue 6 days"))
+        self.one("One Out", -5, -3, S.RESERVED, picked_up_on=self.today - timedelta(days=5))
+        self.assertEqual(self.words(self.box(self.work(), "overdue")), ["3 gowns still out", "longest 6 days"])
+
+    def test_a_gown_missed_earlier_is_still_counted_when_another_gown_of_the_booking_was_picked_up_today(self):
+        self.book("Half Missed", "09170000000", [(-1, 4, S.PICKUP, {}), (0, 4, S.RESERVED, {"picked_up_on": self.today})])
+        work = self.work()
+        pickups = self.box(work, "pickups")
+        self.assertEqual((pickups["number"], self.words(pickups)), (1, ["1 picked up", "1 missed earlier"]))
+        self.assertEqual(self.box(work, "overdue")["number"], 0)
+
+    def test_an_overdue_gown_back_again_leaves_the_box(self):
+        _, item = self.one("Came Back", -9, -4, S.RESERVED, picked_up_on=self.today - timedelta(days=9))
+        self.assertEqual(self.box(self.work(), "overdue")["number"], 1)
+        ReservationItem.objects.filter(pk=item.pk).update(stage=S.RETURNED, returned_on=self.today)
+        self.assertEqual(self.box(self.work(), "overdue")["number"], 0)
 
     def test_to_prepare_counts_the_gowns_not_ready_on_gown_monitorings_next_three_days(self):
         _, ready = self.one("Ready Soon", 1, 5)
@@ -199,8 +227,9 @@ class LateAndPrepareTests(Base):
         response, html = self.dashboard()
         work = response.context["today_work"]
         self.assertEqual([b["number"] for b in work["boxes"]], [0, 0, 0, 0])
-        for words in ("No pick-ups today", "No returns today", "Nothing in the next 3 days", "Nobody is late", "No pick-ups today.", "Nobody is late."):
+        for words in ("No pick-ups today", "No returns today", "Nothing in the next 3 days", "Nothing is overdue", "No pick-ups today.", "Nothing is overdue."):
             self.assertIn(words, html)
+        self.assertNotIn("is-hot", html[html.index('class="db-today"'):html.index('class="db-card db-sched"')])
 
     def test_the_schedule_lists_six_and_says_how_many_more(self):
         for n in range(8):
@@ -209,7 +238,7 @@ class LateAndPrepareTests(Base):
         tab = self.tab(response.context["today_work"], "pickups")
         self.assertEqual((tab["count"], len(tab["rows"]), tab["more"]), (8, 6, 2))
         self.assertIn("Showing 6 of 8", html)
-        self.assertEqual(html.count('class="db-line"'), 6)                        # six pick-ups listed; no returns and nobody late
+        self.assertEqual(html.count('class="db-line"'), 6)                        # six pick-ups listed; no returns and nothing overdue
         self.assertIn(f'data-db-day="pickup">See all in Active Reservations', html)
 
     def test_what_a_customer_typed_cannot_become_markup(self):
@@ -263,21 +292,28 @@ class EveryNumberMatchesTests(Base):
         work = self.work()
         self.assertEqual(self.box(work, "pickups")["number"], len(pickups))
         self.assertEqual(self.box(work, "returns")["number"], len(returns))
-        self.assertEqual(self.box(work, "late")["number"], len(missed) + len(overdue))
-        texts = " ".join(self.words(self.box(work, "late")))
-        self.assertEqual(re.findall(r"(\d+) missed", texts), [str(len(missed))] if missed else [])
-        self.assertEqual(re.findall(r"(\d+) overdue", texts), [str(len(overdue))] if overdue else [])
-        for key, expected in (("pickups", pickups), ("returns", returns), ("late", missed | overdue)):
+        box = self.box(work, "overdue")
+        self.assertEqual(box["number"], len(overdue))
+        today_date = self.today
+        out = [i for i in ReservationItem.objects.filter(reservation_id__in=overdue, stage__in=(S.RESERVED, S.OVERDUE), return_date__lt=today_date)]
+        self.assertEqual(re.findall(r"(\d+) gowns? still out", " ".join(self.words(box))), [str(len(out))] if overdue else [])
+        for key, expected in (("pickups", pickups), ("returns", returns), ("overdue", overdue)):
             tab = self.tab(work, key)
             self.assertEqual(tab["count"], len(expected), key)
             shown = {r["booking_id"] for r in tab["rows"]}
             self.assertTrue(shown <= expected, key)
             self.assertEqual(len(shown), min(len(expected), 6), key)
-        # the small line of a box adds up to its big number
+        # the small line of a box adds up to its big number ("completed" and "missed earlier" are said beside it, not part of it)
         for key in ("pickups", "returns"):
             box = self.box(work, key)
-            counted = sum(int(t.split()[0]) for t in self.words(box) if not t.endswith("completed"))
+            counted = sum(int(t.split()[0]) for t in self.words(box) if not t.endswith(("completed", "earlier")))
             self.assertEqual(counted, box["number"], (key, self.words(box)))
+        # every booking of the "Missed pick-up" filter is on the Pick-ups today box: as one of today's "missed", or as "missed earlier"
+        said = " ".join(self.words(self.box(work, "pickups")))
+        earlier = sum(int(n) for n in re.findall(r"(\d+) missed earlier", said))
+        called_missed_today = {i.reservation_id for i in ReservationItem.objects.filter(reservation_id__in=missed, stage=S.PICKUP)
+                               if self.today in (i.rental_date, i.picked_up_on) and pickup_rules.missed_days(i)}
+        self.assertEqual(earlier, len(missed - called_missed_today))
         monitoring = self.client.get(reverse("arabela_admin:gown_monitoring"), {"when": "next3"}).context["prepare_tally"]
         self.assertEqual(self.box(work, "prepare")["number"], monitoring["problem"] + monitoring["prepare"])
         return len(pickups), len(returns), len(missed), len(overdue)

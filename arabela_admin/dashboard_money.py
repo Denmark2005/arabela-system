@@ -236,7 +236,7 @@ def shop_today(today):
 
 def alerts(shop_today):
     """The warning line under the greeting, as [{"text", "url"}]: one piece per thing that needs a person, nothing when nothing does. Each piece opens the
-    page with the details. Late bookings are not here: the Dashboard's "Late" box counts them (arabela_admin/dashboard_today.py)."""
+    page with the details. Overdue bookings are not here: the Dashboard's "Overdue" box counts them (arabela_admin/dashboard_today.py)."""
     if not shop_today:
         return []
     out = []

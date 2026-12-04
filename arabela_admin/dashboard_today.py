@@ -1,11 +1,13 @@
-"""The Dashboard's "Today": four boxes (Pick-ups today, Returns today, To prepare, Late) and Today's schedule under them.
+"""The Dashboard's "Today": four boxes (Pick-ups today, Returns today, To prepare, Overdue) and Today's schedule under them.
 
 Nothing is stored, and nothing is counted a second way, so every number is the one the page it opens shows:
   pick-ups / returns today   the bookings Active Reservations lists for today's date (a gown picked up or due today; due back or brought back today)
-  late                       the bookings in that page's "Missed pick-up" and "Overdue" filters (views._booking_state)
+  overdue                    the bookings in that page's "Overdue" filter (views._booking_state): a gown still out past its return date
   to prepare                 the gowns on Gown Monitoring's To prepare list for the next 3 days that are not ready yet, judged by that page's own
                              rules (monitoring.gown_problem_details and the "ready" mark)
-A gown the shop cancelled is no longer part of its booking, and a booking whose every gown is back has left Active Reservations."""
+A booking in that page's "Missed pick-up" filter that no line of today's pick-ups already calls missed is counted on the Pick-ups today box as
+"missed earlier", so it is never out of sight. A gown the shop cancelled is no longer part of its booking, and a booking whose every gown is
+back has left Active Reservations."""
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -100,18 +102,12 @@ def _return_line(booking, gowns, today):
     return _row(booking, gowns, today, key="done", word="Returned")
 
 
-def _late_line(booking, items, live, today, state):
-    """A booking in Active Reservations' "Overdue" or "Missed pick-up" filter, with its days."""
-    if state == "overdue":
-        gowns = sorted((g for g in items if _effective_stage(g, today) == STAGE.OVERDUE), key=lambda g: -(_days_late(g, today) or 0))
-        days = _days_late(gowns[0], today) or 0
-        row = _row(booking, gowns, today, key="overdue", word=f"Overdue {_count(days, 'day')}", detail=f"Was due {monitoring._short(gowns[0].return_date, today)}")
-    else:
-        gowns = sorted((g for g in live if g.stage == STAGE.PICKUP and pickup_rules.missed_days(g)), key=lambda g: -pickup_rules.missed_days(g))
-        days = pickup_rules.missed_days(gowns[0])
-        row = _row(booking, gowns, today, key="missed", word=f"Missed pick-up {_count(days, 'day')}",
-                   detail=f"Pick-up was {monitoring._short(gowns[0].rental_date, today)}")
-    row["days"] = days
+def _overdue_line(booking, items, today):
+    """A booking in Active Reservations' "Overdue" filter: its gowns still out past their return date, the longest overdue named first."""
+    gowns = sorted((g for g in items if _effective_stage(g, today) == STAGE.OVERDUE), key=lambda g: -(_days_late(g, today) or 0))
+    days = _days_late(gowns[0], today) or 0
+    row = _row(booking, gowns, today, key="overdue", word=f"Overdue {_count(days, 'day')}", detail=f"Was due {monitoring._short(gowns[0].return_date, today)}")
+    row["days"], row["gowns_out"] = days, len(gowns)
     return row
 
 
@@ -131,7 +127,7 @@ def _parts(*pairs):
 def build(today):
     """{"boxes": [the four boxes], "tabs": [the schedule's three lists]} for the shop's own `today`."""
     running = _running(today)
-    pickups, returns, late, completed = [], [], [], 0
+    pickups, returns, overdue, missed, completed = [], [], [], set(), 0
     for booking in running:
         items = list(booking.items.all())
         live = [g for g in items if g.stage != STAGE.CANCELLED]
@@ -145,8 +141,10 @@ def build(today):
         if back_today:
             returns.append((booking, back_today))
         state = _booking_state(items, today)
-        if state in ("overdue", "missed"):
-            late.append(_late_line(booking, items, live, today, state))
+        if state == "overdue":
+            overdue.append(_overdue_line(booking, items, today))
+        elif state == "missed":
+            missed.add(booking.pk)
 
     # The gowns collected today and the two days after it that are still in the shop -- and the ones late for pick-up still inside their dates, as Gown
     # Monitoring lists them -- and what keeps any of them from being ready, asked once, by its rules (today's waiting pick-ups are among them).
@@ -156,19 +154,19 @@ def build(today):
     problems = monitoring.gown_problem_details(soon, today)
     pickup_rows = _ordered([_pickup_line(booking, gowns, today, problems) for booking, gowns in pickups], PICKUP_ORDER)
     return_rows = _ordered([_return_line(booking, gowns, today) for booking, gowns in returns], RETURN_ORDER)
-    late_rows = sorted(late, key=lambda r: (-r["days"], r["key"] != "overdue", r["customer"].casefold(), r["booking_id"]))
+    overdue_rows = sorted(overdue, key=lambda r: (-r["days"], r["customer"].casefold(), r["booking_id"]))
 
     troubled = sum(1 for g in soon if g.id in problems)
     ready = sum(1 for g in soon if g.id not in problems and g.is_ready_for_pickup)
     not_ready = len(soon) - ready
 
-    missed, overdue = _tally(late_rows, "missed"), _tally(late_rows, "overdue")
     attention = _tally(pickup_rows, "problem", "prepare", "owing")
-    late_parts = []                                    # each count opens its own filter of Active Reservations
-    if missed:
-        late_parts.append({"text": _count(missed, "missed pick-up"), "tone": "bad", "url": _active(state="missed")})
-    if overdue:
-        late_parts.append({"text": f"{overdue} overdue", "tone": "bad", "url": _active(state="overdue")})
+    missed_earlier = len(missed - {r["booking_id"] for r in pickup_rows if r["key"] == "missed"})      # missed, and today's list doesn't say so
+    earlier_part = ([{"text": f"{missed_earlier} missed earlier", "tone": "bad", "url": _active(state="missed")}] if missed_earlier else [])
+    overdue_parts = []
+    if overdue_rows:
+        overdue_parts = [{"text": f"{_count(sum(r['gowns_out'] for r in overdue_rows), 'gown')} still out", "tone": "bad"},
+                         {"text": f"longest {_count(overdue_rows[0]['days'], 'day')}", "tone": "bad"}]
     day = today.isoformat()
     pickups_url, returns_url = _active(date=day, kind="pickup"), _active(date=day, kind="return")
     due_words = "{} due today" if pickup_rules.hours_over() else "{} due by 7 PM"
@@ -178,7 +176,7 @@ def build(today):
         {"key": "pickups", "title": "Pick-ups today", "number": len(pickup_rows), "url": pickups_url, "day": "pickup",
          "empty": "No pick-ups today",
          "parts": _parts((_tally(pickup_rows, "ready"), "{} ready", "ok"), (attention, "{} needs attention" if attention == 1 else "{} need attention", "warn"),
-                         (_tally(pickup_rows, "missed"), "{} missed", "bad"), (_tally(pickup_rows, "done"), "{} picked up", "muted")),
+                         (_tally(pickup_rows, "missed"), "{} missed", "bad"), (_tally(pickup_rows, "done"), "{} picked up", "muted")) + earlier_part,
          "hint": "Bookings with a pick-up today. Opens them in Active Reservations."},
         {"key": "returns", "title": "Returns today", "number": len(return_rows), "url": returns_url, "day": "return",
          "empty": "No returns left today" if completed else "No returns today",
@@ -190,11 +188,10 @@ def build(today):
          "parts": _parts((troubled, "{} with a problem", "bad"), (ready, "{} ready", "ok")),
          "lead": "Not ready, next 3 days" if soon else "",
          "hint": "Gowns to be picked up in the next 3 days, or late for pick-up, that are not ready yet. Opens Gown Monitoring."},
-        {"key": "late", "title": "Late", "number": len(late_rows),
-         "url": _active(state="overdue") if overdue else _active(state="missed") if missed else _active(), "day": "",
-         "empty": "Nobody is late",
-         "parts": late_parts,
-         "hint": "Bookings with a missed pick-up or an overdue gown. Opens them in Active Reservations."},
+        {"key": "overdue", "title": "Overdue", "number": len(overdue_rows), "url": _active(state="overdue"), "day": "",
+         "empty": "Nothing is overdue",
+         "parts": overdue_parts,
+         "hint": "Bookings with a gown past its return date. Opens them in Active Reservations."},
     ]
 
     def tab(key, label, rows, empty, links):
@@ -205,8 +202,6 @@ def build(today):
         tab("returns", "Returns", return_rows,
             f"No returns left today. {_count(completed, 'booking')} completed today." if completed else "No returns today.",
             [{"text": "See all in Active Reservations", "url": returns_url, "day": "return"}]),
-        tab("late", "Late", late_rows, "Nobody is late.",
-            ([{"text": "See overdue", "url": _active(state="overdue"), "day": ""}] if overdue else [])
-            + ([{"text": "See missed pick-ups", "url": _active(state="missed"), "day": ""}] if missed else [])),
+        tab("overdue", "Overdue", overdue_rows, "Nothing is overdue.", [{"text": "See all in Active Reservations", "url": _active(state="overdue"), "day": ""}]),
     ]
     return {"boxes": boxes, "tabs": tabs}

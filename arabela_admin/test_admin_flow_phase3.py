@@ -489,9 +489,9 @@ class DashboardPageTests(Base):
         self.assertEqual(response.context["shop_today"]["new_bookings"], 2)
         self.assertIn("1 pick-up in the next 2 days still has a balance", line)
         self.assertIn(f'href="{reverse("arabela_admin:payments")}"', line)
-        self.assertNotIn("overdue", line)                                                     # the "Late" box counts it instead
-        late = next(box for box in response.context["today_work"]["boxes"] if box["key"] == "late")
-        self.assertEqual((late["number"], late["url"]), (1, f'{reverse("arabela_admin:active_reservations")}?state=overdue'))
+        self.assertNotIn("overdue", line)                                                     # the "Overdue" box counts it instead
+        overdue = next(box for box in response.context["today_work"]["boxes"] if box["key"] == "overdue")
+        self.assertEqual((overdue["number"], overdue["url"]), (1, f'{reverse("arabela_admin:active_reservations")}?state=overdue'))
 
     def test_the_warning_line_is_not_there_when_nothing_needs_a_person(self):
         _, html = self.page()

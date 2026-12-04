@@ -1457,13 +1457,13 @@
                 <div class="db-alerts" data-live-region="overview-alerts">{% if alerts %}<div class="db-alert"><span class="db-alert-ic" aria-hidden="true">!</span><span>{% for a in alerts %}{% if not forloop.first %}<span class="db-alert-sep" aria-hidden="true"> &middot; </span>{% endif %}<a href="{{ a.url }}">{{ a.text }}</a>{% endfor %}</span></div>{% endif %}</div>
 
                 {% comment %} TODAY: four boxes and the schedule under them (arabela_admin/dashboard_today.py). Every number is the one the page it opens shows. They
-                   never change with the date buttons further down. The whole box is the link; the two counts of "Late" are links of their own. {% endcomment %}
+                   never change with the date buttons further down. The whole box is the link; a "missed earlier" count is a link of its own. {% endcomment %}
                 <h2 class="db-sec">Today</h2>
                 <div data-live-region="overview-today">
                   {% if today_work %}
                   <div class="db-today">
                     {% for box in today_work.boxes %}
-                    <div class="db-box db-box--{{ box.key }}{% if box.key == 'late' and box.number %} is-hot{% endif %}">
+                    <div class="db-box db-box--{{ box.key }}{% if box.key == 'overdue' and box.number %} is-hot{% endif %}">
                       <a class="db-box-main" href="{{ box.url }}" title="{{ box.hint }}"{% if box.day %} data-db-day="{{ box.day }}"{% endif %}><span class="db-box-title">{{ box.title }}</span><span class="db-box-num{% if not box.number %} is-zero{% endif %}">{{ box.number }}</span></a>
                       {% if box.lead %}<p class="db-box-sub">{{ box.lead }}</p>{% elif not box.number %}<p class="db-box-sub">{{ box.empty }}</p>{% endif %}
                       {% if box.parts %}<p class="db-box-sub">{% for part in box.parts %}{% if not forloop.first %} <span class="db-sep" aria-hidden="true">&middot;</span> {% endif %}{% if part.url %}<a class="db-part db-part--{{ part.tone }}" href="{{ part.url }}">{{ part.text }}</a>{% else %}<span class="db-part db-part--{{ part.tone }}">{{ part.text }}</span>{% endif %}{% endfor %}</p>{% endif %}
