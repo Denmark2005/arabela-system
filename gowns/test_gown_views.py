@@ -22,8 +22,10 @@ from gowns.management.commands.add_dresses import DRESSES as ADDED_DRESSES
 from gowns.management.commands.add_evening_gowns import EVENING_GOWNS as ADDED_EVENING_GOWNS
 from gowns.management.commands.add_filipiniana import FILIPINIANAS as ADDED_FILIPINIANAS
 from gowns.management.commands.add_gown_views import (
-    BALL_GOWNS, BARONGS, BY_THE_DRESS, DRESSES, EVENING_GOWNS, FILIPINIANAS, KIDS_GOWNS, LONG_GOWNS, LUXURY_GOWNS, MOTHER_GOWNS, SUITS,
+    BALL_GOWNS, BARONGS, BY_THE_DRESS, DRESSES, EVENING_GOWNS, FILIPINIANAS, GUEST_GOWNS, KIDS_GOWNS, LONG_GOWNS, LUXURY_GOWNS, MOTHER_GOWNS,
+    SUITS,
 )
+from gowns.management.commands.add_guest_gowns import GUEST_GOWNS as ADDED_GUEST_GOWNS
 from gowns.management.commands.add_kids_gowns import KIDS_GOWNS as ADDED_KIDS_GOWNS
 from gowns.management.commands.add_long_gowns import LONG_GOWNS as ADDED_LONG_GOWNS
 from gowns.management.commands.add_luxury_gowns import LUXURY_GOWNS as ADDED_LUXURY_GOWNS
@@ -546,6 +548,29 @@ class AddGownViewsCommandTests(TestCase):
         self.assertIn("Yellow Dress 1: no Side picture in Dress_09", out.getvalue())
         self.assertIn("1 dress design(s) got side/back photos; 1 left as they were.", out.getvalue())
         self.assertEqual(Gown.objects.get(name="Yellow Dress 1").side_photo_url, "")
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_guest_gowns_follow_the_order_of_their_names_and_one_without_pictures_is_left_alone(self):
+        self.assertEqual(len(GUEST_GOWNS), 17)
+        self.assertEqual(list(GUEST_GOWNS), sorted(GUEST_GOWNS))
+        self.assertEqual(sorted(GUEST_GOWNS), sorted(row[0] for row in ADDED_GUEST_GOWNS))         # the same names the catalog was built with
+        self.assertEqual((GUEST_GOWNS[0], GUEST_GOWNS[10], GUEST_GOWNS[16]),
+                         ("Blue Guest Gown 1", "Rose Gold Guest Gown 1", "Slate Blue Guest Gown 2"))
+        front = default_storage.url(default_storage.save("gown_photos/guest.jpg", ContentFile(FRONT)))
+        for number, size in ((1, Gown.Size.LARGE), (2, Gown.Size.EXTRA_LARGE)):
+            gown("Blue Guest Gown 1", number=number, size=size, category=Gown.Category.GUEST_GOWN, front=front)
+        gown("Rose Gold Guest Gown 1", number=3, category=Gown.Category.GUEST_GOWN, front=front)
+        folder = Path(self.folder.name) / "Guest_Gown_01"
+        folder.mkdir()
+        for view in ("Side", "Back"):
+            (folder / f"Guest_Gown_01_{view}.png").write_bytes(picture((400, 700), (120, 40, 280, 690), fmt="PNG"))
+        out = StringIO()
+        call_command("add_gown_views", "--guest", f"--folder={self.folder.name}", "--design=Blue Guest Gown 1",
+                     "--design=Rose Gold Guest Gown 1", stdout=out)
+        self.assertIn("Blue Guest Gown 1: side and back uploaded to 2 gown(s)", out.getvalue())
+        self.assertIn("Rose Gold Guest Gown 1: no Side picture in Guest_Gown_11", out.getvalue())
+        self.assertIn("1 guest gown design(s) got side/back photos; 1 left as they were.", out.getvalue())
+        self.assertEqual(Gown.objects.get(name="Rose Gold Guest Gown 1").side_photo_url, "")
         self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
 
     def test_kids_gowns_follow_the_numbering_of_their_pictures_and_fill_every_size(self):
