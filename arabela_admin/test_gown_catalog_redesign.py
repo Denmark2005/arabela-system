@@ -288,6 +288,34 @@ class GownWindowTests(CatalogBase):
         rules = page[page.index("/* ---- The gown window (the eye)"):page.index("/* its six facts: three to a row")]
         self.assertEqual([size for size in re.findall(r"font-size: (\.?[\d.]+)rem", rules) if float(size) < 0.875], [])
 
+    def test_a_gown_opened_from_blocked_gowns_today_gets_the_same_details_as_from_the_list(self):
+        fabric = 'Tulle "soft" & lace'
+        description = "First line's end.\nSecond line with </script> and {braces}."
+        for number in (31, 32):                                       # two sizes of one design: the window says it is shared by both
+            gown = make_gown(number, name="Blocked Design", fabric=fabric, description=description, photo_url="https://p.test/front.jpg",
+                             side_photo_url="https://p.test/side.jpg", back_photo_url="https://p.test/back.jpg")
+        today = timezone.localdate()
+        GownUnavailability.objects.create(gown=gown, start_date=today, end_date=today + timedelta(days=2), reason=GownUnavailability.Reason.choices[0][0])
+        _, html = self.page()
+        block = html[html.index("<!-- Blocked Gowns list"):html.index("<!-- Tag Colors:")]
+
+        class Buttons(HTMLParser):
+            found = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "button" and "data-gown-details" in dict(attrs):
+                    self.found.append(dict(attrs))
+
+        parser = Buttons()
+        parser.feed(block)
+        self.assertEqual(len(parser.found), 1)
+        button = parser.found[0]
+        self.assertEqual((button["data-fabric"], button["data-description"].replace("\r\n", "\n"), button["data-sizes"]), (fabric, description, "2"))
+        self.assertEqual((button["data-photo"], button["data-side"], button["data-back"]),
+                         ("https://p.test/front.jpg", "https://p.test/side.jpg", "https://p.test/back.jpg"))
+        self.assertIn("...rowDetails($el) }; openGownBlockForm(); isViewModal = true; showBlockedGownsList = false", button["@click"])
+        self.assertIn("el.closest('[data-gown-row], [data-gown-details]')", source())
+
     def test_the_six_facts_sit_in_a_compact_block(self):
         window = self.window()
         self.assertIn('<div class="gc-win-facts">', window)

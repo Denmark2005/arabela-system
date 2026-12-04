@@ -484,9 +484,10 @@
         }
         return '';
       },
-      // The fabric, description, size count and photos of a gown's row, kept on the row itself (data-*) so any text is safe to read back.
+      // The fabric, description, size count and photos of a gown, kept on its line in the list or in Blocked Gowns Today (data-*) so any text is
+      // safe to read back.
       rowDetails(el) {
-        const row = el.closest('[data-gown-row]');
+        const row = el.closest('[data-gown-row], [data-gown-details]');
         const data = (row && row.dataset) || {};
         return { fabric: data.fabric || '', description: data.description || '', designSizes: Number(data.sizes || 1),
           photoUrl: data.photo || '', sidePhotoUrl: data.side || '', backPhotoUrl: data.back || '' };
@@ -2326,7 +2327,8 @@
                   {% for row in blocked_gowns_today %}
                   <button
                     type="button"
-                    @click="viewingGown = { id: {{ row.gown.id }}, gownId: '{{ row.gown.gown_id|escapejs }}', name: '{{ row.gown.name|escapejs }}', category: '{{ row.gown.category|escapejs }}', colorName: '{{ row.gown.color_name|escapejs }}', colorCode: '{{ row.gown.color_code|escapejs }}', size: '{{ row.gown.size|escapejs }}', designVariant: '{{ row.gown.design_variant|escapejs }}', price: '{{ row.gown.rental_price }}', condition: '{{ row.gown.condition|escapejs }}', status: '{{ row.gown.status|escapejs }}', notes: '{{ row.gown.notes|escapejs }}', slug: '{{ row.gown.slug|escapejs }}', photoUrl: '{{ row.gown.photo_url|escapejs }}', sidePhotoUrl: '{{ row.gown.side_photo_url|escapejs }}', backPhotoUrl: '{{ row.gown.back_photo_url|escapejs }}' }; openGownBlockForm(); isViewModal = true; showBlockedGownsList = false"
+                    @click="viewingGown = { id: {{ row.gown.id }}, gownId: '{{ row.gown.gown_id|escapejs }}', name: '{{ row.gown.name|escapejs }}', category: '{{ row.gown.category|escapejs }}', colorName: '{{ row.gown.color_name|escapejs }}', colorCode: '{{ row.gown.color_code|escapejs }}', size: '{{ row.gown.size|escapejs }}', designVariant: '{{ row.gown.design_variant|escapejs }}', price: '{{ row.gown.rental_price }}', condition: '{{ row.gown.condition|escapejs }}', status: '{{ row.gown.status|escapejs }}', notes: '{{ row.gown.notes|escapejs }}', slug: '{{ row.gown.slug|escapejs }}', ...rowDetails($el) }; openGownBlockForm(); isViewModal = true; showBlockedGownsList = false"
+                    data-gown-details data-fabric="{{ row.gown.fabric }}" data-description="{{ row.gown.description }}" data-sizes="{{ row.gown.design_sizes }}" data-photo="{{ row.gown.photo_url }}" data-side="{{ row.gown.side_photo_url }}" data-back="{{ row.gown.back_photo_url }}"
                     class="flex w-full items-center justify-between gap-3 py-3 text-left transition hover:bg-gray-50 dark:hover:bg-white/[0.03]"
                   >
                     <div>
