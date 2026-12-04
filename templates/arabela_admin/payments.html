@@ -155,12 +155,6 @@
     }
 
     /* ---- The receipts list: the search, quick dates, what they add up to, and a two-line row per receipt (a container query makes it two columns when narrow) ---- */
-    .rc-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; padding: .85rem 1.25rem .6rem; }
-    .rc-f { display: flex; flex-direction: column; min-width: 9rem; }
-    .rc-f .pm-in { width: 100%; }
-    .rc-f--q { flex: 1 1 18rem; }
-    .rc-f--go { flex-direction: row; gap: .5rem; min-width: 0; }
-    .rc-quick { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: 0 1.25rem .85rem; }
     .rc-chip { display: inline-flex; align-items: center; min-height: 2.25rem; padding: .3rem .85rem; border: 1px solid #d0d5dd; border-radius: 999px; color: #475467; font-size: .8125rem; font-weight: 500; }
     .rc-chip:hover { background: rgba(152,162,179,.12); }
     .rc-chip.is-on { background: #465fff; border-color: #465fff; color: #fff; }
@@ -168,20 +162,8 @@
     .dark .rc-chip.is-on { background: #465fff; border-color: #465fff; color: #fff; }
     .rc-err { font-size: .8125rem; font-weight: 600; color: #b42318; }
     .dark .rc-err { color: #fda29b; }
-    .rc-totals { display: flex; flex-wrap: wrap; align-items: stretch; gap: .75rem 2rem; padding: .9rem 1.25rem; border-top: 1px solid #f2f4f7; background: #f9fafb; }
-    .dark .rc-totals { border-color: #1d2939; background: rgba(255,255,255,.02); }
-    .rc-sum, .rc-methods span { display: flex; flex-direction: column; font-size: .8125rem; color: #667085; }
-    .rc-sum b { font-size: 1.25rem; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .rc-sum small { font-size: .8125rem; }
-    .rc-sum--net b { color: #067647; }
-    .rc-methods { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin-left: auto; align-items: center; }
-    .rc-methods b { font-size: .9375rem; font-weight: 600; color: #1d2939; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .dark .rc-sum, .dark .rc-methods span { color: #98a2b3; }
-    .dark .rc-sum b { color: #f2f4f7; }
-    .dark .rc-sum--net b { color: #32d583; }
-    .dark .rc-methods b { color: #e4e7ec; }
     .rc-list { container-type: inline-size; }
-    .rc-grid { display: grid; grid-template-columns: minmax(11rem, 1.2fr) minmax(9rem, 1.3fr) minmax(11rem, 1.5fr) minmax(7rem, 1fr) minmax(7rem, .8fr) 7rem; align-items: center; column-gap: 1rem; padding: .7rem 1.25rem; }
+    .rc-grid { display: grid; grid-template-columns: minmax(9rem, 1.1fr) minmax(7.5rem, 1.2fr) minmax(9.5rem, 1.3fr) minmax(6rem, .9fr) minmax(5.5rem, .8fr) minmax(6.5rem, .8fr) 7rem; align-items: center; column-gap: .75rem; padding: .7rem 1.25rem; }
     .rc-head { border-top: 1px solid #f2f4f7; border-bottom: 1px solid #f2f4f7; font-size: .8125rem; font-weight: 500; color: #667085; }
     .rc-head .r { text-align: right; }
     .dark .rc-head { border-color: #1d2939; color: #98a2b3; }
@@ -190,7 +172,8 @@
     .dark .rc-row { border-color: #1d2939; }
     .rc-c { display: flex; flex-direction: column; min-width: 0; }
     .rc-main { display: flex; align-items: center; gap: .4rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; color: #1d2939; }
-    .rc-who .rc-main, .rc-pay .rc-main, .rc-by .rc-main { display: block; }
+    .rc-who .rc-main, .rc-by .rc-main { display: block; }
+    .rc-meth .rc-main { display: flex; }
     .rc-main b { font-weight: 600; }
     .rc-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .1rem; font-size: .8125rem; color: #667085; }
     .rc-sub a { color: #465fff; }
@@ -204,10 +187,10 @@
     .dark .rc-sub a { color: #9bb0ff; }
     .dark .rc-amt.is-out .rc-main { color: #fdb022; }
     .rc-acts { flex-direction: row; justify-content: flex-end; gap: .4rem; }
-    @container (max-width: 59.99rem) {
+    @container (max-width: 61.99rem) {
       .rc-head { display: none; }
-      .rc-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "no amt" "who pay" "by acts"; row-gap: .55rem; }
-      .rc-no { grid-area: no; } .rc-who { grid-area: who; } .rc-pay { grid-area: pay; } .rc-by { grid-area: by; align-self: center; } .rc-amt { grid-area: amt; } .rc-acts { grid-area: acts; }
+      .rc-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "no amt" "who pay" "meth by" "acts acts"; row-gap: .55rem; }
+      .rc-no { grid-area: no; } .rc-who { grid-area: who; } .rc-pay { grid-area: pay; } .rc-meth { grid-area: meth; } .rc-by { grid-area: by; align-self: center; } .rc-amt { grid-area: amt; } .rc-acts { grid-area: acts; }
     }
     /* the window */
     .pm-win { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: flex-start; justify-content: center; padding: 1.25rem; overflow-y: auto; background: rgba(16,24,40,.5); animation: pm-fade .2s ease both; }
@@ -1664,152 +1647,15 @@
                 {% if rows %}<p class="pm-empty" x-show="shownCount() === 0" x-cloak x-text="moneyPick ? 'No booking has this money in these dates.' : search ? 'No booking matches your search.' : ((dateFrom || dateTo) ? 'No booking in this list matches those dates. Try other dates, or press All.' : 'No booking in this list.')"></p>{% endif %}
               </div>
             </div>
-            {% elif mode == "online" %}
-            <!-- Payments customers made on {{ payment_provider }}'s page. The system makes the booking the moment {{ payment_provider }} confirms the money, so what is listed
-                 here as "Needs a look" is money that arrived WITHOUT a booking behind it, or a refund that did not go through. -->
-            <div class="pm-card">
-              <form method="get" class="pm-filters" role="search" aria-label="Find an online payment">
-                <div style="flex: 1 1 14rem; min-width: 12rem;">
-                  <label class="pm-hint" for="pm-q">Customer, booking or {{ payment_provider }} payment number</label>
-                  <input id="pm-q" type="text" name="q" value="{{ q }}" class="pm-in" style="width: 100%;" placeholder="Juan, RSV-2026-0112, pay_...">
-                </div>
-                <div><label class="pm-hint" for="pm-show">Show</label>
-                  <select id="pm-show" name="show" class="pm-in"><option value="attention"{% if show == "attention" %} selected{% endif %}>Needs a look</option><option value="all"{% if show == "all" %} selected{% endif %}>All online payments</option></select></div>
-                <button type="submit" class="pm-b pm-b--main">Search</button>
-                <a href="{% url 'arabela_admin:payment_online' %}" class="pm-b">Clear</a>
-              </form>
-              <div style="overflow-x: auto;">
-                <table class="pm-table" id="pm-online-table">
-                  <thead><tr><th>Date</th><th>Customer</th><th>For</th><th class="r">Amount</th><th>Paid with</th><th>Status</th><th>Booking</th><th>Note</th><th></th></tr></thead>
-                  <tbody>
-                  {% for a in attempts %}
-                    <tr data-attempt-id="{{ a.id }}"{% if a.attention %} class="is-hot"{% endif %}>
-                      <td>{{ a.created_at|date:"M j, Y" }}<div class="pm-legacy">{{ a.created_at|date:"g:i A" }}</div></td>
-                      <td>{{ a.who }}{% if a.source != "online" %}<div class="pm-legacy">At the shop{% if a.staff_label %} &middot; {{ a.staff_label }}{% endif %}</div>{% endif %}</td>
-                      <td>{{ a.kind_label }}</td>
-                      <td class="r">&#8369;{{ a.amount|floatformat:"2g" }}</td>
-                      <td>{{ a.channel_label }}</td>
-                      <td><span class="pm-chip pm-chip--{{ a.chip }}">{{ a.chip_words }}</span></td>
-                      <td>{% if a.booking_code %}<a href="{% url 'arabela_admin:payments' %}?open={{ a.reservation_id }}">{{ a.booking_code }}</a>{% else %}-{% endif %}</td>
-                      <td>{{ a.note|default:"-" }}{% if a.provider_payment_id %}<div class="pm-legacy">{{ a.provider_payment_id }}</div>{% endif %}</td>
-                      <td style="white-space: nowrap;">
-                        {% if can_return and a.can_refund %}<button type="button" class="pm-b pm-b--small" data-online-action="refund" data-id="{{ a.id }}" data-url="{% url 'arabela_admin:payment_online_refund' a.id %}">Send money back</button>{% endif %}
-                        {% if can_void and a.can_handle %}<button type="button" class="pm-b pm-b--small" data-online-action="handled" data-id="{{ a.id }}" data-url="{% url 'arabela_admin:payment_online_handled' a.id %}">Mark as handled</button>{% endif %}
-                      </td>
-                    </tr>
-                  {% empty %}
-                    <tr><td colspan="9" class="pm-empty">{% if show == "attention" %}Nothing needs a look. Every online payment became a booking or went back to the customer.{% else %}No online payment matches.{% endif %}</td></tr>
-                  {% endfor %}
-                  </tbody>
-                </table>
-              </div>
-              {% if attempts.paginator.num_pages > 1 %}
-              <div class="pm-pages">
-                {% if attempts.has_previous %}<a class="pm-b pm-b--small" href="?q={{ q|urlencode }}&amp;show={{ show }}&amp;page={{ attempts.previous_page_number }}">Back</a>{% endif %}
-                <span>Page {{ attempts.number }} of {{ attempts.paginator.num_pages }}</span>
-                {% if attempts.has_next %}<a class="pm-b pm-b--small" href="?q={{ q|urlencode }}&amp;show={{ show }}&amp;page={{ attempts.next_page_number }}">Next</a>{% endif %}
-              </div>
-              {% endif %}
-            </div>
-            <script>
-              (function () {
-                var table = document.getElementById('pm-online-table');
-                if (!table) return;
-                function csrf() { var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; }
-                function post(url, body) {
-                  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify(body || {}) })
-                    .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); });
-                }
-                function failed(result) { adminAlert({ title: 'That did not work', message: (result.data && result.data.error) || 'Please try again.', danger: true }); }
-                table.addEventListener('click', function (event) {
-                  var button = event.target.closest('[data-online-action]');
-                  if (!button || button.disabled) return;
-                  var url = button.getAttribute('data-url');
-                  if (button.getAttribute('data-online-action') === 'refund') {
-                    adminConfirm({
-                      title: 'Send this payment back?',
-                      message: 'The whole payment goes back to the customer through {{ payment_provider }} (to the GCash, Maya or bank account they paid with). This cannot be undone.',
-                      confirmText: 'Send it back', danger: true
-                    }).then(function (ok) {
-                      if (!ok) return;
-                      button.disabled = true;
-                      post(url, {}).then(function (result) {
-                        if (result.ok) { window.location.reload(); } else { button.disabled = false; failed(result); }
-                      }, function () { button.disabled = false; adminAlert({ title: 'Connection problem', message: 'Please try again.', danger: true }); });
-                    });
-                  } else {
-                    adminPrompt({
-                      title: 'Mark as handled', message: 'What did you do? For example: refunded in {{ payment_provider }}\u2019s dashboard, or booked the gown by hand.',
-                      multiline: true, confirmText: 'Save'
-                    }).then(function (text) {
-                      if (text === null) return;
-                      button.disabled = true;
-                      post(url, { note: text }).then(function (result) {
-                        if (result.ok) { window.location.reload(); } else { button.disabled = false; failed(result); }
-                      }, function () { button.disabled = false; adminAlert({ title: 'Connection problem', message: 'Please try again.', danger: true }); });
-                    });
-                  }
-                });
-              })();
-            </script>
             {% else %}
-            <!-- Every Payment Receipt, newest first (owner only): what the search found adds up above the list (voided ones never counted). View opens the paper
-                 on this page (not counted as a print), Print opens the print window at once (counted: the original, then reprints); a void keeps its line. -->
-            <div class="pm-card">
-              <form method="get" class="rc-find" role="search" aria-label="Find a receipt">
-                <div class="rc-f rc-f--q">
-                  <label class="pm-hint" for="pm-q">Receipt, booking, customer or GCash number</label>
-                  <input id="pm-q" type="text" name="q" value="{{ q }}" class="pm-in" placeholder="PR-2026-000123, RSV-2026-0112, Juan...">
-                </div>
-                <div class="rc-f"><label class="pm-hint" for="pm-kind">Type</label>
-                  <select id="pm-kind" name="kind" class="pm-in"><option value="all"{% if kind == "all" %} selected{% endif %}>All</option><option value="in"{% if kind == "in" %} selected{% endif %}>Payments received</option><option value="out"{% if kind == "out" %} selected{% endif %}>Money returned</option></select></div>
-                <div class="rc-f"><label class="pm-hint" for="pm-status">Status</label>
-                  <select id="pm-status" name="status" class="pm-in"><option value="all"{% if status == "all" %} selected{% endif %}>All</option><option value="ok"{% if status == "ok" %} selected{% endif %}>Not voided</option><option value="void"{% if status == "void" %} selected{% endif %}>Voided</option></select></div>
-                <div class="rc-f"><label class="pm-hint" for="pm-from">From</label><input id="pm-from" type="date" name="from" value="{{ from }}" class="pm-in"></div>
-                <div class="rc-f"><label class="pm-hint" for="pm-to">To</label><input id="pm-to" type="date" name="to" value="{{ to }}" class="pm-in"></div>
-                <div class="rc-f rc-f--go"><button type="submit" class="pm-b pm-b--main">Search</button><a href="{% url 'arabela_admin:payment_receipts' %}" class="pm-b">Clear</a></div>
-              </form>
-              <div class="rc-quick" role="group" aria-label="Quick dates">
-                <span class="pm-hint">Dates:</span>
-                <a class="rc-chip{% if not from and not to %} is-on{% endif %}" href="?q={{ q|urlencode }}&amp;kind={{ kind }}&amp;status={{ status }}">All</a>
-                <a class="rc-chip{% if from == today_iso and to == today_iso %} is-on{% endif %}" href="?q={{ q|urlencode }}&amp;kind={{ kind }}&amp;status={{ status }}&amp;from={{ today_iso }}&amp;to={{ today_iso }}">Today</a>
-                <a class="rc-chip{% if from == month_start_iso and to == month_end_iso %} is-on{% endif %}" href="?q={{ q|urlencode }}&amp;kind={{ kind }}&amp;status={{ status }}&amp;from={{ month_start_iso }}&amp;to={{ month_end_iso }}">This month</a>
-                {% if date_error %}<span class="rc-err" role="alert">{{ date_error }}</span>{% endif %}
-              </div>
-              <div class="rc-totals" aria-label="What these receipts add up to">
-                <div class="rc-sum"><span>Receipts</span><b data-total="count">{{ totals.count }}</b>{% if totals.voided %}<small>{{ totals.voided }} voided, not counted</small>{% endif %}</div>
-                <div class="rc-sum"><span>Received</span><b data-total="received">&#8369;{{ totals.received }}</b></div>
-                <div class="rc-sum"><span>Returned</span><b data-total="returned">&#8369;{{ totals.returned }}</b></div>
-                <div class="rc-sum rc-sum--net"><span>Net</span><b data-total="net">{{ totals.net|signed_peso }}</b></div>
-                <div class="rc-methods">{% for name, amount in totals.methods %}<span>{{ name }}<b data-method="{{ name }}">{{ amount|signed_peso }}</b></span>{% endfor %}</div>
-              </div>
-              <div class="rc-list">
-                <div class="rc-head rc-grid" aria-hidden="true"><span>Receipt</span><span>Customer</span><span>Payment</span><span>Served by</span><span class="r">Amount</span><span></span></div>
-                {% for p in receipts %}
-                <div class="rc-row rc-grid{% if p.is_void %} is-void{% endif %}" data-receipt="{{ p.pk }}">
-                  <div class="rc-c rc-no"><span class="rc-main"><b>{{ p.receipt_number }}</b>{% if p.is_void %}<span class="pm-chip pm-chip--void">VOID</span>{% endif %}</span><span class="rc-sub">{{ p.paid_at|date:"M j, Y" }} &middot; {{ p.paid_at|date:"g:i A" }}</span></div>
-                  <div class="rc-c rc-who"><span class="rc-main" title="{{ p.customer_name }}">{{ p.customer_name }}</span><span class="rc-sub"><a href="{% url 'arabela_admin:payments' %}?open={{ p.reservation_id }}">{{ p.reservation.reference_code }}</a></span></div>
-                  <div class="rc-c rc-pay"><span class="rc-main">{% if p.direction == "Out" and not p.is_over_return %}Deposit returned{% else %}{{ p.get_purpose_display }}{% endif %}</span><span class="rc-sub" title="{{ p.get_method_display }}{% if p.reference %} · ref {{ p.reference }}{% endif %}">{{ p.get_method_display }}{% if p.reference %} &middot; ref {{ p.reference }}{% endif %}</span></div>
-                  <div class="rc-c rc-by"><span class="rc-main" title="{{ p.recorded_by_name|default:'-' }}">{{ p.recorded_by_name|default:"-" }}</span></div>
-                  <div class="rc-c rc-amt{% if p.direction == "Out" %} is-out{% endif %}"><span class="rc-main">{% if p.direction == "Out" %}-{% endif %}&#8369;{{ p.amount|floatformat:"2g" }}</span></div>
-                  <div class="rc-c rc-acts">
-                    <button type="button" class="ar-ib rc-view" @click="arabelaReceipt.open({{ p.reservation_id }}, { payment: {{ p.pk }}, viewOnly: true })" title="View the receipt" aria-label="View receipt {{ p.receipt_number }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-                    <button type="button" class="ar-ib rc-print" @click="arabelaReceipt.print('{% url 'arabela_admin:payment_receipt_print' p.id %}?embed=1', $el)" title="Print the receipt" aria-label="Print receipt {{ p.receipt_number }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></button>
-                    <a class="ar-ib rc-book" href="{% url 'arabela_admin:payments' %}?open={{ p.reservation_id }}" title="Open the booking: email the receipt again, or cancel a wrong one" aria-label="Open the booking {{ p.reservation.reference_code }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a>
-                  </div>
-                </div>
-                {% empty %}
-                <p class="pm-empty">No receipt matches.</p>
-                {% endfor %}
-              </div>
-              {% if receipts.paginator.num_pages > 1 %}
-              <div class="pm-pages">
-                {% if receipts.has_previous %}<a class="pm-b pm-b--small" href="?q={{ q|urlencode }}&amp;kind={{ kind }}&amp;status={{ status }}&amp;from={{ from }}&amp;to={{ to }}&amp;page={{ receipts.previous_page_number }}">Back</a>{% endif %}
-                <span>Page {{ receipts.number }} of {{ receipts.paginator.num_pages }}</span>
-                {% if receipts.has_next %}<a class="pm-b pm-b--small" href="?q={{ q|urlencode }}&amp;kind={{ kind }}&amp;status={{ status }}&amp;from={{ from }}&amp;to={{ to }}&amp;page={{ receipts.next_page_number }}">Next</a>{% endif %}
-              </div>
-              {% endif %}
-            </div>
+            {# All receipts and Online payments: the same cards, buttons and bar as Bookings. The SERVER filters them (arabela_admin/payments_lists.py); a button asks for the list alone (partials/pay_list_script.html) and the link opens the address if that cannot be done. #}
+            {% include "arabela_admin/partials/money_box_styles.html" %}
+            {% include "arabela_admin/partials/pay_list_styles.html" %}
+            <p class="pl-wait" id="pl-wait" role="status" aria-live="polite" hidden></p>
+            <div class="pl-root" id="pl-root">
+              {% if mode == "online" %}{% include "arabela_admin/partials/pay_online_region.html" %}{% else %}{% include "arabela_admin/partials/pay_receipts_region.html" %}{% endif %}
+            </div><!-- /pl-root -->
+            {% include "arabela_admin/partials/pay_list_script.html" %}
             {% endif %}
           </div>
 

@@ -31,6 +31,7 @@ from types import SimpleNamespace
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.http import Http404, JsonResponse
+from django.template.loader import render_to_string
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
@@ -45,10 +46,10 @@ from reservations import cancellation, gateway, ledger, payments
 from reservations.models import Deduction, Payment, PaymentAttempt, Reservation, ReservationItem
 
 from . import audit_describe, dashboard_money
+from . import payments_lists as lists
 from .money_views import booking_days, boxes, row_money, tracked_bookings
 from .views import _can, _is_admin_staff, _is_owner, _permission_error, _require_admin_staff, _require_owner
 
-RECEIPTS_PER_PAGE = 25
 logger = logging.getLogger(__name__)
 
 
@@ -625,74 +626,66 @@ def receipt_list_view(request, pk):
 
 
 # ---------------------------------------------------------------- every receipt (owner)
-def _receipt_totals(rows):
-    """What the receipts the search found add up to (EVERY page of them, voided ones never counted): how many, money received, money handed
-    back, the net of the two, and the net by how it was paid."""
-    zero = ledger.ZERO
-    received = returned = zero
-    by_method = {name: zero for name in dashboard_money.METHOD_GROUPS}
-    counted = voided = 0
-    for line in rows.order_by().values("direction", "method", "status").annotate(total=Sum("amount"), number=Count("id")):
-        if line["status"] == Payment.Status.VOID:
-            voided += line["number"]
-            continue
-        counted += line["number"]
-        amount = ledger.money(line["total"])
-        if line["direction"] == Payment.Direction.IN:
-            received += amount
-            by_method[dashboard_money.method_group(line["method"])] += amount
-        else:
-            returned += amount
-            by_method[dashboard_money.method_group(line["method"])] -= amount
+def _chip(key, label, number, current, url, **extra):
+    return {"key": key, "label": label, "n": number, "on": current == key, "url": url, **extra}
+
+
+def _hidden(values, defaults, leave_out):
+    """The filters a form carries along as hidden fields (every one but the field(s) the form itself is for)."""
+    return [(name, value) for name, value in values.items() if name not in leave_out and value not in ("", None) and value != defaults.get(name)]
+
+
+def _dates_buttons(values, defaults, start, end):
+    """(which button is on, the ready-made addresses of All / Today / This month)."""
+    days = lists.quick_dates()
+    return lists.date_pick(start, end), [
+        {"key": "all", "label": "All", "url": lists.link(values, defaults, **{"from": "", "to": ""})},
+        {"key": "today", "label": "Today", "url": lists.link(values, defaults, **{"from": days["today"], "to": days["today"]})},
+        {"key": "month", "label": "This month", "url": lists.link(values, defaults, **{"from": days["month_start"], "to": days["month_end"]})},
+    ]
+
+
+def _receipts_context(params):
+    """Everything the All receipts tab (and its in-page answer) draws, worked out from ONE set of filters."""
+    f = lists.receipt_filters(params)
+    values, defaults = lists.receipt_values(f), lists.RECEIPT_DEFAULTS
+    counts = lists.receipt_counts(f)
+    rows = lists.receipt_rows(f).select_related("reservation__customer__profile")
+    page = Paginator(rows.order_by("-paid_at", "-id"), lists.PER_PAGE).get_page(params.get("page"))
+    for p in page:
+        p.customer_name = p.reservation.display_customer_name
+        p.group = dashboard_money.method_group(p.method)
+        p.is_online_method = p.method in lists.ONLINE_METHODS
+        p.out = p.direction == Payment.Direction.OUT
+        p.what = ("Refund" if p.is_over_return else "Deposit returned") if p.out else p.get_purpose_display()
+    link = lambda **changes: lists.link(values, defaults, **changes)       # noqa: E731 -- a button's address: these filters with a change
+    cards, number = counts["cards"], counts["methods"]
+    pick, dates = _dates_buttons(values, defaults, f.start, f.end)
+    methods = [_chip("all", "All", number["all"], f.method, link(method="all"))]
+    for group, key in lists.METHOD_KEYS.items():
+        if group != "Other" or number[key] or f.method == key:
+            methods.append(_chip(key, group, number[key], f.method, link(method=key)))
+    status = [_chip("all", "All", counts["status"]["all"], f.status, link(status="all")),
+              _chip("ok", "Not voided", counts["status"]["ok"], f.status, link(status="ok")),
+              _chip("void", "Voided", counts["status"]["void"], f.status, link(status="void"), dot="pm-dot--settled")]
     return {
-        "count": counted + voided, "voided": voided, "received": f"{received:,.2f}", "returned": f"{returned:,.2f}",
-        "net": f"{received - returned:,.2f}", "methods": dashboard_money.method_lines(by_method),
+        "f": f, "receipts": page, "totals": cards,
+        "card_links": {"all": link(kind="all"), "in": link(kind="all" if f.kind == "in" else "in"), "out": link(kind="all" if f.kind == "out" else "out")},
+        "status_chips": status, "method_chips": methods, "date_buttons": dates, "date_pick": pick, "date_error": f.problem,
+        "hidden_search": _hidden(values, defaults, ("q",)), "hidden_range": _hidden(values, defaults, ("from", "to")),
+        "summary": lists.receipt_summary(f, page.paginator.count), "filtered": any(value not in ("", None) and value != defaults.get(name) for name, value in values.items()),
+        "page_links": {"previous": link(page=page.previous_page_number()) if page.has_previous() else "",
+                       "next": link(page=page.next_page_number()) if page.has_next() else ""},
     }
+
 
 @_require_owner
 def payment_receipts_view(request):
-    q = (request.GET.get("q") or "").strip()
-    kind = request.GET.get("kind") or "all"
-    status = request.GET.get("status") or "all"
-    start, end = (request.GET.get("from") or "").strip(), (request.GET.get("to") or "").strip()
-    rows = Payment.objects.filter(is_legacy=False, receipt_number__isnull=False).select_related("reservation__customer__profile")
-    if q:
-        # The name on the booking and the name the customer's profile shows now (what the list prints).
-        rows = rows.filter(Q(receipt_number__icontains=q) | Q(reservation__reference_code__icontains=q) | Q(reservation__customer_name__icontains=q) |
-                           Q(reservation__customer__profile__display_name__icontains=q) |
-                           Q(reference__icontains=q.replace(" ", "")) | Q(recorded_by_name__icontains=q))
-    if kind == "in":
-        rows = rows.filter(direction=Payment.Direction.IN)
-    elif kind == "out":
-        rows = rows.filter(direction=Payment.Direction.OUT)
-    if status == "void":
-        rows = rows.filter(status=Payment.Status.VOID)
-    elif status == "ok":
-        rows = rows.filter(status=Payment.Status.RECORDED)
-    tz = timezone.get_current_timezone()
-    date_error = ""
-    try:
-        first = datetime.strptime(start, "%Y-%m-%d").date() if start else None
-        last = datetime.strptime(end, "%Y-%m-%d").date() if end else None
-    except ValueError:
-        first = last = None
-        start = end = ""
-    if first and last and last < first:
-        date_error = "The To date can't be before the From date."
-        rows = rows.none()
-    if first:
-        rows = rows.filter(paid_at__gte=timezone.make_aware(datetime.combine(first, time.min), tz))
-    if last:
-        rows = rows.filter(paid_at__lt=timezone.make_aware(datetime.combine(last + timedelta(days=1), time.min), tz))
-    page = Paginator(rows.order_by("-paid_at", "-id"), RECEIPTS_PER_PAGE).get_page(request.GET.get("page"))
-    for p in page:
-        p.customer_name = p.reservation.display_customer_name
-    today = timezone.localdate()
-    month_end = (today.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    context = _receipts_context(request.GET)
+    if request.GET.get("part") == "list":
+        return JsonResponse({"html": render_to_string("arabela_admin/partials/pay_receipts_region.html", context)})
     return render(request, "arabela_admin/payments.html", {
-        "page": "payments", "mode": "receipts", "receipts": page, "q": q, "kind": kind, "status": status, "from": start, "to": end,
-        "totals": _receipt_totals(rows), "date_error": date_error,
-        "today_iso": today.isoformat(), "month_start_iso": today.replace(day=1).isoformat(), "month_end_iso": month_end.isoformat(),
+        "page": "payments", "mode": "receipts", **context,
         "is_owner": True, "can_void": True, "online_attention": online_attention_count(), "payment_provider": gateway.label(), "paymongo_mode": gateway.mode(),
         "paymongo_demo": gateway.is_demo(),
     })
@@ -745,24 +738,67 @@ def _online_row(attempt, now):
     return attempt
 
 
-@_require_admin_staff
-def payment_online_view(request):
-    q = (request.GET.get("q") or "").strip()
-    show = "all" if request.GET.get("show") == "all" else "attention"
+def _online_context(params, *, see_money):
+    """Everything the Online payments tab (and its in-page answer) draws, worked out from ONE set of filters."""
     now = timezone.now()
-    rows = PaymentAttempt.objects.select_related("reservation", "customer")
-    if show == "attention":
-        rows = rows.filter(PaymentAttempt.attention_filter(now))
-    if q:
-        rows = rows.filter(Q(customer_name__icontains=q) | Q(reservation__reference_code__icontains=q) | Q(provider_payment_id__icontains=q)
-                           | Q(session_id__icontains=q) | Q(token__startswith=q) | Q(note__icontains=q))
-    page = Paginator(rows.order_by("-created_at", "-id"), ONLINE_PER_PAGE).get_page(request.GET.get("page"))
+    f = lists.online_filters(params)
+    values, defaults = lists.online_values(f), lists.ONLINE_DEFAULTS
+    counts = lists.online_counts(f, now)
+    rows = lists.online_rows(f, now).select_related("reservation", "customer")
+    page = Paginator(rows.order_by("-created_at", "-id"), lists.PER_PAGE).get_page(params.get("page"))
     for attempt in page:
         _online_row(attempt, now)
+    link = lambda **changes: lists.link(values, defaults, **changes)       # noqa: E731
+    state, by = counts["status"], counts["by"]
+    pick, dates = _dates_buttons(values, defaults, f.start, f.end)
+    chips = [_chip("all", "All", state["all"], f.show, link(show="all")),
+             _chip("attention", "Needs a look", state["attention"], f.show, link(show="attention"), hot=bool(state["attention"]), dot="pm-dot--balance"),
+             _chip("booked", "Booked", state["booked"], f.show, link(show="booked"), dot="pm-dot--paid"),
+             _chip("waiting", "Waiting", state["waiting"], f.show, link(show="waiting"), dot="pm-dot--refund"),
+             _chip("sent", "Sent back", state["sent"], f.show, link(show="sent"), dot="pm-dot--settled")]
+    if state["handled"] or f.show == "handled":
+        chips.append(_chip("handled", "Handled", state["handled"], f.show, link(show="handled"), dot="pm-dot--settled"))
+    chips.append(_chip("notpaid", "Not paid", state["notpaid"], f.show, link(show="notpaid"), dot="pm-dot--cancelled"))
+    methods = [_chip("all", "All", by["all"], f.by, link(by="all"))]
+    for key, label in lists.CHANNEL_KEYS.items():
+        methods.append(_chip(key, label, by[key], f.by, link(by=key)))
+    if by["other"] or f.by == "other":
+        methods.append(_chip("other", "Other", by["other"], f.by, link(by="other")))
+
+    def card(key, label, number, money=None):
+        """A card: a count (money=None), or the money, which only who may see earnings ("See rental income") gets; everyone else is told how many."""
+        if money is None:
+            shown = str(number)
+        elif see_money:
+            shown = f"₱{money}"
+        else:
+            shown = lists.plural(number, "payment")
+        return {"key": key, "label": label, "value": shown, "long": len(shown) > 11, "on": f.show == key, "n": number,
+                "url": link(show="all" if f.show == key else key)}
+
+    return {
+        "f": f, "attempts": page, "show": f.show, "q": f.q,
+        "cards": [card("attention", "Needs a look", state["attention"]), card("booked", "Paid online", state["booked"], counts["paid_money"]),
+                  card("sent", "Sent back", state["sent"], counts["back_money"])],
+        "status_chips": chips, "method_chips": methods, "date_buttons": dates, "date_pick": pick, "date_error": f.problem,
+        "hidden_search": _hidden(values, defaults, ("q",)), "hidden_range": _hidden(values, defaults, ("from", "to")),
+        "summary": lists.online_summary(f, page.paginator.count), "nothing_needs_a_look": not state["attention"],
+        "filtered": any(value not in ("", None) and value != defaults.get(name) for name, value in values.items()),
+        "page_links": {"previous": link(page=page.previous_page_number()) if page.has_previous() else "",
+                       "next": link(page=page.next_page_number()) if page.has_next() else ""},
+    }
+
+
+@_require_admin_staff
+def payment_online_view(request):
+    context = _online_context(request.GET, see_money=_can(request, "see_income"))
+    context.update(is_owner=_is_owner(request), can_void=_can(request, "void_receipts"), can_return=_can(request, "return_money"),
+                   payment_provider=gateway.label())
+    if request.GET.get("part") == "list":
+        return JsonResponse({"html": render_to_string("arabela_admin/partials/pay_online_region.html", context)})
     return render(request, "arabela_admin/payments.html", {
-        "page": "payments", "mode": "online", "attempts": page, "q": q, "show": show, "online_attention": online_attention_count(),
-        "payment_provider": gateway.label(), "paymongo_mode": gateway.mode(), "paymongo_demo": gateway.is_demo(), "is_owner": _is_owner(request), "can_void": _can(request, "void_receipts"),
-        "can_return": _can(request, "return_money"),
+        "page": "payments", "mode": "online", **context, "online_attention": online_attention_count(),
+        "paymongo_mode": gateway.mode(), "paymongo_demo": gateway.is_demo(),
     })
 
 

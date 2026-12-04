@@ -1,0 +1,45 @@
+{# The look the All receipts and Online payments tabs share with the Bookings tab: the same cards (partials/money_box_styles.html), search box and buttons (ar_list_styles.html). Only what those do not have is here. #}
+<style>
+  a.mb-box { text-decoration: none; color: inherit; }
+  .mb-ic.mb-ic--line svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .pl-card-note { font-size: .8125rem; color: #667085; }
+  .dark .pl-card-note { color: #98a2b3; }
+  .pl-hot { color: #b42318; }
+  .dark .pl-hot { color: #fda29b; }
+  a.ar-filter, a.rc-chip, a.pm-b { text-decoration: none; }
+  button.rc-chip { background: transparent; font-family: inherit; cursor: pointer; }
+  .rc-chip { cursor: pointer; }
+  .pl-n { margin-left: .4rem; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .8; }
+  .pl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.75rem; padding: 0 1.25rem .85rem; }
+  .pl-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+  .pl-lbl { margin-right: .15rem; font-size: .8125rem; color: #667085; }
+  .dark .pl-lbl { color: #98a2b3; }
+  .pl-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+  .pl-range[hidden] { display: none; }
+  .pl-range .pm-in { width: 10.5rem; }
+  .pl-range label { display: inline-flex; align-items: center; gap: .4rem; font-size: .8125rem; color: #667085; }
+  .dark .pl-range label { color: #98a2b3; }
+  .pl-clear { margin-left: .25rem; font-size: .8125rem; font-weight: 600; color: #465fff; text-decoration: none; }
+  .dark .pl-clear { color: #9bb0ff; }
+  .pl-ok { margin: 0 0 1.25rem; padding: .65rem 1rem; border-radius: .75rem; background: #ecfdf3; color: #067647; font-size: .875rem; font-weight: 500; }
+  .dark .pl-ok { background: rgba(18,183,106,.12); color: #32d583; }
+  .pl-wait { margin: 0 0 .75rem; font-size: .875rem; font-weight: 500; color: #667085; }
+  .pl-wait.is-bad { color: #b42318; }
+  .dark .pl-wait { color: #98a2b3; }
+  .dark .pl-wait.is-bad { color: #fda29b; }
+  .pl-wait[hidden] { display: none; }
+  .pl-root { transition: opacity .15s; }
+  .pl-root[aria-busy="true"] { opacity: .55; }          /* only dimmed: a button can still be pressed, and the newest press wins */
+  .pl-method { display: inline-flex; align-items: center; max-width: 100%; padding: .12rem .6rem; border-radius: 999px; background: #f2f4f7; color: #344054; font-size: .8125rem; font-weight: 600; line-height: 1.3; }
+  .dark .pl-method { background: #1d2939; color: #d0d5dd; }
+  .rc-row.is-void .pl-method { color: #98a2b3; }
+  /* The Online payments table: dates, amounts and status words stay on one line; the note and the buttons take the room that is left. */
+  #pm-online-table th, #pm-online-table td { padding-left: .6rem; padding-right: .6rem; }
+  #pm-online-table td:nth-child(-n+7) { white-space: nowrap; }
+  #pm-online-table td:nth-child(2), #pm-online-table td:nth-child(3) { white-space: normal; min-width: 5.5rem; }
+  #pm-online-table td:nth-child(8) { min-width: 7rem; max-width: 18rem; overflow-wrap: anywhere; }
+  .pl-acts { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; }
+  .pl-acts .pm-b { white-space: nowrap; }
+  .pl-count { align-items: center; }
+  @media (max-width: 620px) { .pl-filters { padding: 0 1rem .75rem; } .pl-range .pm-in { width: 9.5rem; } }
+</style>

@@ -1,0 +1,51 @@
+{% comment %}
+  Everything the Online payments tab changes when a button is pressed: the three cards, the search and buttons, the table and its pages. The page draws it
+  inside #pl-root; the buttons ask for it alone (payments_views.payment_online_view, ?part=list). A card is also a status button. Peso totals in the cards
+  only for who may see earnings (the view decides); everyone else is told how many.
+{% endcomment %}
+<div class="mb-sum">
+  <div class="mb-boxes">
+    {% for c in cards %}
+    <a class="mb-box{% if c.on %} is-on{% endif %}" href="{{ c.url }}" data-pl{% if c.on %} aria-current="true"{% endif %} title="{% if c.key == 'attention' %}Show the payments that need a person{% elif c.key == 'booked' %}Show the payments that became a booking{% else %}Show the payments sent back to the customer{% endif %}">
+      <span class="mb-head"><span class="mb-ic mb-ic--line" aria-hidden="true">{% if c.key == 'attention' %}<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>{% elif c.key == 'booked' %}<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>{% else %}<svg viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>{% endif %}</span><span class="mb-title">{{ c.label }}</span></span>
+      <span class="mb-num{% if c.long %} mb-num--long{% endif %}{% if c.key == 'attention' and c.n %} pl-hot{% endif %}" data-total="{{ c.key }}">{{ c.value }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% if nothing_needs_a_look and show != "attention" %}<p class="pl-ok">Nothing needs a look. Every online payment became a booking or went back to the customer.</p>{% endif %}
+<div class="pm-card">
+  {% include "arabela_admin/partials/pay_list_toolbar.html" with placeholder="Search by customer, booking number or payment number..." search_label="Search online payments" status_label="Show online payments by status" %}
+  <div style="overflow-x: auto;">
+    <table class="pm-table" id="pm-online-table">
+      <thead><tr><th>Date</th><th>Customer</th><th>For</th><th class="r">Amount</th><th>Paid with</th><th>Status</th><th>Booking</th><th>Note</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for a in attempts %}
+        <tr data-attempt-id="{{ a.id }}"{% if a.attention %} class="is-hot"{% endif %}>
+          <td>{{ a.created_at|date:"M j, Y" }}<div class="pm-legacy">{{ a.created_at|date:"g:i A" }}</div></td>
+          <td>{{ a.who }}{% if a.source != "online" %}<div class="pm-legacy">At the shop{% if a.staff_label %} &middot; {{ a.staff_label }}{% endif %}</div>{% endif %}</td>
+          <td>{{ a.kind_label }}</td>
+          <td class="r">&#8369;{{ a.amount|floatformat:"2g" }}</td>
+          <td>{% if a.channel_label and a.channel_label != "-" %}<span class="pl-method">{{ a.channel_label }}</span>{% else %}-{% endif %}</td>
+          <td><span class="pm-chip pm-chip--{{ a.chip }}">{{ a.chip_words }}</span></td>
+          <td>{% if a.booking_code %}<a href="{% url 'arabela_admin:payments' %}?open={{ a.reservation_id }}">{{ a.booking_code }}</a>{% else %}-{% endif %}</td>
+          <td>{{ a.note|default:"-" }}{% if a.provider_payment_id %}<div class="pm-legacy">{{ a.provider_payment_id }}</div>{% endif %}</td>
+          <td><div class="pl-acts">
+            {% if can_return and a.can_refund %}<button type="button" class="pm-b pm-b--small" data-online-action="refund" data-id="{{ a.id }}" data-url="{% url 'arabela_admin:payment_online_refund' a.id %}">Send money back</button>{% endif %}
+            {% if can_void and a.can_handle %}<button type="button" class="pm-b pm-b--small" data-online-action="handled" data-id="{{ a.id }}" data-url="{% url 'arabela_admin:payment_online_handled' a.id %}">Mark as handled</button>{% endif %}
+          </div></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="9" class="pm-empty">{% if show == "attention" %}Nothing needs a look. Every online payment became a booking or went back to the customer.{% else %}No online payment matches.{% if filtered %} Press &ldquo;Clear filters&rdquo; to see every online payment.{% endif %}{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if attempts.paginator.num_pages > 1 %}
+  <div class="pm-pages">
+    {% if page_links.previous %}<a class="pm-b pm-b--small" href="{{ page_links.previous }}" data-pl>Back</a>{% endif %}
+    <span>Page {{ attempts.number }} of {{ attempts.paginator.num_pages }}</span>
+    {% if page_links.next %}<a class="pm-b pm-b--small" href="{{ page_links.next }}" data-pl>Next</a>{% endif %}
+  </div>
+  {% endif %}
+</div>

@@ -261,18 +261,21 @@ class TheReceiptTotalsTests(Shop):
     def test_totals_leave_voided_receipts_out(self):
         totals, response = self.totals()
         self.assertEqual((totals["count"], totals["voided"]), (10, 1))
-        self.assertEqual((totals["received"], totals["returned"], totals["net"]), ("35,000.00", "5,500.00", "29,500.00"))
-        self.assertEqual(totals["methods"], [("Cash", "27,500.00"), ("GCash", "2,000.00"), ("Maya", "0.00"), ("QR Ph", "0.00")])
+        self.assertEqual((totals["received"], totals["returned"]), ("35,000.00", "5,500.00"))
         html = response.content.decode()
-        for words in ('data-total="received"', "&#8369;35,000.00", "&#8369;5,500.00", "&#8369;29,500.00", "VOID"):
+        for words in ('data-total="received"', "&#8369;35,000.00", "&#8369;5,500.00", "VOID"):
             self.assertIn(words, html)
+        for gone in ("Net", "rc-totals", "rc-methods"):                    # the old Net figure and the per-method strip are gone
+            self.assertNotIn(f">{gone}<", html)
+            self.assertNotIn(f'class="{gone}', html)
 
     def test_totals_follow_the_filters(self):
         self.assertEqual(self.totals(kind="out")[0]["returned"], "5,500.00")
-        self.assertEqual(self.totals(kind="in")[0]["net"], "35,000.00")
+        self.assertEqual(self.totals(kind="in")[0]["received"], "35,000.00")
+        self.assertEqual(self.totals(kind="in")[0]["returned"], "5,500.00")           # the cards ignore the Type button: picking Received keeps Returned
         void = self.totals(status="void")[0]
-        self.assertEqual((void["count"], void["net"]), (1, "0.00"))
-        self.assertEqual(self.totals(q=self.partly.reference_code)[0]["net"], "2,000.00")
+        self.assertEqual((void["count"], void["received"], void["returned"]), (1, "0.00", "0.00"))
+        self.assertEqual(self.totals(q=self.partly.reference_code)[0]["received"], "2,000.00")
         self.assertEqual(self.totals(**{"from": "2020-01-01", "to": "2020-01-02"})[0]["count"], 0)
         wrong, response = self.totals(**{"from": "2026-02-02", "to": "2026-02-01"})
         self.assertEqual(wrong["count"], 0)

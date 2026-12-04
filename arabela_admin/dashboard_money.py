@@ -35,6 +35,16 @@ def method_group(method):
     return _METHOD_GROUP.get(method, "Other")
 
 
+def methods_of(group):
+    """The stored payment methods that make up one group (GCash: GCash, GCash online, PayMongo GCash)."""
+    return [method for method, name in _METHOD_GROUP.items() if name == group]
+
+
+def known_methods():
+    """Every stored payment method that belongs to a named group; whatever else is paid with is "Other"."""
+    return list(_METHOD_GROUP)
+
+
 def returned_split(statement):
     """(security deposit, extra money): of the money handed back besides gown rental, how much was the deposit and how much was extra money
     going back -- an extra charge that is no longer owed, or money held from a gown change (counted first, before the deposit is touched)."""

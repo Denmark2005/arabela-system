@@ -1,0 +1,157 @@
+{% comment %}
+  The script of the All receipts and Online payments tabs. A button under the search box is a real link; pressing it asks the server for the list ALONE
+  (?part=list: a few questions instead of the whole page's) and puts it back in #pl-root, without the screen going blank. Only one request is on its way at a
+  time: pressing again or typing more waits for it, and then the newest press is asked for. If the answer cannot be had (offline, an error, a slow server), the list is let go grey again and
+  the page says so; if the session ended, or this script cannot do it at all, the link simply opens its address like before. The address in the bar is
+  kept in step, so a refresh or a copied link shows the same list. The search and the two dates are inside the list's form: what is being typed is kept.
+{% endcomment %}
+<script>
+  (function () {
+    var root = document.getElementById('pl-root'), wait = document.getElementById('pl-wait');
+    if (!root) { return; }
+    var wanted = null, sending = false, typing = null;
+
+    function say(words, bad) {
+      if (!wait) { return; }
+      wait.textContent = words;
+      wait.classList.toggle('is-bad', !!bad);
+      wait.hidden = !words;
+    }
+    function urlOf(form) {
+      var params = new URLSearchParams();
+      Array.prototype.forEach.call(form.elements, function (field) {
+        if (field.name && !field.disabled && field.value !== '') { params.append(field.name, field.value); }
+      });
+      var text = params.toString();
+      return window.location.pathname + (text ? '?' + text : '');
+    }
+    function draw(html) {
+      var active = document.activeElement, kept = null;
+      if (active && root.contains(active) && active.hasAttribute && active.hasAttribute('data-pl-keep')) {
+        kept = { name: active.name, value: active.value, start: active.selectionStart, end: active.selectionEnd };
+      }
+      root.innerHTML = html;
+      if (kept) {
+        var again = root.querySelector('[data-pl-keep][name="' + kept.name + '"]');
+        if (again) {
+          again.value = kept.value;
+          again.focus();
+          try { again.setSelectionRange(kept.start, kept.end); } catch (e) { /* not a text field */ }
+        }
+      }
+    }
+    // ONE request at a time: pressing again while one is on its way sends nothing extra, and when that answer comes in it is for older buttons, so the newest
+    // press is asked for instead.
+    function load(address) {
+      var target = new URL(address, window.location.href);
+      if (!window.fetch || !window.URL) { window.location.assign(target.href); return; }
+      wanted = target;
+      root.setAttribute('aria-busy', 'true');
+      say('Loading...');
+      send();
+    }
+    function send() {
+      if (sending || !wanted) { return; }
+      var target = wanted;
+      wanted = null;
+      sending = true;
+      var controller = window.AbortController ? new AbortController() : null;
+      var timer = setTimeout(function () { if (controller) { controller.abort(); } }, 25000);
+      var part = new URL(target.href);
+      part.searchParams.set('part', 'list');
+      fetch(part.pathname + part.search, {
+        credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' }, signal: controller ? controller.signal : undefined
+      }).then(function (res) {
+        if (res.redirected || res.status === 401 || res.status === 403) { return null; }
+        if (!res.ok) { throw new Error('http ' + res.status); }
+        return res.json();
+      }).then(function (data) {
+        clearTimeout(timer);
+        sending = false;
+        if (wanted) { send(); return; }                                   // a newer press was made meanwhile: this answer is for older buttons
+        if (data === null) { window.location.assign(target.href); return; }
+        if (!data || typeof data.html !== 'string') { throw new Error('unexpected answer'); }
+        draw(data.html);
+        try { window.history.replaceState(window.history.state, '', target.pathname + target.search); } catch (e) { /* the address stays as it was */ }
+        root.removeAttribute('aria-busy');
+        say('');
+      }).catch(function () {
+        clearTimeout(timer);
+        sending = false;
+        if (wanted) { send(); return; }
+        root.removeAttribute('aria-busy');
+        say('This list could not be loaded just now. Press the button again.', true);
+      });
+    }
+
+    document.addEventListener('click', function (event) {
+      var link = event.target.closest ? event.target.closest('a[data-pl]') : null;
+      if (link && root.contains(link)) {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }      // a new tab stays a new tab
+        event.preventDefault();
+        load(link.getAttribute('href'));
+        return;
+      }
+      var range = event.target.closest ? event.target.closest('[data-pl-range]') : null;
+      if (range && root.contains(range)) {
+        var box = root.querySelector('.pl-range');
+        if (!box) { return; }
+        box.hidden = !box.hidden;
+        range.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+        if (!box.hidden) { var first = box.querySelector('input[type="date"]'); if (first) { first.focus(); } }
+      }
+    });
+    root.addEventListener('submit', function (event) {
+      var form = event.target.closest ? event.target.closest('form[data-pl-form]') : null;
+      if (!form) { return; }
+      event.preventDefault();
+      clearTimeout(typing);
+      load(urlOf(form));
+    });
+    root.addEventListener('input', function (event) {
+      var field = event.target;
+      if (!field.hasAttribute || !field.hasAttribute('data-pl-keep') || !field.form) { return; }
+      clearTimeout(typing);
+      typing = setTimeout(function () { load(urlOf(field.form)); }, 400);
+    });
+
+    {% if mode == "online" %}
+    // The two actions of a payment that needs a person. One listener on the page, so a list that was drawn again still works.
+    function csrf() { var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; }
+    function post(url, body) {
+      return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify(body || {}) })
+        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); });
+    }
+    function failed(result) { adminAlert({ title: 'That did not work', message: (result.data && result.data.error) || 'Please try again.', danger: true }); }
+    root.addEventListener('click', function (event) {
+      var button = event.target.closest ? event.target.closest('[data-online-action]') : null;
+      if (!button || button.disabled) { return; }
+      var url = button.getAttribute('data-url');
+      if (button.getAttribute('data-online-action') === 'refund') {
+        adminConfirm({
+          title: 'Send this payment back?',
+          message: 'The whole payment goes back to the customer through {{ payment_provider }} (to the GCash, Maya or bank account they paid with). This cannot be undone.',
+          confirmText: 'Send it back', danger: true
+        }).then(function (ok) {
+          if (!ok) { return; }
+          button.disabled = true;
+          post(url, {}).then(function (result) {
+            if (result.ok) { window.location.reload(); } else { button.disabled = false; failed(result); }
+          }, function () { button.disabled = false; adminAlert({ title: 'Connection problem', message: 'Please try again.', danger: true }); });
+        });
+      } else {
+        adminPrompt({
+          title: 'Mark as handled', message: 'What did you do? For example: refunded in {{ payment_provider }}’s dashboard, or booked the gown by hand.',
+          multiline: true, confirmText: 'Save'
+        }).then(function (text) {
+          if (text === null) { return; }
+          button.disabled = true;
+          post(url, { note: text }).then(function (result) {
+            if (result.ok) { window.location.reload(); } else { button.disabled = false; failed(result); }
+          }, function () { button.disabled = false; adminAlert({ title: 'Connection problem', message: 'Please try again.', danger: true }); });
+        });
+      }
+    });
+    {% endif %}
+  })();
+</script>

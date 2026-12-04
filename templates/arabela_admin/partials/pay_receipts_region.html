@@ -1,0 +1,52 @@
+{% comment %}
+  Everything the All receipts tab changes when a button is pressed: the three cards, the search and buttons, the list and its pages. The page draws it inside
+  #pl-root; the buttons ask for it alone (payments_views.payment_receipts_view, ?part=list) and it is put back in the same place.
+  Voided receipts are never counted in the money. The cards follow every filter but Type; a card is also the Type button.
+{% endcomment %}
+<div class="mb-sum">
+  <div class="mb-boxes">
+    <a class="mb-box" href="{{ card_links.all }}" data-pl title="Show every receipt, received and returned">
+      <span class="mb-head"><span class="mb-ic mb-ic--line" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg></span><span class="mb-title">Receipts</span></span>
+      <span class="mb-num" data-total="count">{{ totals.count }}</span>
+      {% if totals.voided %}<span class="pl-card-note">{{ totals.voided }} voided, not counted in the money</span>{% endif %}
+    </a>
+    <a class="mb-box{% if f.kind == 'in' %} is-on{% endif %}" href="{{ card_links.in }}" data-pl{% if f.kind == 'in' %} aria-current="true"{% endif %} title="Show only the payments received">
+      <span class="mb-head"><span class="mb-ic mb-ic--line" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 7 7 17"/><path d="M17 17H7V7"/></svg></span><span class="mb-title">Received</span></span>
+      <span class="mb-num{% if totals.received|length > 10 %} mb-num--long{% endif %}" data-total="received">&#8369;{{ totals.received }}</span>
+    </a>
+    <a class="mb-box{% if f.kind == 'out' %} is-on{% endif %}" href="{{ card_links.out }}" data-pl{% if f.kind == 'out' %} aria-current="true"{% endif %} title="Show only the money handed back">
+      <span class="mb-head"><span class="mb-ic mb-ic--line" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></span><span class="mb-title">Returned</span></span>
+      <span class="mb-num{% if totals.returned|length > 10 %} mb-num--long{% endif %}" data-total="returned">&#8369;{{ totals.returned }}</span>
+    </a>
+  </div>
+</div>
+<div class="pm-card">
+  {% include "arabela_admin/partials/pay_list_toolbar.html" with placeholder="Search by receipt, booking number, customer or GCash number..." search_label="Search receipts" status_label="Show receipts by status" %}
+  <div class="rc-list">
+    <div class="rc-head rc-grid" aria-hidden="true"><span>Receipt</span><span>Customer</span><span>Payment</span><span>Paid by</span><span>Served by</span><span class="r">Amount</span><span class="r">Actions</span></div>
+    {% for p in receipts %}
+    <div class="rc-row rc-grid{% if p.is_void %} is-void{% endif %}" data-receipt="{{ p.pk }}">
+      <div class="rc-c rc-no"><span class="rc-main"><b>{{ p.receipt_number }}</b>{% if p.is_void %}<span class="pm-chip pm-chip--void">VOID</span>{% endif %}</span><span class="rc-sub">{{ p.paid_at|date:"M j, Y" }} &middot; {{ p.paid_at|date:"g:i A" }}</span></div>
+      <div class="rc-c rc-who"><span class="rc-main" title="{{ p.customer_name }}">{{ p.customer_name }}</span><span class="rc-sub"><a href="{% url 'arabela_admin:payments' %}?open={{ p.reservation_id }}">{{ p.reservation.reference_code }}</a></span></div>
+      <div class="rc-c rc-pay"><span class="rc-main"><span class="pm-chip {% if p.out %}pm-chip--refund{% else %}pm-chip--paid{% endif %}">{% if p.out %}Money returned{% else %}Payment received{% endif %}</span></span><span class="rc-sub">{{ p.what }}</span></div>
+      <div class="rc-c rc-meth"><span class="rc-main"><span class="pl-method">{{ p.group }}</span></span><span class="rc-sub" title="{{ p.get_method_display }}{% if p.reference %} · ref {{ p.reference }}{% endif %}">{% if p.is_online_method %}online payment{% endif %}{% if p.reference %}{% if p.is_online_method %} &middot; {% endif %}ref {{ p.reference }}{% endif %}</span></div>
+      <div class="rc-c rc-by"><span class="rc-main" title="{{ p.recorded_by_name|default:'-' }}">{{ p.recorded_by_name|default:"-" }}</span></div>
+      <div class="rc-c rc-amt{% if p.out %} is-out{% endif %}"><span class="rc-main">{% if p.out %}&minus;{% else %}+{% endif %}&#8369;{{ p.amount|floatformat:"2g" }}</span>{% if p.out %}<span class="rc-sub">returned</span>{% endif %}</div>
+      <div class="rc-c rc-acts">
+        <button type="button" class="ar-ib rc-view" @click="arabelaReceipt.open({{ p.reservation_id }}, { payment: {{ p.pk }}, viewOnly: true })" title="View the receipt" aria-label="View receipt {{ p.receipt_number }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        <button type="button" class="ar-ib rc-print" @click="arabelaReceipt.print('{% url 'arabela_admin:payment_receipt_print' p.id %}?embed=1', $el)" title="Print the receipt" aria-label="Print receipt {{ p.receipt_number }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></button>
+        <a class="ar-ib rc-book" href="{% url 'arabela_admin:payments' %}?open={{ p.reservation_id }}" title="Open the booking: email the receipt again, or cancel a wrong one" aria-label="Open the booking {{ p.reservation.reference_code }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a>
+      </div>
+    </div>
+    {% empty %}
+    <p class="pm-empty">No receipt matches.{% if filtered %} Press &ldquo;Clear filters&rdquo; to see every receipt.{% endif %}</p>
+    {% endfor %}
+  </div>
+  {% if receipts.paginator.num_pages > 1 %}
+  <div class="pm-pages">
+    {% if page_links.previous %}<a class="pm-b pm-b--small" href="{{ page_links.previous }}" data-pl>Back</a>{% endif %}
+    <span>Page {{ receipts.number }} of {{ receipts.paginator.num_pages }}</span>
+    {% if page_links.next %}<a class="pm-b pm-b--small" href="{{ page_links.next }}" data-pl>Next</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
