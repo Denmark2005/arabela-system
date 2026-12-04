@@ -272,6 +272,22 @@ class GownWindowTests(CatalogBase):
                 self.assertIn(needle, form)
         self.assertIn("No blocked dates.", window)
 
+    def test_the_window_is_one_wide_box_that_never_grows_past_the_screen_with_the_gown_left_and_the_actions_right(self):
+        window = self.window()
+        page = source()
+        self.assertIn('class="gw-box no-scrollbar relative w-full overflow-y-auto', window)
+        self.assertIn(".gw-box { max-width: 72rem; max-height: calc(100vh - 2.5rem);", page)
+        self.assertLess(window.index('<div class="gw-info">'), window.index('<div class="gw-acts">'))
+        info = window[window.index('<div class="gw-info">'):window.index('<div class="gw-acts">')]
+        acts = window[window.index('<div class="gw-acts">'):]
+        for needle in ("gc-win-photos", "gc-win-facts", "viewingGown.description", "viewingGown.fabric"):
+            self.assertIn(needle, info)
+        for needle in ("Current Status", "Check availability", "Blocked Dates", "Physical Check"):
+            self.assertIn(needle, acts)
+        # nothing in the window is written smaller than .875rem
+        rules = page[page.index("/* ---- The gown window (the eye)"):page.index("/* its six facts: three to a row")]
+        self.assertEqual([size for size in re.findall(r"font-size: (\.?[\d.]+)rem", rules) if float(size) < 0.875], [])
+
     def test_the_six_facts_sit_in_a_compact_block(self):
         window = self.window()
         self.assertIn('<div class="gc-win-facts">', window)

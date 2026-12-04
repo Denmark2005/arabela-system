@@ -134,10 +134,100 @@
     .gc-notes { margin: 0; padding: 0 1.25rem .85rem; font-size: .8125rem; color: #475467; overflow-wrap: anywhere; }
     .dark .gc-notes { color: #98a2b3; }
     .gc-notes b { font-weight: 600; }
-    /* The gown window's six facts: three to a row (two on a phone). The admin's compiled stylesheet has no grid-cols-3, so the rule is here. */
+    /* ---- The gown window (the eye): one wide box like Edit Gown, so it fits a laptop screen; it scrolls inside itself when something long is
+       open, and never grows past the screen. Its colours and text sizes are written here: the admin's compiled stylesheet misses some of
+       them (dark grey on dark was unreadable), and nothing in this window is smaller than .875rem. ---- */
+    .gw-box { max-width: 72rem; max-height: calc(100vh - 2.5rem); padding: 1.5rem 1.75rem; }
+    .gw-head { padding-right: 3.75rem; margin-bottom: 1.1rem; overflow-wrap: anywhere; }
+    .gw-title { margin: 0; font-size: 1.5rem; font-weight: 700; line-height: 1.25; color: #101828; }
+    .gw-sub { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; margin-top: .3rem; font-size: 1rem; color: #475467; }
+    .gw-tag { display: inline-flex; align-items: center; gap: .5rem; }
+    .gw-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "info acts" "remove acts"; grid-template-rows: auto 1fr; column-gap: 1.75rem; }
+    .gw-info { grid-area: info; min-width: 0; }
+    .gw-acts { grid-area: acts; min-width: 0; padding-left: 1.75rem; border-left: 1px solid #e4e7ec; }
+    .gw-remove { grid-area: remove; align-self: end; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid #e4e7ec; }
+    .gw-sec + .gw-sec { margin-top: 1.1rem; padding-top: 1.1rem; border-top: 1px solid #e4e7ec; }
+    .gw-hrow { display: flex; align-items: center; margin-bottom: .65rem; }
+    .gw-h { margin: 0; font-size: .9375rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #344054; }
+    .gw-label { margin: 0; font-size: .875rem; line-height: 1.4; color: #667085; }
+    .gw-value { margin: .15rem 0 0; font-size: 1.0625rem; font-weight: 600; line-height: 1.4; color: #101828; overflow-wrap: anywhere; }
+    .gw-text { margin: .2rem 0 0; font-size: 1rem; line-height: 1.5; color: #344054; overflow-wrap: anywhere; }
+    .gw-line { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+    .gw-grow { flex: 1 1 12rem; min-width: 0; margin: 0; }
+    .gw-status { margin: 0; padding: .35rem .85rem; font-size: .9375rem; font-weight: 600; line-height: 1.4; }
+    .gw-btn { display: inline-flex; align-items: center; justify-content: center; padding: .55rem .95rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: #fff; font: inherit; font-size: .9375rem; font-weight: 600; line-height: 1.35; color: #344054; text-decoration: none; cursor: pointer; }
+    .gw-btn:hover:not(:disabled) { border-color: #465fff; color: #465fff; }
+    .gw-btn:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+    .gw-btn--danger { border-color: #fda29b; background: #fef3f2; color: #d92d20; }
+    .gw-btn--danger:hover:not(:disabled) { border-color: #d92d20; color: #b42318; }
+    .gw-empty { margin: 0; padding: .55rem .85rem; border-radius: .6rem; background: #f9fafb; font-size: .9375rem; line-height: 1.35; color: #475467; }
+    .gw-list { display: flex; flex-direction: column; gap: .5rem; }
+    .gw-whole { flex: 1 0 100%; }
+    .gw-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; padding: .65rem .85rem; border: 1px solid #e4e7ec; border-radius: .65rem; }
+    .gw-item-text { flex: 1 1 11rem; min-width: 0; }
+    .gw-item .gw-value { margin: 0; font-size: 1rem; }
+    .gw-flabel { display: block; margin-bottom: .35rem; font-size: .875rem; font-weight: 600; color: #344054; }
+    .gw-box .gw-form input, .gw-box .gw-form select { font-size: .9375rem; }
+    .gw-error { margin: .75rem 0 0; padding: .65rem .85rem; font-size: .9375rem; font-weight: 600; }
+    .gw-formfoot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
+    .gw-box .ca-field, .gw-box .ca-btn, .gw-box .ca-verdict { font-size: .9375rem; }
+    .gw-box .ht-tip > summary { width: 1.5rem; height: 1.5rem; font-size: .875rem; }
+    .gw-box .ht-tip-pop { font-size: .9375rem; line-height: 1.5; }
+    .dark .gw-box .ht-tip > summary { color: #d0d5dd; border-color: #667085; }
+    .dark .gw-title, .dark .gw-value { color: #f9fafb; }
+    .dark .gw-sub, .dark .gw-h, .dark .gw-flabel { color: #e4e7ec; }
+    .dark .gw-label { color: #98a2b3; }
+    .dark .gw-text { color: #e4e7ec; }
+    .dark .gw-acts { border-left-color: #1d2939; }
+    .dark .gw-remove, .dark .gw-sec + .gw-sec, .dark .gw-item { border-color: #1d2939; }
+    .dark .gw-btn { border-color: #475467; background: #1d2939; color: #f2f4f7; }
+    .dark .gw-btn:hover:not(:disabled) { border-color: #7592ff; color: #fff; }
+    .dark .gw-btn--danger { border-color: rgba(240,68,56,.55); background: rgba(240,68,56,.14); color: #fda29b; }
+    .dark .gw-btn--danger:hover:not(:disabled) { border-color: #f04438; color: #fecdca; }
+    .dark .gw-empty { background: rgba(255,255,255,.05); color: #d0d5dd; }
+    /* its six facts: three to a row (two on a phone). The admin's compiled stylesheet has no grid-cols-3, so the rule is here. */
     .gc-win-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem 1rem; }
-    .gc-win-text { margin-top: 1rem; overflow-wrap: anywhere; }       /* the fabric, description and notes under the facts (the admin styles have no mt-4) */
-    @media (max-width: 520px) { .gc-win-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .gc-win-text { margin-top: .85rem; overflow-wrap: anywhere; }       /* the fabric, description and notes under the facts */
+    @media (max-width: 959px) {                                          /* one column: the gown first, then what can be done, Remove last */
+      .gw-box { max-width: 40rem; padding: 1.25rem; }
+      .gw-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "acts" "remove"; grid-template-rows: none; }
+      .gw-acts { margin-top: 1.25rem; padding: 1.25rem 0 0; border-left: 0; border-top: 1px solid #e4e7ec; }
+      .dark .gw-acts { border-top-color: #1d2939; }
+    }
+    /* Short laptop screens (1366x768, or 1920x1080 at 125% / 150%): less space between things, smaller pictures; the text stays the same. */
+    @media (min-width: 960px) and (max-height: 820px) {
+      .gw-box { padding: 1rem 1.5rem; }
+      .gw-head { margin-bottom: .7rem; }
+      .gw-sub { margin-top: .15rem; }
+      .gc-win-facts { gap: .45rem 1rem; }
+      .gc-win-text { margin-top: .5rem; }
+      .gw-sec + .gw-sec { margin-top: .7rem; padding-top: .7rem; }
+      .gw-hrow { margin-bottom: .4rem; }
+      .gw-btn { padding: .4rem .85rem; }
+      .gw-remove { margin-top: .6rem; padding-top: .6rem; }
+      .gw-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1.25rem; }
+      .gw-info .gc-win-photos { margin-bottom: .7rem; }
+      .gw-info .gc-win-photo img { height: clamp(7rem, 23vh, 11rem); }
+    }
+    @media (min-width: 960px) and (max-height: 700px) {
+      .gw-box { padding: .8rem 1.35rem; max-height: calc(100vh - 1.5rem); }
+      .gw-head { margin-bottom: .5rem; }
+      .gc-win-facts { gap: .3rem 1rem; }
+      .gc-win-text { margin-top: .35rem; }
+      .gw-value { margin-top: 0; line-height: 1.3; }
+      .gw-label { line-height: 1.3; }
+      .gw-text { margin-top: 0; line-height: 1.35; }
+      .gw-sec + .gw-sec { margin-top: .5rem; padding-top: .5rem; }
+      .gw-hrow { margin-bottom: .3rem; }
+      .gw-btn { padding: .3rem .75rem; }
+      .gw-box .ca-field, .gw-box .ca-btn { padding-top: .4rem; padding-bottom: .4rem; }
+      .gw-item { padding: .4rem .75rem; }
+      .gw-empty { padding: .35rem .75rem; }
+      .gw-remove { margin-top: .45rem; padding-top: .45rem; }
+      .gw-info .gc-win-photos { margin-bottom: .45rem; }
+      .gw-info .gc-win-photo img { height: clamp(6.5rem, 19vh, 9rem); margin-bottom: .1rem; }
+    }
+    @media (max-width: 520px) { .gc-win-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gw-box { padding: 1rem; } .gw-title { font-size: 1.25rem; } }
 
     /* ---- Add / Edit Gown: one wide box (photos left, details right) so it fits a laptop screen without a long scroll; stacked on small screens. ---- */
     .gc-add { max-width: 70rem; max-height: calc(100vh - 2.5rem); padding: 1.5rem 1.5rem 1.25rem; }
@@ -190,17 +280,18 @@
     }
     @media (max-width: 520px) { .gc-add { padding: 1rem; } .gc-add-two { grid-template-columns: minmax(0, 1fr); } .gc-add-three { grid-auto-flow: row; } .gc-slots { gap: .5rem; } .gc-slot-name span { display: block; } }
 
-    /* the photo window's Front / Side / Back, and the View window's small pictures */
+    /* the photo window's Front / Side / Back, and the gown window's three pictures */
     .gc-views { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-bottom: .85rem; }
     .gc-view-tab { min-width: 5.5rem; padding: .4rem .9rem; border: 1px solid #d0d5dd; border-radius: 999px; background: transparent; font: inherit; font-size: .875rem; font-weight: 600; color: #475467; cursor: pointer; }
     .gc-view-tab.is-on { border-color: #465fff; background: #465fff; color: #fff; }
     .gc-view-tab:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
     .dark .gc-view-tab { border-color: #344054; color: #d0d5dd; }
     .dark .gc-view-tab.is-on { border-color: #465fff; color: #fff; }
-    .gc-win-photos { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1.25rem; }
-    .gc-win-photo { width: 6rem; text-align: center; font-size: .8125rem; color: #667085; text-decoration: none; }
-    .gc-win-photo img { display: block; width: 6rem; height: 8rem; margin-bottom: .3rem; border: 1px solid #e4e7ec; border-radius: .6rem; background: #fff; object-fit: cover; }
-    .dark .gc-win-photo { color: #98a2b3; }
+    .gc-win-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+    .gc-win-photo { min-width: 0; text-align: center; font-size: .9375rem; font-weight: 600; color: #475467; text-decoration: none; }
+    .gc-win-photo img { display: block; width: 100%; height: clamp(8.5rem, 28vh, 15rem); margin-bottom: .3rem; border: 1px solid #e4e7ec; border-radius: .6rem; background: #fff; object-fit: contain; }
+    .gc-win-photo:hover img { border-color: #465fff; }
+    .dark .gc-win-photo { color: #d0d5dd; }
     .dark .gc-win-photo img { border-color: #1d2939; }
     /* A small laptop: the category column goes (it is in the dropdown and in the ID) and its sort with it. */
     @media (max-width: 1180px) {
@@ -2993,7 +3084,8 @@
   </div>
 </div>
 
-<!-- Gown View Modal (details + status actions + delete) -->
+<!-- Gown View Modal (details + status actions + delete): one wide box like Edit Gown, what the gown IS on the left and what staff can DO with it
+     on the right, so it fits a laptop screen; one column on small screens. -->
 <div
   x-show="isViewModal"
   x-cloak
@@ -3004,251 +3096,252 @@
   ></div>
   <div
     @click.outside="if (!isRemoveModal) { isViewModal = false }"
-    class="no-scrollbar relative w-full max-w-[700px] overflow-y-auto rounded-3xl bg-white p-4 dark:bg-gray-900 lg:p-8"
+    class="gw-box no-scrollbar relative w-full overflow-y-auto rounded-3xl bg-white dark:bg-gray-900"
   >
     <button
       type="button"
       @click="isViewModal = false"
       class="transition-color absolute right-5 top-5 z-999 flex h-11 w-11 items-center justify-center rounded-full bg-gray-100 text-gray-500 dark:text-gray-400 hover:bg-gray-200 hover:text-gray-600 dark:bg-gray-700 dark:bg-white/[0.05] dark:text-gray-400 dark:hover:bg-white/[0.07] dark:hover:text-gray-300"
+      aria-label="Close"
     >
       <svg class="fill-current" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path fill-rule="evenodd" clip-rule="evenodd" d="M6.04289 16.5418C5.65237 16.9323 5.65237 17.5655 6.04289 17.956C6.43342 18.3465 7.06658 18.3465 7.45711 17.956L11.9987 13.4144L16.5408 17.9565C16.9313 18.347 17.5645 18.347 17.955 17.9565C18.3455 17.566 18.3455 16.9328 17.955 16.5423L13.4129 12.0002L17.955 7.45808C18.3455 7.06756 18.3455 6.43439 17.955 6.04387C17.5645 5.65335 16.9313 5.65335 16.5408 6.04387L11.9987 10.586L7.45711 6.04439C7.06658 5.65386 6.43342 5.65386 6.04289 6.04439C5.65237 6.43491 5.65237 7.06808 6.04289 7.4586L10.5845 12.0002L6.04289 16.5418Z" fill=""/>
       </svg>
     </button>
-    <div class="px-2 pr-14">
-      <h4 class="mb-2 text-2xl font-semibold text-gray-800 dark:text-white/90" x-text="viewingGown.gownId"></h4>
-      <p class="mb-2 text-sm text-gray-500 dark:text-gray-400" x-text="viewingGown.name"></p>
-      <!-- What to put on this gown's tag: its category's color, and the number to write on it. -->
-      <p class="mb-6 flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-        <span class="admin-tag-dot admin-tag-dot-lg" :style="'background-color:' + tagFor(viewingGown.category).hex"></span>
-        <span><span class="font-medium" x-text="tagFor(viewingGown.category).color + ' tag'"></span> &middot; No. <span class="admin-tag-number font-semibold" x-text="tagNumberOf(viewingGown.gownId)"></span></span>
-      </p>
+    <div class="gw-head">
+      <h4 class="gw-title" x-text="viewingGown.gownId"></h4>
+      <div class="gw-sub">
+        <span x-text="viewingGown.name"></span>
+        <!-- What to put on this gown's tag: its category's color, and the number to write on it. -->
+        <span class="gw-tag">
+          <span class="admin-tag-dot admin-tag-dot-lg" :style="'background-color:' + tagFor(viewingGown.category).hex"></span>
+          <span><span class="font-medium" x-text="tagFor(viewingGown.category).color + ' tag'"></span> &middot; No. <span class="admin-tag-number font-semibold" x-text="tagNumberOf(viewingGown.gownId)"></span></span>
+        </span>
+      </div>
     </div>
-    <div class="px-2">
-      <!-- The gown's pictures; each opens at full size. -->
-      <div class="gc-win-photos" x-show="viewingGown.photoUrl || viewingGown.sidePhotoUrl || viewingGown.backPhotoUrl">
-        <template x-for="photo in [['Front', viewingGown.photoUrl], ['Side', viewingGown.sidePhotoUrl], ['Back', viewingGown.backPhotoUrl]].filter(p => p[1])" :key="photo[0]">
-          <a class="gc-win-photo" :href="photo[1]" target="_blank" rel="noopener" :title="'Open the ' + photo[0].toLowerCase() + ' photo'"><img :src="photo[1]" :alt="photo[0] + ' photo'" loading="lazy" /><span x-text="photo[0]"></span></a>
-        </template>
-      </div>
-      <div class="gc-win-facts">
-        <div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Category</p>
-          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90" x-text="viewingGown.category"></p>
-        </div>
-        <div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Color</p>
-          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90" x-text="viewingGown.colorName"></p>
-        </div>
-        <div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Size</p>
-          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90" x-text="viewingGown.size"></p>
-        </div>
-        <div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Design Variant</p>
-          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90" x-text="viewingGown.designVariant || '—'"></p>
-        </div>
-        <div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Rental Price</p>
-          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90" x-text="viewingGown.price ? '₱' + Number(viewingGown.price).toLocaleString('en-PH', { maximumFractionDigits: 2 }) : '&mdash;'"></p>
-        </div>
-        <div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Condition</p>
-          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90" x-text="viewingGown.condition"></p>
-        </div>
-      </div>
-      <!-- What customers read on the gown's page. -->
-      <div class="gc-win-text">
-        <p class="text-xs text-gray-500 dark:text-gray-400">Fabric</p>
-        <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90" x-text="viewingGown.fabric || '—'"></p>
-      </div>
-      <div class="gc-win-text">
-        <p class="text-xs text-gray-500 dark:text-gray-400">Description <span x-show="viewingGown.designSizes > 1" x-text="'(shared by all ' + viewingGown.designSizes + ' gowns with this name)'"></span></p>
-        <p class="mt-1 text-sm text-gray-700 dark:text-gray-300" style="white-space: pre-line;" x-text="viewingGown.description || '—'"></p>
-      </div>
-      <div class="gc-win-text" x-show="viewingGown.notes">
-        <p class="text-xs text-gray-500 dark:text-gray-400">Notes (only staff see this)</p>
-        <p class="mt-1 text-sm text-gray-700 dark:text-gray-300" x-text="viewingGown.notes"></p>
-      </div>
 
-      <div class="mt-6 border-t border-gray-100 pt-5 dark:border-gray-800">
-        <div class="mb-3 flex items-center"><p class="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Current Status</p><details class="ht-tip"><summary aria-label="About the status" title="About the status">?</summary><div class="ht-tip-pop">Damaged or otherwise unavailable? Use &quot;Mark Out-of-Stock&quot;: it hides the gown from availability without deleting its record. For a scheduled cleaning or repair gap with a known end date, add a range under Blocked Dates instead: it frees itself when the dates pass. Reserved is set automatically when a booking is approved; to hold a gown for a customer, make a booking in New Booking.</div></details></div>
-        <p class="mb-4 inline-flex rounded-full px-3 py-1 text-sm font-medium"
-          :class="{
-            'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500': viewingGown.status === 'Available',
-            'bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400': viewingGown.status === 'Reserved',
-            'bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500': viewingGown.status === 'Out-of-Stock'
-          }"
-          x-text="viewingGown.status"
-        ></p>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" @click="changeGownStatus('Available')" class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]">Mark Available</button>
-          <button type="button" @click="changeGownStatus('Out-of-Stock')" class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]">Mark Out-of-Stock</button>
-        </div>
-      </div>
-
-      <!-- Booked by: who a Reserved gown is reserved for, each booking with a link to open it. -->
-      <div class="mt-6 border-t border-gray-100 pt-5 dark:border-gray-800" x-show="viewingGown.status === 'Reserved'">
-        <div class="mb-2 flex items-center"><p class="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Booked by</p><details class="ht-tip"><summary aria-label="About who holds this gown" title="About who holds this gown">?</summary><div class="ht-tip-pop">Who the gown is reserved for. If no booking holds it, its status was set to Reserved by hand: use &quot;Mark Available&quot; above if it should be free.</div></details></div>
-        <template x-if="currentHolders().length === 0">
-          <p class="rounded-lg bg-gray-50 p-3 text-xs text-gray-500 dark:bg-white/[0.03] dark:text-gray-400">Not held by any booking.</p>
-        </template>
-        <div style="display:flex; flex-direction:column; gap:0.5rem;">
-          <template x-for="(holder, holderIndex) in currentHolders()" :key="holderIndex">
-            <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800" style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
-              <div>
-                <p class="text-sm font-medium text-gray-800 dark:text-white/90" x-text="holder.customer"></p>
-                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  <span x-text="holder.reference"></span> &middot; <span x-text="holder.range"></span><span x-show="holder.pending"> &middot; awaiting payment approval</span>
-                </p>
-              </div>
-              <a x-show="holder.url" :href="holder.url" style="text-decoration: none;"
-                 class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-theme-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 hover:text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
-                 x-text="holder.pending ? 'Open in Pending Approval' : 'Open in Active Reservations'"></a>
-            </div>
+    <div class="gw-grid">
+      <div class="gw-info">
+        <!-- The gown's pictures; each opens at full size. -->
+        <div class="gc-win-photos" x-show="viewingGown.photoUrl || viewingGown.sidePhotoUrl || viewingGown.backPhotoUrl">
+          <template x-for="photo in [['Front', viewingGown.photoUrl], ['Side', viewingGown.sidePhotoUrl], ['Back', viewingGown.backPhotoUrl]].filter(p => p[1])" :key="photo[0]">
+            <a class="gc-win-photo" :href="photo[1]" target="_blank" rel="noopener" :title="'Open the ' + photo[0].toLowerCase() + ' photo'"><img :src="photo[1]" :alt="photo[0] + ' photo'" loading="lazy" /><span x-text="photo[0]"></span></a>
           </template>
         </div>
-      </div>
-
-      <!-- Check availability: can THIS gown be booked for an event date? The same answer New Booking and the customer website
-           give (partials/availability_check.html). Read-only; a free date offers "Book it". -->
-      <div class="mt-6 border-t border-gray-100 pt-5 dark:border-gray-800"
-           x-init="$watch('viewingGown', () => window.arabelaAvailability && window.arabelaAvailability.clear($refs.caInlineOut))">
-        <div class="mb-2 flex items-center"><p class="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Check availability</p><details class="ht-tip"><summary aria-label="About Check availability" title="About Check availability">?</summary><div class="ht-tip-pop">Can this gown be booked for a customer's event date? Nothing is saved. A free date offers &quot;Book it in New Booking&quot;.</div></details></div>
-        <div class="ca-row">
-          <input type="date" class="ca-field" x-ref="caInlineDate" aria-label="Event date to check" x-init="window.arabelaAvailability && window.arabelaAvailability.limit($el)">
-          <button type="button" class="ca-btn" @click="window.arabelaAvailability.inline($refs.caInlineDate, viewingGown.id, $refs.caInlineOut)">Check</button>
+        <div class="gc-win-facts">
+          <div>
+            <p class="gw-label">Category</p>
+            <p class="gw-value" x-text="viewingGown.category"></p>
+          </div>
+          <div>
+            <p class="gw-label">Color</p>
+            <p class="gw-value" x-text="viewingGown.colorName"></p>
+          </div>
+          <div>
+            <p class="gw-label">Size</p>
+            <p class="gw-value" x-text="viewingGown.size"></p>
+          </div>
+          <div>
+            <p class="gw-label">Design Variant</p>
+            <p class="gw-value" x-text="viewingGown.designVariant || '—'"></p>
+          </div>
+          <div>
+            <p class="gw-label">Rental Price</p>
+            <p class="gw-value" x-text="viewingGown.price ? '₱' + Number(viewingGown.price).toLocaleString('en-PH', { maximumFractionDigits: 2 }) : '&mdash;'"></p>
+          </div>
+          <div>
+            <p class="gw-label">Condition</p>
+            <p class="gw-value" x-text="viewingGown.condition"></p>
+          </div>
         </div>
-        <div class="ca-out" x-ref="caInlineOut" aria-live="polite"></div>
+        <!-- What customers read on the gown's page. -->
+        <div class="gc-win-text">
+          <p class="gw-label">Fabric</p>
+          <p class="gw-value" x-text="viewingGown.fabric || '—'"></p>
+        </div>
+        <div class="gc-win-text">
+          <p class="gw-label">Description <span x-show="viewingGown.designSizes > 1" x-text="'(shared by all ' + viewingGown.designSizes + ' gowns with this name)'"></span></p>
+          <p class="gw-text" style="white-space: pre-line;" x-text="viewingGown.description || '—'"></p>
+        </div>
+        <div class="gc-win-text" x-show="viewingGown.notes">
+          <p class="gw-label">Notes (only staff see this)</p>
+          <p class="gw-text" x-text="viewingGown.notes"></p>
+        </div>
       </div>
 
-      <!-- Blocked Dates: staff-declared days this unit is out of the pool. Status above is
-           a right-now switch; this is the dated version -- the gap after a return while the
-           gown is being washed or repaired, which nothing else in the system can express. -->
-      <div class="mt-6 border-t border-gray-100 pt-5 dark:border-gray-800">
-        <div class="mb-2 flex items-center"><p class="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Blocked Dates</p><details class="ht-tip"><summary aria-label="About blocked dates" title="About blocked dates">?</summary><div class="ht-tip-pop">Days this gown can't go out even though nobody booked it: cleaning, repairs, alterations. Customers see these greyed out on the product calendar. Release a block and the gown is bookable again straight away.</div></details></div>
+      <div class="gw-acts">
+        <div class="gw-sec">
+          <div class="gw-hrow"><p class="gw-h">Current Status</p><details class="ht-tip"><summary aria-label="About the status" title="About the status">?</summary><div class="ht-tip-pop">Damaged or otherwise unavailable? Use &quot;Mark Out-of-Stock&quot;: it hides the gown from availability without deleting its record. For a scheduled cleaning or repair gap with a known end date, add a range under Blocked Dates instead: it frees itself when the dates pass. Reserved is set automatically when a booking is approved; to hold a gown for a customer, make a booking in New Booking.</div></details></div>
+          <div class="gw-line">
+            <p class="gw-status inline-flex rounded-full"
+              :class="{
+                'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500': viewingGown.status === 'Available',
+                'bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400': viewingGown.status === 'Reserved',
+                'bg-error-50 text-error-700 dark:bg-error-500/15 dark:text-error-500': viewingGown.status === 'Out-of-Stock'
+              }"
+              x-text="viewingGown.status"
+            ></p>
+            <button type="button" @click="changeGownStatus('Available')" class="gw-btn">Mark Available</button>
+            <button type="button" @click="changeGownStatus('Out-of-Stock')" class="gw-btn">Mark Out-of-Stock</button>
+          </div>
+        </div>
 
-        <template x-if="currentBlocks().length === 0">
-          <p class="mb-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-500 dark:bg-white/[0.03] dark:text-gray-400">No blocked dates.</p>
-        </template>
-
-        <template x-if="currentBlocks().length > 0">
-          <div class="mb-3" style="display:flex; flex-direction:column; gap:0.5rem;">
-            <template x-for="block in currentBlocks()" :key="block.id">
-              <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
-                <div style="flex:1 1 12rem; min-width:0;">
-                  <p class="text-sm font-medium text-gray-800 dark:text-white/90" x-text="block.range"></p>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
-                    <span x-text="block.reason"></span><span x-show="block.note" x-text="' · ' + block.note"></span>
+        <!-- Booked by: who a Reserved gown is reserved for, each booking with a link to open it. -->
+        <div class="gw-sec" x-show="viewingGown.status === 'Reserved'">
+          <div class="gw-hrow"><p class="gw-h">Booked by</p><details class="ht-tip"><summary aria-label="About who holds this gown" title="About who holds this gown">?</summary><div class="ht-tip-pop">Who the gown is reserved for. If no booking holds it, its status was set to Reserved by hand: use &quot;Mark Available&quot; above if it should be free.</div></details></div>
+          <template x-if="currentHolders().length === 0">
+            <p class="gw-empty">Not held by any booking.</p>
+          </template>
+          <div class="gw-list">
+            <template x-for="(holder, holderIndex) in currentHolders()" :key="holderIndex">
+              <div class="gw-item">
+                <div class="gw-item-text">
+                  <p class="gw-value" x-text="holder.customer"></p>
+                  <p class="gw-label">
+                    <span x-text="holder.reference"></span> &middot; <span x-text="holder.range"></span><span x-show="holder.pending"> &middot; awaiting payment approval</span>
                   </p>
                 </div>
-                <span
-                  x-show="block.active"
-                  class="rounded-full bg-warning-50 px-3 py-1 text-xs font-medium text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
-                  style="flex:none;"
-                >Blocked today</span>
-                <button
-                  type="button"
-                  @click="removeGownBlock(block)"
-                  :disabled="releasingBlockId === block.id"
-                  :style="releasingBlockId === block.id ? 'flex:none; opacity:0.6; cursor:not-allowed;' : 'flex:none;'"
-                  class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
-                  x-text="releasingBlockId === block.id ? 'Releasing...' : 'Release'"
-                ></button>
+                <a x-show="holder.url" :href="holder.url" class="gw-btn" x-text="holder.pending ? 'Open in Pending Approval' : 'Open in Active Reservations'"></a>
               </div>
             </template>
           </div>
-        </template>
-
-        <div x-show="!showBlockForm">
-          <button type="button" @click="showBlockForm = true" class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]">+ Block dates</button>
         </div>
 
-        <div x-show="showBlockForm" x-cloak>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label class="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-400">Unavailable from</label>
-            <input
-              type="date"
-              x-model="newBlockStart"
-              min="{{ today_iso }}"
-              class="admin-date-input dark:bg-dark-900 h-11 w-full cursor-pointer appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800"
-            />
+        <!-- Check availability: can THIS gown be booked for an event date? The same answer New Booking and the customer website
+             give (partials/availability_check.html). Read-only; a free date offers "Book it". -->
+        <div class="gw-sec"
+             x-init="$watch('viewingGown', () => window.arabelaAvailability && window.arabelaAvailability.clear($refs.caInlineOut))">
+          <div class="gw-hrow"><p class="gw-h">Check availability</p><details class="ht-tip"><summary aria-label="About Check availability" title="About Check availability">?</summary><div class="ht-tip-pop">Can this gown be booked for a customer's event date? Nothing is saved. A free date offers &quot;Book it in New Booking&quot;.</div></details></div>
+          <div class="ca-row">
+            <input type="date" class="ca-field" x-ref="caInlineDate" aria-label="Event date to check" x-init="window.arabelaAvailability && window.arabelaAvailability.limit($el)">
+            <button type="button" class="ca-btn" @click="window.arabelaAvailability.inline($refs.caInlineDate, viewingGown.id, $refs.caInlineOut)">Check</button>
           </div>
-          <div>
-            <label class="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-400">Available again after</label>
-            <input
-              type="date"
-              x-model="newBlockEnd"
-              :min="newBlockStart || '{{ today_iso }}'"
-              class="admin-date-input dark:bg-dark-900 h-11 w-full cursor-pointer appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800"
-            />
+          <div class="ca-out" x-ref="caInlineOut" aria-live="polite"></div>
+        </div>
+
+        <!-- Blocked Dates: staff-declared days this unit is out of the pool. Status above is
+             a right-now switch; this is the dated version -- the gap after a return while the
+             gown is being washed or repaired, which nothing else in the system can express. -->
+        <div class="gw-sec">
+          <div class="gw-hrow"><p class="gw-h">Blocked Dates</p><details class="ht-tip"><summary aria-label="About blocked dates" title="About blocked dates">?</summary><div class="ht-tip-pop">Days this gown can't go out even though nobody booked it: cleaning, repairs, alterations. Customers see these greyed out on the product calendar. Release a block and the gown is bookable again straight away.</div></details></div>
+
+          <div class="gw-line">
+          <template x-if="currentBlocks().length === 0">
+            <p class="gw-empty gw-grow">No blocked dates.</p>
+          </template>
+
+          <template x-if="currentBlocks().length > 0">
+            <div class="gw-list gw-whole">
+              <template x-for="block in currentBlocks()" :key="block.id">
+                <div class="gw-item">
+                  <div class="gw-item-text">
+                    <p class="gw-value" x-text="block.range"></p>
+                    <p class="gw-label">
+                      <span x-text="block.reason"></span><span x-show="block.note" x-text="' · ' + block.note"></span>
+                    </p>
+                  </div>
+                  <span
+                    x-show="block.active"
+                    class="gw-status rounded-full bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
+                    style="flex:none;"
+                  >Blocked today</span>
+                  <button
+                    type="button"
+                    @click="removeGownBlock(block)"
+                    :disabled="releasingBlockId === block.id"
+                    :style="releasingBlockId === block.id ? 'flex:none; opacity:0.6; cursor:not-allowed;' : 'flex:none;'"
+                    class="gw-btn"
+                    x-text="releasingBlockId === block.id ? 'Releasing...' : 'Release'"
+                  ></button>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <div x-show="!showBlockForm">
+            <button type="button" @click="showBlockForm = true" class="gw-btn">+ Block dates</button>
           </div>
-          <div>
-            <label class="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-400">Reason</label>
-            <select
-              x-model="newBlockReason"
-              class="dark:bg-dark-900 h-11 w-full appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800"
-            >
-              {% for reason in block_reasons %}<option value="{{ reason }}">{{ reason }}</option>{% endfor %}
-            </select>
           </div>
-          <div>
-            <label class="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-400">Note <span class="text-gray-500 dark:text-gray-400">(optional)</span></label>
-            <input
-              type="text"
-              x-model="newBlockNote"
-              placeholder="e.g. hem needs restitching"
-              class="dark:bg-dark-900 h-11 w-full appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800"
-            />
+
+          <div x-show="showBlockForm" x-cloak>
+          <div class="gw-form grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label class="gw-flabel">Unavailable from</label>
+              <input
+                type="date"
+                x-model="newBlockStart"
+                min="{{ today_iso }}"
+                class="admin-date-input dark:bg-dark-900 h-11 w-full cursor-pointer appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800"
+              />
+            </div>
+            <div>
+              <label class="gw-flabel">Available again after</label>
+              <input
+                type="date"
+                x-model="newBlockEnd"
+                :min="newBlockStart || '{{ today_iso }}'"
+                class="admin-date-input dark:bg-dark-900 h-11 w-full cursor-pointer appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800"
+              />
+            </div>
+            <div>
+              <label class="gw-flabel">Reason</label>
+              <select
+                x-model="newBlockReason"
+                class="dark:bg-dark-900 h-11 w-full appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800"
+              >
+                {% for reason in block_reasons %}<option value="{{ reason }}">{{ reason }}</option>{% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="gw-flabel">Note (optional)</label>
+              <input
+                type="text"
+                x-model="newBlockNote"
+                placeholder="e.g. hem needs restitching"
+                class="dark:bg-dark-900 h-11 w-full appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800"
+              />
+            </div>
+          </div>
+
+          <p x-show="blockError" x-cloak class="gw-error rounded-lg bg-error-50 text-error-600" x-text="blockError"></p>
+
+          <div class="gw-formfoot">
+            <button type="button" @click="showBlockForm = false; blockError = ''" class="gw-btn">Cancel</button>
+            <button
+              type="button"
+              @click="addGownBlock()"
+              :disabled="blockBusy"
+              :style="blockBusy ? 'opacity:0.6; cursor:not-allowed;' : ''"
+              class="gw-btn"
+              x-text="blockBusy ? 'Blocking…' : 'Block These Dates'"
+            ></button>
+          </div>
           </div>
         </div>
 
-        <p x-show="blockError" x-cloak class="mt-3 rounded-lg bg-error-50 p-3 text-xs font-medium text-error-600" x-text="blockError"></p>
-
-        <div class="mt-3" style="display:flex; justify-content:flex-end; gap:0.5rem;">
-          <button
-            type="button"
-            @click="showBlockForm = false; blockError = ''"
-            class="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
-          >Cancel</button>
-          <button
-            type="button"
-            @click="addGownBlock()"
-            :disabled="blockBusy"
-            :style="blockBusy ? 'opacity:0.6; cursor:not-allowed;' : ''"
-            class="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
-            x-text="blockBusy ? 'Blocking…' : 'Block These Dates'"
-          ></button>
-        </div>
+        <!-- Physical Check: when someone last saw this gown on the rack. -->
+        <div class="gw-sec">
+          <div class="gw-hrow"><p class="gw-h">Physical Check</p><details class="ht-tip"><summary aria-label="About the physical check" title="About the physical check">?</summary><div class="ht-tip-pop">Press &quot;Mark as checked now&quot; when you've just seen this gown on the rack.</div></details></div>
+          <div class="gw-line">
+            <p class="gw-text gw-grow" x-text="gownCheckLabel(viewingGown.id)"></p>
+            <button
+              type="button"
+              @click="markChecked([viewingGown.id])"
+              :disabled="bulkBusy"
+              :style="bulkBusy ? 'opacity:0.6; cursor:not-allowed;' : ''"
+              class="gw-btn"
+            >Mark as checked now</button>
+          </div>
         </div>
       </div>
-
-      <!-- Physical Check: when someone last saw this gown on the rack. -->
-      <div class="mt-6 border-t border-gray-100 pt-5 dark:border-gray-800">
-        <div class="mb-2 flex items-center"><p class="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Physical Check</p><details class="ht-tip"><summary aria-label="About the physical check" title="About the physical check">?</summary><div class="ht-tip-pop">Press &quot;Mark as checked now&quot; when you've just seen this gown on the rack.</div></details></div>
-        <p class="mb-3 text-sm text-gray-700 dark:text-gray-300" x-text="gownCheckLabel(viewingGown.id)"></p>
-        <button
-          type="button"
-          @click="markChecked([viewingGown.id])"
-          :disabled="bulkBusy"
-          :style="bulkBusy ? 'opacity:0.6; cursor:not-allowed;' : ''"
-          class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
-        >Mark as checked now</button>
+      {% if admin_perms.delete_gowns %}
+      <div class="gw-remove">
+        <!-- Opens the Remove modal, which asks WHY before anything is deleted. Manager or owner only (a Staff account does not get it;
+             the server refuses the request too). -->
+        <button type="button" @click="deleteGown()" class="gw-btn gw-btn--danger">Remove Gown&hellip;</button>
       </div>
+      {% endif %}
     </div>
-    {% if admin_perms.delete_gowns %}
-    <div class="mt-6 flex items-center border-t border-gray-100 px-2 pt-6 dark:border-gray-800">
-      <!-- Opens the Remove modal, which asks WHY before anything is deleted. Manager or owner only (a Staff account does not get it;
-           the server refuses the request too). -->
-      <button
-        type="button"
-        @click="deleteGown()"
-        style="color:#F04438;"
-        class="rounded-lg border border-error-300 bg-error-50 px-4 py-2.5 text-sm font-medium shadow-theme-xs hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-white/[0.03]"
-      >Remove Gown&hellip;</button>
-    </div>
-    {% endif %}
   </div>
 </div>
 

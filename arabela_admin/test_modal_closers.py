@@ -154,6 +154,6 @@ class RenderedPagesTests(TestCase):
     def test_the_gown_window_footer_still_offers_remove_to_the_owner(self):
         self.client.force_login(self.owner)
         html = self.client.get(self.PAGES["gown_catalog"][0]).content.decode()
-        footer = '<div class="mt-6 flex items-center border-t border-gray-100 px-2 pt-6 dark:border-gray-800">'
+        footer = '<div class="gw-remove">'
         at = html.index(footer)
         self.assertIn('@click="deleteGown()"', html[at:at + 1200])

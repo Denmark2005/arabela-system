@@ -328,7 +328,7 @@ class ButtonTests(RoleBase):
         self.assertIn("Change pick-up date", pages["active"])
 
     def test_the_single_gown_window_has_no_empty_footer_when_the_remove_button_is_hidden(self):
-        footer = '<div class="mt-6 flex items-center border-t border-gray-100 px-2 pt-6 dark:border-gray-800">'
+        footer = '<div class="gw-remove">'
         self.client.force_login(self.plain_staff)
         html = self.client.get(reverse("arabela_admin:gown_catalog")).content.decode()
         self.assertNotIn(footer, html)
