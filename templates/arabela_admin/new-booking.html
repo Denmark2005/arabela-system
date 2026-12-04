@@ -96,6 +96,10 @@
     .nb-hint--mark { background: #fef3f2; color: #912018; border-color: #fecdca; }
     .dark .nb-hint--mark { background: rgba(240,68,56,.14); color: #fecdca; border-color: rgba(240,68,56,.4); }
     .nb-hint a { color: inherit; font-weight: 600; text-decoration: underline; }
+    /* The note that an unsaved booking was kept by this tab (and the one that offers it when the page was opened for a gown). */
+    .nb-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-bottom: 1rem; padding: .7rem .95rem; border-radius: .75rem; background: #f0f5ff; border: 1px solid #c7d7fe; color: #3538cd; font-size: .8125rem; line-height: 1.5; }
+    .dark .nb-draft { background: rgba(70,95,255,.12); border-color: rgba(70,95,255,.4); color: #b2ccff; }
+    .nb-draft .nb-actions { margin: 0; }
     .nb-sum { width: 100%; border-collapse: collapse; font-size: .875rem; }
     .nb-sum td { padding: .4rem 0; border-bottom: 1px solid #f2f4f7; color: #344054; }
     .dark .nb-sum td { border-bottom-color: #1d2939; color: #d0d5dd; }
@@ -1436,6 +1440,15 @@
               </template>
 
               <form x-show="!saved" :hidden="!!pay" @submit.prevent="save()" novalidate>
+                <!-- An unsaved booking that this tab kept (reload, the bell, another page and back). Kept in this tab only, for this member of staff, for 12 hours. -->
+                <div class="nb-draft" role="status" x-show="draftNotice" x-cloak>
+                  <span><strong>Your unsaved booking was kept</strong><span x-text="draftNotice &amp;&amp; draftNotice.name ? ' for ' + draftNotice.name : ''"></span><span x-text="draftNotice &amp;&amp; draftNotice.at ? ' (saved ' + draftNotice.at + ')' : ''"></span>. The gowns were checked again.</span>
+                  <span class="nb-actions"><button type="button" class="nb-btn nb-btn--ghost nb-btn--small" @click="draftDiscard()">Start over</button></span>
+                </div>
+                <div class="nb-draft" role="status" x-show="draftOffer" x-cloak>
+                  <span><strong>You have an unsaved booking</strong><span x-text="draftOffer &amp;&amp; draftOffer.name ? ' for ' + draftOffer.name : ''"></span>. This page was opened for a gown, so it was not put back by itself.</span>
+                  <span class="nb-actions" style="display: flex; gap: .5rem;"><button type="button" class="nb-btn nb-btn--primary nb-btn--small" @click="draftOpenOffer()">Open it</button><button type="button" class="nb-btn nb-btn--ghost nb-btn--small" @click="draftDropOffer()">Discard it</button></span>
+                </div>
                 <!-- ===== 1. Customer ===== -->
                 <section class="nb-card" aria-labelledby="nb-step-1">
                   <div class="nb-card-head">
@@ -1557,7 +1570,7 @@
                         <div x-show="idCheck.qr"><img :src="idCheck.qr" alt="QR code for the customer's ID check"></div>
                         <div>
                           <p style="margin: 0 0 .35rem; font-weight: 600;">Ask the customer to scan this code</p>
-                          <p class="nb-help" style="margin: 0 0 .7rem;">They scan it with their phone camera, then scan their ID and take a selfie on the verification page. This screen updates by itself.<span x-show="ID_SCAN_TEST"> (Test mode: sample documents.)</span></p>
+                          <p class="nb-help" style="margin: 0 0 .7rem;">They scan it with their phone camera, then scan their ID and take a selfie on the verification page, which shows only the kind of ID you chose. This screen updates by itself.<span x-show="ID_SCAN_TEST"> (Test mode: sample documents.)</span></p>
                           <div class="nb-actions" style="justify-content: flex-start;">
                             <a class="nb-btn nb-btn--ghost nb-btn--small" :href="idCheck.url || '#'" target="_blank" rel="noopener" x-show="idCheck.url">Open the page on this screen</a>
                             <button type="button" class="nb-btn nb-btn--ghost nb-btn--small" :disabled="idBusy" @click="idCancelScan()">Cancel</button>
@@ -1567,13 +1580,44 @@
                       </div>
                     </template>
 
-                    <template x-if="!accountVerified &amp;&amp; idCheck &amp;&amp; (idCheck.state === 'declined' || idCheck.state === 'ended' || idCheck.state === 'review')">
+                    <template x-if="!accountVerified &amp;&amp; idCheck &amp;&amp; (idCheck.state === 'declined' || idCheck.state === 'ended')">
                       <div class="nb-hint" role="note" style="margin-top: 0;">
-                        <strong x-text="idCheck.state === 'review' ? 'The ID needs the owner\'s review.' : (idCheck.state === 'declined' ? 'The ID could not be verified.' : 'The scan was not finished.')"></strong>
+                        <strong x-text="idCheck.state === 'declined' ? 'The ID could not be verified.' : 'The scan was not finished.'"></strong>
                         <template x-if="idCheck.reasons &amp;&amp; idCheck.reasons.length">
                           <ul style="margin: .35rem 0 0 1.1rem; padding: 0; list-style: disc;"><template x-for="r in idCheck.reasons" :key="r"><li x-text="r"></li></template></ul>
                         </template>
-                        <span x-show="idCheck.state === 'review'"> The owner decides this one. You can look at the original ID at the counter instead.</span>
+                      </div>
+                    </template>
+
+                    <!-- The verification service could not decide by itself, so the OWNER decides. This screen keeps asking the server and turns green (or red) by itself. -->
+                    <template x-if="!accountVerified &amp;&amp; idCheck &amp;&amp; idCheck.state === 'review'">
+                      <div class="nb-hint" role="status" aria-live="polite" style="margin-top: 0;">
+                        <strong>Waiting for the owner to review this ID.</strong>
+                        <span> The verification service could not decide by itself. This screen updates as soon as the owner decides, so you can keep this page open.<span x-show="!IS_OWNER"> Ask the owner to open ID Checks.</span></span>
+                        <template x-if="idCheck.reasons &amp;&amp; idCheck.reasons.length">
+                          <ul style="margin: .35rem 0 0 1.1rem; padding: 0; list-style: disc;"><template x-for="r in idCheck.reasons" :key="r"><li x-text="r"></li></template></ul>
+                        </template>
+                        <div class="nb-actions" style="justify-content: flex-start; margin-top: .65rem;">
+                          <a class="nb-btn nb-btn--ghost nb-btn--small" x-show="IS_OWNER" :href="ID_CHECKS_URL" target="_blank" rel="noopener">Open ID Checks in a new tab</a>
+                          <button type="button" class="nb-btn nb-btn--ghost nb-btn--small" @click="idUseCounter()">Check at the counter instead</button>
+                          <button type="button" class="nb-btn nb-btn--ghost nb-btn--small" @click="idReset()">Stop waiting</button>
+                        </div>
+                      </div>
+                    </template>
+
+                    <!-- An ID that was already made for this number (verified, or waiting for the owner) and no booking uses yet: offered, never attached without a tap. -->
+                    <template x-if="!accountVerified &amp;&amp; !idCheck &amp;&amp; idFound">
+                      <div class="nb-hint" role="status" style="margin-top: 0;">
+                        <template x-if="idFound.state === 'approved'">
+                          <span><strong>An ID for this number is already verified</strong> for <span x-text="idFound.name"></span><span x-text="idFound.idTypeLabel ? ' (' + idFound.idTypeLabel + ')' : ''"></span><span x-text="idFound.decidedBy ? ', approved by ' + idFound.decidedBy : ''"></span><span x-text="idFound.when ? ' at ' + idFound.when : ''"></span>.</span>
+                        </template>
+                        <template x-if="idFound.state === 'review'">
+                          <span><strong>An ID for this number is waiting for the owner's review</strong> (<span x-text="idFound.name"></span>).</span>
+                        </template>
+                        <div class="nb-actions" style="justify-content: flex-start; margin-top: .65rem;">
+                          <button type="button" class="nb-btn nb-btn--primary nb-btn--small" @click="idUseFound()" x-text="idFound.state === 'review' ? 'Wait for it here' : 'Use this ID'"></button>
+                          <button type="button" class="nb-btn nb-btn--ghost nb-btn--small" @click="idRefuseFound()">It is another customer</button>
+                        </div>
                       </div>
                     </template>
 
@@ -1581,11 +1625,12 @@
                       <label class="nb-label" for="nb-idtype">Kind of ID <span class="nb-req" x-show="ID_REQUIRED">*</span></label>
                       <select class="nb-input" id="nb-idtype" x-model="idType" @change="idError = ''">
                         <option value="">Choose the ID the customer showed</option>
-                        <template x-for="t in ID_TYPES" :key="t.value"><option :value="t.value" x-text="t.label"></option></template>
+                        <template x-for="t in ID_TYPES" :key="t.value"><option :value="t.value" x-text="t.label + (t.counterOnly ? ' (counter check only)' : '')"></option></template>
                       </select>
                       <p class="nb-help" x-show="!ID_SCAN" x-cloak>Scanning is not set up. Look at the original ID and confirm it below.</p>
+                      <p class="nb-help" x-show="ID_SCAN &amp;&amp; idCounterOnly" x-cloak>This kind of ID cannot be scanned. Look at the original ID and use &ldquo;Checked at the counter&rdquo;.</p>
                       <div class="nb-actions" style="justify-content: flex-start; margin-top: .75rem;">
-                        <button type="button" class="nb-btn nb-btn--primary" x-show="ID_SCAN" :disabled="idBusy" @click="idStartScan()">
+                        <button type="button" class="nb-btn nb-btn--primary" x-show="ID_SCAN" :disabled="idBusy || idCounterOnly" @click="idStartScan()">
                           <span x-show="idBusy" x-cloak class="nb-spinner"></span><span x-text="idBusy ? 'Opening\u2026' : 'Scan to verify'"></span>
                         </button>
                         <button type="button" class="nb-btn nb-btn--ghost" @click="idMode = (idMode === 'counter' ? '' : 'counter'); idError = ''">Checked at the counter</button>
@@ -1973,6 +2018,8 @@
         create: '{% url "arabela_admin:booking_create" %}',
         payStart: '{% url "arabela_admin:booking_pay_start" %}',
         idStart: '{% url "arabela_admin:booking_id_start" %}',
+        idRecent: '{% url "arabela_admin:booking_id_recent" %}',
+        idChecks: '{% if is_owner %}{% url "arabela_admin:id_checks" %}?show=review{% endif %}',               // the owner's page: its address is not even in the page staff get
         idCounter: '{% url "arabela_admin:booking_id_counter" %}',
         idDiscard: '{% url "arabela_admin:booking_id_discard" "TOKEN" %}'
       };
@@ -1990,6 +2037,7 @@
         return d;
       }
       var CSRF = '{{ csrf_token }}';
+      var DRAFT_USER = '{{ draft_user }}';
       var TODAY = '{{ today_iso }}';
       var IS_OWNER = {{ is_owner|yesno:"true,false" }};
       var BACKDATE_DAYS = {{ owner_backdate_days }};
@@ -2066,8 +2114,10 @@
         channel: 'Walk-in',
         ONLINE_MAX: ONLINE_MAX,
         name: '', phone: '', address: '', city: '', postal: '',
-        ID_REQUIRED: ID_REQUIRED, ID_SCAN: ID_SCAN, ID_SCAN_TEST: ID_SCAN_TEST, ID_TYPES: ID_TYPES,
+        ID_REQUIRED: ID_REQUIRED, ID_SCAN: ID_SCAN, ID_SCAN_TEST: ID_SCAN_TEST, ID_TYPES: ID_TYPES, ID_CHECKS_URL: URLS.idChecks,
         idType: '', idMode: '', idCheck: null, idBusy: false, idError: '', idTimer: null, idPolling: false, idConfirm: false, idNote: '',
+        idWaitSince: 0, idFound: null, idFoundSeq: 0, idFoundTimer: null, idDismissed: '', idRestoreToken: '',
+        draftNotice: null, draftOffer: null, draftHold: false, draftTimer: null,
         idConsent: false, idPics: { front: '', back: '' },
         account: null, accountQuery: '', accountResults: [], accountSeq: 0, linkOpen: false,
         hint: [], hintSeq: 0, marks: [], blocked: '',
@@ -2113,14 +2163,16 @@
           if (!ID_REQUIRED || this.accountVerified) { return true; }
           return !!(this.idCheck && this.idCheck.state === 'approved' && this.idCheck.phone === normPhone(this.phone));
         },
+        get draftJson() { return JSON.stringify(this.draftSnapshot()); },
         get idToken() { return (!this.accountVerified && this.idCheck && this.idCheck.state === 'approved') ? this.idCheck.token : ''; },
-        get idSelecting() { return !this.accountVerified && (!this.idCheck || ['declined', 'ended', 'review'].indexOf(this.idCheck.state) !== -1); },
+        get idCounterOnly() { var kind = this.idType; return !!kind && this.ID_TYPES.some(function (t) { return t.value === kind && t.counterOnly; }); },
+        get idSelecting() { return !this.accountVerified && (!this.idCheck || ['declined', 'ended'].indexOf(this.idCheck.state) !== -1); },
         get idChip() {
           var c = this.idCheck;
           if (this.accountVerified) { return { text: 'Verified', cls: 'nb-idchip--ok' }; }
           if (c && c.state === 'approved') { return { text: c.counter ? 'Checked at the counter' : 'Verified', cls: 'nb-idchip--ok' }; }
           if (c && c.state === 'checking') { return { text: 'Waiting for the customer', cls: 'nb-idchip--warn' }; }
-          if (c && c.state === 'review') { return { text: 'Needs the owner\'s review', cls: 'nb-idchip--warn' }; }
+          if (c && c.state === 'review') { return { text: 'Waiting for the owner', cls: 'nb-idchip--warn' }; }
           if (c && c.state === 'declined') { return { text: 'Declined', cls: 'nb-idchip--bad' }; }
           if (c && c.state === 'ended') { return { text: 'Not finished', cls: 'nb-idchip--bad' }; }
           return ID_REQUIRED ? { text: 'Not checked yet', cls: 'nb-idchip--warn' } : { text: 'Not checked', cls: '' };
@@ -2141,7 +2193,13 @@
         // Opened from Gown Catalog's "Book it" (?gown=<id>&event=<date>): the first gown line starts filled in and checked.
         init: function () {
           var me = this;
-          this.$watch('phone', function () { me.idPhoneChanged(); });
+          this.$watch('phone', function () { me.idPhoneChanged(); me.idLookupSoon(); });
+          document.addEventListener('visibilitychange', function () { if (!document.hidden && me.idWaiting()) { me.idStop(); me.idPoll(); } });      // a hidden tab does not ask; it asks at once when shown
+          this.draftLoad();
+          this.$watch('draftJson', function () { me.draftSoon(); });
+          this.$watch('saved', function (value) { if (value) { me.draftClear(); } });                                                             // a saved booking is no longer a draft
+          window.addEventListener('pagehide', function () { me.draftSave(); });
+          document.addEventListener('visibilitychange', function () { if (document.hidden) { me.draftSave(); } });
           var params = new URLSearchParams(window.location.search);
           var gownId = params.get('gown'), event = params.get('event') || '';
           if (!gownId) { return; }
@@ -2152,6 +2210,90 @@
             if (line.event) { line.check = data; self.finishEditor(line); }      // gown AND date are known: show it as a finished row
           }).catch(function () { /* the gown is simply not pre-filled */ });
         },
+
+        // ---- the unsaved booking this tab keeps ----
+        // What is typed here is kept in THIS tab (sessionStorage), under this member of staff, for 12 hours, so leaving the page (the bell, another menu item, a reload) and coming
+        // back does not start the booking from zero. Never kept: the ID pictures, the QR code, a payment in progress. The server judges everything again when the booking is saved:
+        // each gown's availability is asked again on the way back, and an ID check is looked up again (never believed from here).
+        draftKey: function () { return 'arabela:nb-draft:v1:' + DRAFT_USER; },
+        draftRead: function () {
+          try {
+            var raw = window.sessionStorage.getItem(this.draftKey());
+            if (!raw) { return null; }
+            var d = JSON.parse(raw);
+            if (!d || d.v !== 1 || !d.savedAt || Date.now() - d.savedAt > 12 * 3600 * 1000) { window.sessionStorage.removeItem(this.draftKey()); return null; }
+            return d;
+          } catch (e) { return null; }
+        },
+        draftClear: function () {
+          if (this.draftTimer) { window.clearTimeout(this.draftTimer); this.draftTimer = null; }
+          try { window.sessionStorage.removeItem(this.draftKey()); } catch (e) { /* nothing was kept */ }
+        },
+        draftHasContent: function () {
+          return !!(this.name.trim() || this.phone.trim() || this.address.trim() || this.city.trim() || this.postal.trim() || this.note.trim() || this.account || this.payment ||
+                    this.lines.some(function (l) { return l.gown; }));
+        },
+        draftSnapshot: function () {
+          var c = this.idCheck;
+          return {
+            channel: this.channel, name: this.name, phone: this.phone, address: this.address, city: this.city, postal: this.postal, account: this.account, idType: this.idType,
+            idCheck: (c && c.token && (c.state === 'approved' || c.state === 'review')) ? { token: c.token, state: c.state } : null,
+            lines: this.lines.map(function (l) { return { gown: l.gown, event: l.event, ret: l.ret, takesNow: l.takesNow, pickedUpOn: l.pickedUpOn }; }),
+            payment: this.payment, method: this.method, note: this.note
+          };
+        },
+        draftSoon: function () {
+          var self = this;
+          if (this.draftTimer) { window.clearTimeout(this.draftTimer); }
+          this.draftTimer = window.setTimeout(function () { self.draftTimer = null; self.draftSave(); }, 400);
+        },
+        draftSave: function () {
+          if (this.draftHold || this.saved || this.pay) { return; }                      // an older draft is waiting for the answer, or the booking is done / being paid
+          try {
+            if (!this.draftHasContent()) { window.sessionStorage.removeItem(this.draftKey()); return; }
+            window.sessionStorage.setItem(this.draftKey(), JSON.stringify(Object.assign({ v: 1, savedAt: Date.now() }, this.draftSnapshot())));
+          } catch (e) { /* storage is full or refused: the booking is simply not kept */ }
+        },
+        draftLoad: function () {
+          try {                                                                            // another member of staff's draft is not kept in this tab any longer
+            var mine = this.draftKey();
+            Object.keys(window.sessionStorage).forEach(function (k) { if (k.indexOf('arabela:nb-draft:') === 0 && k !== mine) { window.sessionStorage.removeItem(k); } });
+          } catch (e) { /* no storage */ }
+          var d = this.draftRead();
+          if (!d) { return; }
+          if (new URLSearchParams(window.location.search).get('gown')) { this.draftOffer = { name: String(d.name || '').trim(), data: d }; this.draftHold = true; return; }   // opened for a gown: ask first
+          this.draftRestore(d);
+        },
+        draftRestore: function (d) {
+          var self = this;
+          this.idRestoreToken = (d.idCheck && d.idCheck.token) || '';                  // set first: the phone watcher below looks the ID up again and recognises it
+          this.channel = d.channel || this.channel;
+          this.name = String(d.name || ''); this.address = String(d.address || ''); this.city = String(d.city || ''); this.postal = String(d.postal || ''); this.note = String(d.note || '');
+          this.account = d.account || null; this.idType = d.idType || '';
+          this.payment = (d.payment === 'full' || d.payment === 'deposit') ? d.payment : '';
+          this.method = (d.method === 'Online' || d.method === 'Cash') ? d.method : 'Cash';
+          var lines = (Array.isArray(d.lines) ? d.lines : []).slice(0, this.MAX_GOWNS).map(function (saved) {
+            var l = newLine();
+            l.gown = saved && saved.gown && saved.gown.id ? saved.gown : null;
+            l.event = /^\d{4}-\d{2}-\d{2}$/.test(String(saved && saved.event)) ? saved.event : '';
+            l.ret = /^\d{4}-\d{2}-\d{2}$/.test(String(saved && saved.ret)) ? saved.ret : '';
+            l.takesNow = !!(saved && saved.takesNow);
+            l.pickedUpOn = IS_OWNER && /^\d{4}-\d{2}-\d{2}$/.test(String(saved && saved.pickedUpOn)) ? saved.pickedUpOn : TODAY;
+            return l;
+          });
+          if (lines.length) { this.lines = lines; }
+          var unfinished = this.lines.find(function (l) { return !(l.gown && l.event); });
+          this.editKey = unfinished ? unfinished.key : 0;
+          this.phone = String(d.phone || '');
+          this.lines.forEach(function (l) { if (l.gown && l.event) { self.runCheck(l); } });                      // never believed from here: the calendar is asked again
+          if (this.name.trim() || this.phone.trim() || this.account) { this.loadHint(); }
+          var at = new Date(d.savedAt);
+          this.draftNotice = { name: this.name.trim(), at: at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
+          this.draftHold = false; this.draftOffer = null;
+        },
+        draftOpenOffer: function () { var offer = this.draftOffer; if (offer && offer.data) { this.draftRestore(offer.data); } },
+        draftDropOffer: function () { this.draftOffer = null; this.draftHold = false; this.draftClear(); },
+        draftDiscard: function () { this.draftNotice = null; this.draftClear(); this.draftHold = true; this.startOver(); },
 
         // ---- customer ----
         loadHint: function () {
@@ -2587,8 +2729,21 @@
           if (!this.idType) { this.idError = 'Choose the kind of ID first.'; return true; }
           return false;
         },
-        idStop: function () { if (this.idTimer) { window.clearInterval(this.idTimer); this.idTimer = null; } },
-        idReset: function () { this.idStop(); this.idCheck = null; this.idMode = ''; this.idConfirm = false; this.idConsent = false; this.idNote = ''; this.idError = ''; this.idClearPics(); },
+        idStop: function () { if (this.idTimer) { window.clearTimeout(this.idTimer); this.idTimer = null; } },
+        // The screen keeps asking the server while the ID is waiting for the customer's scan (every 2.5 s) or for the owner's decision (every 6 s, every 15 s after 5 minutes),
+        // and stops when it is final. The server is the truth: this only shows what it says.
+        idWaiting: function () { return !!(this.idCheck && this.idCheck.statusUrl && (this.idCheck.state === 'checking' || this.idCheck.state === 'review')); },
+        idNext: function () {
+          this.idStop();
+          if (!this.idWaiting()) { this.idWaitSince = 0; return; }
+          var self = this, gap = 2500;
+          if (this.idCheck.state === 'review') {
+            if (!this.idWaitSince) { this.idWaitSince = Date.now(); }
+            gap = (Date.now() - this.idWaitSince > 300000) ? 15000 : 6000;
+          } else { this.idWaitSince = 0; }
+          this.idTimer = window.setTimeout(function () { self.idPoll(); }, gap);
+        },
+        idReset: function () { if (this.idCheck && this.idCheck.token) { this.idDismissed = this.idCheck.token; } this.idStop(); this.idFound = null; this.idCheck = null; this.idMode = ''; this.idConfirm = false; this.idConsent = false; this.idNote = ''; this.idError = ''; this.idClearPics(); },
         // "Check again" on a check made at the counter: the unused copy is deleted at once with its pictures (the screen does not wait for it; if it cannot be reached now,
         // the shop's own clean-up removes it within 12 hours). A QR check just clears the screen.
         idCheckAgain: function () {
@@ -2638,7 +2793,8 @@
         idClearPics: function () { this.idDropPic('front'); this.idDropPic('back'); },
         idTake: function (data) {
           this.idCheck = Object.assign({}, this.idCheck || {}, data);
-          if (data.state !== 'checking') { this.idStop(); }
+          this.idFound = null;
+          if (!this.idWaiting()) { this.idStop(); this.idWaitSince = 0; }
           if (data.state === 'approved') { this.idPhoneChanged(); }          // a scan that finished for a number that is no longer the one typed does not count
         },
         idJSON: function (res) { return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; }); },
@@ -2646,6 +2802,7 @@
           if (this.idBusy) { return; }
           this.idError = '';
           if (this.idNeedsCustomer()) { return; }
+          if (this.idCounterOnly) { this.idError = 'This kind of ID cannot be scanned. Look at the original ID and use "Checked at the counter".'; return; }
           this.idBusy = true;
           var self = this, form = new FormData();
           form.append('name', this.name); form.append('phone', this.phone); form.append('id_type', this.idType);
@@ -2655,20 +2812,47 @@
               self.idBusy = false;
               if (!res.ok || !res.data.success) { self.idError = res.data.error || 'The ID scan could not be opened. Please try again.'; return; }
               self.idMode = 'scan'; self.idCheck = null; self.idTake(res.data);
-              self.idStop();
-              if (res.data.state === 'checking') { self.idTimer = window.setInterval(function () { self.idPoll(); }, 2500); }
+              self.idNext();
             })
             .catch(function (err) { self.idBusy = false; self.idError = requestError(err, 'The ID scan could not be opened (no connection). Please try again.'); });
         },
         idPoll: function () {
-          if (this.idPolling || !this.idCheck || !this.idCheck.statusUrl) { return; }
+          if (this.idPolling || !this.idWaiting()) { return; }
+          if (document.hidden) { this.idNext(); return; }
           this.idPolling = true;
           var self = this;
           fetch(this.idCheck.statusUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
             .then(this.idJSON)
-            .then(function (res) { self.idPolling = false; if (res.ok && res.data.success && self.idCheck) { self.idTake(res.data); } })
-            .catch(function () { self.idPolling = false; /* a dropped connection is not a failed check: keep asking */ });
+            .then(function (res) { self.idPolling = false; if (res.ok && res.data.success && self.idCheck) { self.idTake(res.data); } self.idNext(); })
+            .catch(function () { self.idPolling = false; self.idNext(); /* a dropped connection is not a failed check: keep asking */ });
         },
+        // An ID already made for the number typed (verified, or waiting for the owner) is offered, so it is found again even when this form was started afresh.
+        idLookupSoon: function () {
+          var self = this;
+          if (this.idFoundTimer) { window.clearTimeout(this.idFoundTimer); }
+          this.idFound = null;
+          this.idFoundTimer = window.setTimeout(function () { self.idLookup(); }, 600);
+        },
+        idLookup: function () {
+          var phone = normPhone(this.phone);
+          if (!ID_REQUIRED || this.accountVerified || this.idCheck || phone.length !== 11) { this.idFound = null; return; }
+          var seq = ++this.idFoundSeq, self = this;
+          getJSON(URLS.idRecent + '?' + new URLSearchParams({ phone: phone })).then(function (data) {
+            if (seq !== self.idFoundSeq || self.idCheck || normPhone(self.phone) !== phone) { return; }
+            var found = (data.found && data.token !== self.idDismissed) ? data : null, again = self.idRestoreToken;
+            self.idRestoreToken = '';
+            self.idFound = found;
+            if (found && again && found.token === again) { self.idUseFound(); }               // the ID this form had before it was left: the server still says it stands
+          }).catch(function () { /* only an offer */ });
+        },
+        idUseFound: function () {
+          var found = this.idFound;
+          if (!found || this.idCheck) { return; }
+          this.idFound = null; this.idMode = ''; this.idError = '';
+          this.idTake(found);
+          this.idNext();
+        },
+        idRefuseFound: function () { if (this.idFound) { this.idDismissed = this.idFound.token; } this.idFound = null; },
         idCancelScan: function () {
           if (this.idBusy || !this.idCheck || !this.idCheck.cancelUrl) { this.idReset(); return; }
           var self = this, url = this.idCheck.cancelUrl;

@@ -6,7 +6,10 @@ Approved / Declined / In Review. The shop only ever keeps the RESULT (and, for t
 Facts used here, from Didit's documentation and a real call against the SANDBOX (2026-11-25; see the memory note project_didit_id_verification):
   * Base https://verification.didit.me, header `x-api-key`. A SANDBOX application has a key `sk_test_...` (test data, never billed); the same code works for a live one.
   * POST /v3/session/ {workflow_id, vendor_data, callback, metadata} -> 201 {session_id, session_token, url, expires_at (7 days), status "Not Started", ...}.
-    `vendor_data` is OUR opaque reference (never a name or an email). One unfinished session exists per (workflow, vendor_data): asking again returns the same one.
+    `vendor_data` is OUR opaque reference (never a name or an email). One unfinished session exists per (workflow, vendor_data): asking again returns the same one
+    (with its first settings, so a changed choice needs a new reference). `expected_details.expected_document_types` (codes ID, P, DL, RP, SSC, HIC, TC; anything else is a 400)
+    limits the hosted page to those kinds; with one code the page offers that single kind. The sandbox answers with SAMPLE documents whatever is scanned (a Tax card
+    came back as a Brazilian passport), so the kind it reports means something only with a live key.
   * GET /v3/session/{id}/decision/ -> {status, id_verifications[], liveness_checks[], face_matches[], decision_trace{status_warnings[]}, ...}. The picture links in
     id_verifications[] (front_image, back_image, ...) are SIGNED and SHORT-LIVED: they are copied at once and never stored.
   * Sandbox only: the hosted page offers sample documents and an outcome picker; `sandbox_scenario` on create picks the outcome up front.
@@ -159,13 +162,26 @@ def _parse_time(value):
     return moment if moment.tzinfo else moment.replace(tzinfo=dt_timezone.utc)
 
 
-def create_session(*, vendor_data, callback, metadata=None, scenario=None):
+def create_session(*, vendor_data, callback, metadata=None, scenario=None, document_types=None):
     """Open a verification page for one person. `vendor_data` is our own opaque reference (Didit keeps one unfinished session per reference: asking again
-    returns the same one); `callback` is where the customer is sent after they finish. `scenario` (SANDBOX only) picks the outcome up front. -> Session."""
+    returns the SAME session, with the limit it first had, so every check uses a reference of its own); `callback` is where the customer is sent after they finish.
+    `scenario` (SANDBOX only) picks the outcome up front. `document_types` (Didit's short codes: ID, P, DL, RP, SSC, HIC, TC) limits the page to those kinds, so a customer
+    who chose one kind in the shop's own box is not asked to choose again (checked against the sandbox 2026-12-04: the page then offers that one kind only). -> Session."""
     body = {"workflow_id": workflow_id(), "vendor_data": str(vendor_data)[:100], "callback": callback, "metadata": metadata or {}}
     if scenario and is_test():
         body["sandbox_scenario"] = scenario
-    data = _request("POST", "/v3/session/", body)
+    limit = [str(code) for code in (document_types or []) if code]
+    if limit:
+        body["expected_details"] = {"expected_document_types": limit}
+    try:
+        data = _request("POST", "/v3/session/", body)
+    except DiditError as exc:
+        if not limit or exc.status != 400:
+            raise
+        # Didit would not take the limit: the page is opened without it (nobody is turned away over a nicety). The saved kind never depends on the limit.
+        logger.warning("Didit refused the document limit %s (%s); opening the page without it", limit, exc.message)
+        body.pop("expected_details", None)
+        data = _request("POST", "/v3/session/", body)
     session_id = str(data.get("session_id") or "")
     if not session_id:
         raise DiditError("Didit did not say which session it opened.")
@@ -211,7 +227,7 @@ class Decision:
     session_id: str
     status: str = ""
     vendor_data: str = ""
-    document_type: str = ""          # "Passport" | "Identity Card" | "Driver's License" | ...
+    document_type: str = ""          # Didit's words: "Passport" | "Identity Card" | "Driver's License" | "Residence Permit" | "Health Insurance Card" | "Tax Card" | "Social Security Card" | ... (docs.didit.me, Data Models)
     document_country: str = ""       # three-letter country code
     name: str = ""
     reasons: list = field(default_factory=list)

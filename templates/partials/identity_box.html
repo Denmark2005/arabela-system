@@ -89,16 +89,19 @@
     });
     consentText.textContent = state.consent || '';
   }
+  // A check that is open was started for ONE kind of ID (the verification page offers only that kind). Choosing another kind below is a new check, so it needs its own tick.
+  function changing() { return state.state === 'checking' && !!select.value && !!state.idType && select.value !== state.idType; }
+  function idleText() { return state.state === 'checking' && !changing() ? 'Continue verifying' : 'Verify my ID'; }
   function setBusy(on) {
     busy = on;
     go.disabled = on;
-    goText.textContent = on ? 'Opening…' : (state.state === 'checking' ? 'Continue verifying' : 'Verify my ID');
+    goText.textContent = on ? 'Opening…' : idleText();
   }
   var LABELS = { verified: ['Verified', 'ok'], checking: ['Checking', ''], review: ['In review', ''], declined: ['Not verified', 'bad'], expired: ['Expired', 'bad'], none: ['Not verified', ''] };
   var HELP = {
-    none: 'To protect our gowns, we check a valid ID once. You scan it and take a quick selfie on our verification partner’s secure page. It stays valid for 12 months.',
-    checking: 'Your ID check is open. Finish it on the verification page, or press Check again if you already did.',
-    review: 'The shop is reviewing your ID. We will send you a message as soon as it is done.',
+    none: 'To protect our gowns, we check a valid ID once. Choose your ID below, then scan it and take a quick selfie on our verification partner’s secure page, which shows only that ID. It stays valid for 12 months.',
+    checking: 'Your ID check is open. Finish it on the verification page, or press Check again if you already did. To use a different ID, choose it below and press Verify my ID.',
+    review: 'The shop is reviewing your ID. This page updates by itself as soon as it is done, and we will also send you a message.',
     declined: 'Your ID could not be verified. You can try again with a clear, valid ID.',
     expired: 'Your ID check has expired. Please verify again. It only takes a minute.',
     verified: 'Your ID is verified. Thank you.'
@@ -117,15 +120,31 @@
     var editable = kind === 'none' || kind === 'declined' || kind === 'expired';
     var open = kind === 'checking';
     show(form, editable || open);
-    $('idv-consent-label').hidden = open;                                   // the agreement was given when the check was opened
-    select.hidden = open;
     if (state.idType && !select.value) select.value = state.idType;
+    $('idv-consent-label').hidden = open && !changing();                    // the agreement was given when the check was opened, unless another ID is chosen now (a new check)
+    select.hidden = false;
     show(actions, kind !== 'verified' && kind !== 'review');
     show(again, open || kind === 'review');
     if (kind === 'review') { show(actions, true); go.hidden = true; } else { go.hidden = false; }
-    if (!busy) goText.textContent = open ? 'Continue verifying' : 'Verify my ID';
+    if (!busy) goText.textContent = idleText();
     if (kind === 'verified') problem('');
+    listen();
   }
+  // While the shop reviews the ID, the box keeps asking the server (every 8 s, every 20 s after 5 minutes; never while the tab is hidden) and changes by itself to
+  // "Verified" or "Not verified" when the owner has decided.
+  var waitSince = 0, listening = null;
+  function stopListening() { if (listening) { window.clearTimeout(listening); listening = null; } }
+  function listen() {
+    stopListening();
+    if ((state.state || 'none') !== 'review') { waitSince = 0; return; }
+    if (!waitSince) waitSince = Date.now();
+    var gap = Date.now() - waitSince > 300000 ? 20000 : 8000;
+    listening = window.setTimeout(function () {
+      if (document.hidden) { listen(); return; }
+      refresh().then(listen, listen);
+    }, gap);
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && state.state === 'review') { stopListening(); refresh().then(listen, listen); } });
   function take(data) {
     if (data && data.state) { Object.keys(data).forEach(function (k) { state[k] = data[k]; }); }
     paint();
@@ -138,7 +157,7 @@
   }
   function start() {
     if (busy) return;
-    if (state.state === 'checking' && state.url) { setBusy(true); window.location.href = state.url; return; }
+    if (state.state === 'checking' && state.url && !changing()) { setBusy(true); window.location.href = state.url; return; }
     if (!select.value) { problem('Please choose the kind of ID you will use.'); return; }
     if (!consent.checked) { problem('Please tick the box to agree.'); return; }
     problem('');
@@ -166,7 +185,7 @@
   }
   go.addEventListener('click', start);
   again.addEventListener('click', function () { problem(''); refresh(); });
-  select.addEventListener('change', function () { problem(''); });
+  select.addEventListener('change', function () { problem(''); paint(); });
   consent.addEventListener('change', function () { problem(''); });
   // The Back button brings this page back as it was left (with the button busy), or as an older copy the browser kept (still saying "Not verified" while a
   // check is open): either way, ask the server for the truth again.

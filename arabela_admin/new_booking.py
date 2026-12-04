@@ -35,7 +35,7 @@ from gowns.photos import sized
 from reservations import marks as reservation_marks
 from reservations import not_returned as reservation_not_returned
 from reservations import didit, gateway, identity, ledger, staff_booking
-from reservations.models import IdentityCheck, PaymentAttempt, Reservation
+from reservations.models import PaymentAttempt, Reservation
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +91,7 @@ def new_booking_view(request):
         "page": "new-booking",
         "today_iso": today.isoformat(),
         "is_owner": _is_owner(request),
+        "draft_user": request.user.pk,                    # the unsaved booking a tab keeps is kept under this member of staff
         "owner_backdate_days": availability.OWNER_BACKDATE_DAYS,
         "deposit_per_gown": deposit.per_gown(),
         "late_fee_per_day": late_fee.per_day(),
@@ -99,7 +100,7 @@ def new_booking_view(request):
         "id_required": identity.required_walkin(),
         "id_scan_available": didit.enabled(),
         "id_scan_test": didit.is_test(),
-        "id_types": [{"value": value, "label": label} for value, label in IdentityCheck.IdType.choices],
+        "id_types": identity.kind_list(identity.COUNTER_KINDS),         # the seven kinds Didit offers, then "Other" (counter only: it cannot be scanned)
         "id_counter_consent": identity.COUNTER_CONSENT_TEXT,
         "online_enabled": gateway.enabled(),
         "online_label": gateway.label(),

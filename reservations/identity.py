@@ -20,6 +20,7 @@ from datetime import datetime, time, timedelta
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from accounts import rate_limit
@@ -47,7 +48,37 @@ COUNTER_CONSENT_TEXT = "The customer agreed that the shop keeps a picture of the
 
 S = IdentityCheck.Status
 SRC = IdentityCheck.Source
+T = IdentityCheck.IdType
 OPEN_RESERVATION = (Reservation.Status.PENDING, Reservation.Status.CONFIRMED, Reservation.Status.ACTIVE, Reservation.Status.OVERDUE)
+
+
+# ---------------------------------------------------------------- the kinds of ID
+# The seven kinds the verification service (Didit) offers, in the shop's words and order. A customer or a member of staff chooses ONE of them, in the shop's own box; the
+# page Didit then opens is limited to that kind, so nobody chooses twice. (The values are plain strings: an Enum member does not hash like its string.)
+SCAN_KINDS = tuple(kind.value for kind in (T.PHILID, T.DRIVERS, T.PASSPORT, T.ACR, T.SSS, T.PHILHEALTH, T.BIR))
+# At the counter staff look at the original ID themselves, so any other valid government ID can be recorded too.
+COUNTER_KINDS = SCAN_KINDS + (T.OTHER.value,)
+# Didit's short code for each kind (the `expected_document_types` of a session).
+DIDIT_CODE = {T.PHILID.value: "ID", T.DRIVERS.value: "DL", T.PASSPORT.value: "P", T.ACR.value: "RP", T.SSS.value: "SSC", T.PHILHEALTH.value: "HIC", T.BIR.value: "TC"}
+# What Didit calls what it read, matched by a word of it (docs.didit.me, Data Models: "Passport", "Identity Card", "Driver's License", "Residence Permit",
+# "Health Insurance Card", "Tax Card", "Social Security Card", ...). A kind Didit names that is not one of the seven (a visa, a work permit) is read as nothing.
+_READ_AS = (("passport", T.PASSPORT.value), ("driver", T.DRIVERS.value), ("residence", T.ACR.value), ("health", T.PHILHEALTH.value),
+            ("tax", T.BIR.value), ("social", T.SSS.value), ("identity", T.PHILID.value))
+
+
+def kind_list(kinds):
+    """[{value, label}] for a screen's drop-down, in the order given. At the counter 'other' is marked counterOnly: it cannot be scanned."""
+    labels = dict(T.choices)
+    return [{"value": value, "label": labels[value], "counterOnly": value not in DIDIT_CODE} for value in kinds]
+
+
+def kind_from_document(document_type):
+    """The shop's kind of ID for what Didit says it read ("Identity Card" -> the Philippine National ID, ...), or '' when it is not one of the seven."""
+    text = re.sub(r"[^a-z]", "", str(document_type or "").lower())
+    for word, kind in _READ_AS:
+        if word in text:
+            return kind
+    return ""
 
 
 class IdentityError(Exception):
@@ -105,7 +136,7 @@ def _plain_day(moment):
 def customer_state(user):
     """The customer's ID situation as plain JSON for their pages: {required, available, state, label, ...}. state: verified | checking | review | declined | expired | none."""
     available = didit.enabled()
-    base = {"required": required_online(), "available": available, "types": [{"value": v, "label": l} for v, l in IdentityCheck.IdType.choices],
+    base = {"required": required_online(), "available": available, "types": kind_list(SCAN_KINDS),
             "consent": CONSENT_TEXT, "state": "none", "label": "Not verified", "url": "", "until": "", "idType": "", "idTypeLabel": "", "reasons": []}
     if user is None or not getattr(user, "pk", None):
         return base
@@ -150,8 +181,8 @@ def start_for_customer(*, user, id_type, consent, callback_for):
     Raises IdentityError with words the customer can be shown."""
     if not didit.enabled():
         raise IdentityError("ID verification is not available right now. Please try again later.", 503)
-    if id_type not in IdentityCheck.IdType.values:
-        raise IdentityError("Please choose the kind of ID you will use.")
+    if id_type not in SCAN_KINDS:
+        raise IdentityError("Please choose the kind of ID you will use from the list.")
     if consent is not True:
         raise IdentityError("Please tick the box to agree before we check your ID.")
     if not rate_limit.allowed(f"idstart:{user.pk}", *START_LIMIT):
@@ -169,9 +200,13 @@ def start_for_customer(*, user, id_type, consent, callback_for):
         if open_check.status == S.REVIEW:
             return {"state": "review", "token": open_check.token}
         if open_check.status == S.PENDING and open_check.session_url:
-            if open_check.id_type != id_type:
-                IdentityCheck.objects.filter(pk=open_check.pk).update(id_type=id_type, updated_at=timezone.now())
-            return {"state": "checking", "url": open_check.session_url, "token": open_check.token}
+            if open_check.id_type == id_type:
+                return {"state": "checking", "url": open_check.session_url, "token": open_check.token}
+            # The page that check opened offers only the kind that was chosen first, so another choice needs a page of its own: the old check is closed here (should the
+            # customer still finish its page, nothing is read from it) and a new one is made below.
+            now = timezone.now()
+            IdentityCheck.objects.filter(pk=open_check.pk, status=S.PENDING).update(
+                status=S.CANCELLED, note="The customer chose another kind of ID.", finished_at=now, updated_at=now)
 
     try:
         with transaction.atomic():
@@ -187,13 +222,15 @@ def start_for_customer(*, user, id_type, consent, callback_for):
             return {"state": "checking", "url": twin.session_url, "token": twin.token}
         raise IdentityError("Your ID check is opening. Please wait a moment and try again.", 409)
 
-    return _open_session(check, vendor_data=f"c{user.pk}", callback_for=callback_for)
+    # A reference of its own for every check: Didit hands back the SAME page (with its first limit) for a reference it already holds.
+    return _open_session(check, vendor_data=f"c{user.pk}-{check.pk}", callback_for=callback_for)
 
 
 def _open_session(check, *, vendor_data, callback_for, fresh=True):
     """Ask Didit for the verification page of this check and keep it. Returns the answer for the screen; on trouble the check is closed (nothing is left half-made)."""
     try:
-        session = didit.create_session(vendor_data=vendor_data, callback=callback_for(check.token), metadata={"check": check.pk})
+        code = DIDIT_CODE.get(check.id_type)
+        session = didit.create_session(vendor_data=vendor_data, callback=callback_for(check.token), metadata={"check": check.pk}, document_types=[code] if code else None)
     except didit.DiditError as exc:
         logger.warning("The ID check %s could not be opened: %s", check.pk, exc.message)
         IdentityCheck.objects.filter(pk=check.pk, status=S.PENDING).update(status=S.CANCELLED, note="The verification page could not be opened.", finished_at=timezone.now())
@@ -229,17 +266,23 @@ def _open_session(check, *, vendor_data, callback_for, fresh=True):
 
 
 # ---------------------------------------------------------------- reading the result back
-_TYPE_OK = {
-    "philid": {"Identity Card"}, "umid": {"Identity Card"}, "drivers_license": {"Driver's License"}, "passport": {"Passport"},
-    "sss": {"Social Security Card", "Identity Card"}, "prc": {"Identity Card", "Other"}, "voters_id": {"Identity Card", "Other"}, "postal": {"Identity Card", "Other"},
-}
-
-
 def type_check(id_type, document_type):
-    """'match' / 'differs' / '' : the ID type the person chose against the document Didit says it scanned. 'Other' (or nothing scanned) is never compared."""
-    if id_type not in _TYPE_OK or not document_type:
+    """'match' / 'differs' / '' : the kind of ID the person chose against what Didit says it read. A kind Didit names that is not one of the seven (or nothing read) is
+    never compared."""
+    read = kind_from_document(document_type)
+    if not read:
         return ""
-    return "match" if document_type in _TYPE_OK[id_type] else "differs"
+    return "match" if read == id_type else "differs"
+
+
+def note_kind(check, decision):
+    """Which kind of ID the check keeps, once Didit has read the document. The person chose ONE kind (the page Didit opened offered only that one). With a LIVE key Didit's
+    reading is believed: when it read another of the seven, that is the kind kept (and the owner is told it differs). With a SANDBOX key Didit sends sample documents whatever is
+    scanned (a Tax card came back as a Brazilian passport), so what the person chose is kept and nothing is compared."""
+    read = kind_from_document(decision.document_type)
+    check.type_check = type_check(check.id_type, decision.document_type)
+    if read and read != check.id_type and not didit.is_test():
+        check.id_type = read
 
 
 def _name_tokens(name):
@@ -295,7 +338,7 @@ def apply_decision(check_id, decision):
             check.decided_at = check.verified_at = check.finished_at = now
             check.expires_at = now + VALID_FOR
             check.reasons = []
-            check.type_check = type_check(check.id_type, decision.document_type)
+            note_kind(check, decision)
             check.name_check = name_check(check.subject_name, decision.name)
             changed = True
         elif decision.status == didit.STATUS_DECLINED:
@@ -303,14 +346,14 @@ def apply_decision(check_id, decision):
             check.decision_source = IdentityCheck.DecisionSource.DIDIT
             check.decided_at = check.finished_at = now
             check.reasons = list(decision.reasons)[:4]
-            check.type_check = type_check(check.id_type, decision.document_type)
+            note_kind(check, decision)
             changed = True
         elif decision.status == didit.STATUS_REVIEW:
             if check.status != S.REVIEW:
                 changed = True
             check.status = S.REVIEW
             check.reasons = list(decision.reasons)[:4]
-            check.type_check = type_check(check.id_type, decision.document_type)
+            note_kind(check, decision)
             check.name_check = name_check(check.subject_name, decision.name)
         elif decision.status in (didit.STATUS_EXPIRED, didit.STATUS_ABANDONED, "Kyc Expired"):
             check.status = S.EXPIRED
@@ -365,7 +408,9 @@ def start_walkin(*, staff, name, phone, id_type, callback_for):
     Returns {state, url, token}."""
     if not didit.enabled():
         raise IdentityError("Scanning is not available right now. Use \"Checked at the counter\" instead.", 503)
-    if id_type not in IdentityCheck.IdType.values:
+    if id_type == T.OTHER.value:
+        raise IdentityError("That kind of ID cannot be scanned. Use \"Checked at the counter\" instead.")
+    if id_type not in SCAN_KINDS:
         raise IdentityError("Choose the kind of ID the customer will use.")
     name = re.sub(r"\s+", " ", str(name or "")).strip()[:120]
     digits = _clean_phone(phone)
@@ -373,12 +418,21 @@ def start_walkin(*, staff, name, phone, id_type, callback_for):
         raise IdentityError("Type the customer's name and mobile number first. The ID check is made for that customer.")
     if not rate_limit.allowed(f"idwalkin:{staff.pk}", *WALKIN_START_LIMIT):
         raise IdentityError("That was a lot of QR codes in a short time. Please wait a minute and try again.", 429)
+    # A scan of this customer is already waiting for the owner: that is the check (a second scan would only put a second one in the owner's queue).
+    waiting = IdentityCheck.objects.filter(source=SRC.WALKIN, subject_phone=digits, status=S.REVIEW, created_at__gte=timezone.now() - WALKIN_CHECK_LIFE,
+                                           reservations__isnull=True).order_by("-id").first()
+    if waiting is not None:
+        return {"state": "review", "token": waiting.token}
     cutoff = timezone.now() - timedelta(hours=1)
     same = IdentityCheck.objects.filter(source=SRC.WALKIN, staff=staff, subject_phone=digits, status=S.PENDING, created_at__gte=cutoff).exclude(session_url='').order_by("-id").first()
     if same is not None:
-        if same.id_type != id_type or same.subject_name != name:
-            IdentityCheck.objects.filter(pk=same.pk).update(id_type=id_type, subject_name=name, updated_at=timezone.now())
-        return {"state": "checking", "url": same.session_url, "token": same.token}
+        if same.id_type == id_type:
+            if same.subject_name != name:
+                IdentityCheck.objects.filter(pk=same.pk).update(subject_name=name, updated_at=timezone.now())
+            return {"state": "checking", "url": same.session_url, "token": same.token}
+        # The QR code's page offers only the kind chosen first, so another kind needs a page of its own: the old code is closed and a new one is made below.
+        now = timezone.now()
+        IdentityCheck.objects.filter(pk=same.pk, status=S.PENDING).update(status=S.CANCELLED, note="Staff chose another kind of ID.", finished_at=now, updated_at=now)
     check = IdentityCheck.objects.create(token=secrets.token_urlsafe(24), source=SRC.WALKIN, staff=staff, subject_name=name, subject_phone=digits,
                                          id_type=id_type, consent_at=timezone.now())
     return _open_session(check, vendor_data=f"w{check.pk}", callback_for=callback_for)
@@ -388,7 +442,7 @@ def counter_check(*, staff, name, phone, id_type, note="", front=None, back=None
     """Staff looked at the customer's ORIGINAL valid ID at the counter and confirm it. Kept: who, when, the ID type, a note and the picture(s) of the ID that staff added:
     the FRONT is required (`require_photo`, so a counter check always leaves the ID on file), the back is optional. Adding pictures needs `consent` (the customer agreed that
     the shop keeps them). `front` / `back` are the picture bytes (identity_photos.read_upload). ALL OR NOTHING: when anything fails, no check is made and no file is left behind."""
-    if id_type not in IdentityCheck.IdType.values:
+    if id_type not in COUNTER_KINDS:
         raise IdentityError("Choose the kind of ID you checked.")
     name = re.sub(r"\s+", " ", str(name or "")).strip()[:120]
     digits = _clean_phone(phone)
@@ -466,6 +520,17 @@ def usable_walkin_check(token, *, phone, now=None):
     if check.reservations.exists():
         raise IdentityError("That ID check was already used for another booking. Check the customer's ID again.", 409, id_required=True)
     return check
+
+
+def recent_walkin_check(phone, now=None):
+    """The newest walk-in or counter check made for this mobile number that a booking could still rest on, or None: verified (or waiting for the owner), made in the last 12 hours
+    and not used by any booking. New Booking offers it when staff type the number, so an ID the owner approved is found again even when the form was started afresh."""
+    digits = _clean_phone(phone)
+    if len(digits) != 11:
+        return None
+    now = now or timezone.now()
+    return (IdentityCheck.objects.filter(source__in=(SRC.WALKIN, SRC.COUNTER), subject_phone=digits, created_at__gte=now - WALKIN_CHECK_LIFE, reservations__isnull=True)
+            .filter(Q(status=S.REVIEW) | Q(status=S.APPROVED, expires_at__gt=now)).order_by("-id").first())
 
 
 def walkin_requirement(*, account, phone, token):

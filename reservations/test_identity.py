@@ -64,6 +64,7 @@ class FakeDidit:
 
     def __init__(self):
         self.sessions, self.calls, self.fail, self.bad_pictures, self.n = {}, [], {}, set(), 0
+        self.one_page_per_person = False          # True: Didit hands back the same unfinished page whatever the reference (the shop's own retry reference, "c1-2-2", is a new one)
 
     def __call__(self, method, path, body=None):
         self.calls.append((method, path, body))
@@ -71,12 +72,13 @@ class FakeDidit:
         if name in self.fail:
             raise self.fail[name]
         if name == "create_session":
+            key = ("person" if body["vendor_data"].count("-") < 2 else body["vendor_data"]) if self.one_page_per_person else body["vendor_data"]
             for sid, s in self.sessions.items():
-                if s["vendor_data"] == body["vendor_data"] and s["status"] in ("Not Started", "In Progress"):
+                if s["key"] == key and s["status"] in ("Not Started", "In Progress"):
                     return self._created(sid)
             self.n += 1
             sid = f"00000000-0000-4000-8000-{self.n:012d}"
-            self.sessions[sid] = {"vendor_data": body["vendor_data"], "status": "Not Started", "callback": body["callback"], "report": None, "warnings": [], "images": True}
+            self.sessions[sid] = {"vendor_data": body["vendor_data"], "key": key, "status": "Not Started", "callback": body["callback"], "report": None, "warnings": [], "images": True}
             return self._created(sid)
         if name == "read_decision":
             return self._decision(path.split("/")[3])
@@ -388,7 +390,8 @@ class StartTests(Base):
         self.assertIsNotNone(check.consent_at)
         self.assertTrue(check.session_url.startswith("https://verify.didit.me/session/"))
         sent = self.fake.calls[0][2]
-        self.assertEqual(sent["vendor_data"], f"c{self.ana.pk}")                      # an opaque reference, never a name or an email
+        self.assertEqual(sent["vendor_data"], f"c{self.ana.pk}-{check.pk}")           # an opaque reference of its own, never a name or an email
+        self.assertEqual(sent["expected_details"], {"expected_document_types": ["ID"]})      # Didit's page offers only the kind that was chosen here
         self.assertNotIn("Ana", json.dumps(sent))
         self.assertEqual(sent["callback"], f"https://shop.example/identity/return/{check.token}/")
 
@@ -400,10 +403,51 @@ class StartTests(Base):
         self.assertEqual(IdentityCheck.objects.count(), 1)
         self.assertEqual(sum(1 for call in self.fake.calls if call[0] == "POST"), 1)
 
-    def test_choosing_a_different_id_type_on_the_second_press_keeps_the_same_check(self):
-        self.start(id_type="philid")
-        self.start(id_type="passport")
-        self.assertEqual(IdentityCheck.objects.get().id_type, "passport")
+    def test_choosing_a_different_kind_on_the_second_press_opens_a_new_page_limited_to_it(self):
+        first = self.start(id_type="philid")
+        second = self.start(id_type="passport")
+        self.assertNotEqual(first["token"], second["token"])
+        old, new = IdentityCheck.objects.get(token=first["token"]), IdentityCheck.objects.get(token=second["token"])
+        self.assertEqual((old.status, old.id_type, new.status, new.id_type), (S.CANCELLED, "philid", S.PENDING, "passport"))
+        self.assertEqual(old.note, "The customer chose another kind of ID.")
+        posts = [call[2] for call in self.fake.calls if call[0] == "POST"]
+        self.assertEqual([p["expected_details"] for p in posts], [{"expected_document_types": ["ID"]}, {"expected_document_types": ["P"]}])
+        self.assertNotEqual(posts[0]["vendor_data"], posts[1]["vendor_data"])                 # Didit gives the same page for the same reference, so each check has its own
+        self.assertNotEqual(first["url"], second["url"])
+        again = self.start(id_type="passport")                                               # the same kind again is still the same check
+        self.assertEqual((again["token"], again["url"]), (second["token"], second["url"]))
+        self.assertEqual(IdentityCheck.objects.filter(status=S.PENDING).count(), 1)
+
+    def test_only_the_seven_kinds_didit_offers_can_be_scanned(self):
+        for kind in ("umid", "prc", "voters_id", "postal", "other", "library_card", ""):
+            with self.subTest(kind=kind), self.assertRaises(identity.IdentityError) as caught:
+                self.start(id_type=kind)
+            self.assertEqual(caught.exception.status, 400)
+        self.assertFalse(IdentityCheck.objects.exists())
+        for kind, code in identity.DIDIT_CODE.items():
+            with self.subTest(kind=kind):
+                IdentityCheck.objects.all().delete()
+                self.fake.sessions.clear()
+                self.fake.calls.clear()
+                self.start(id_type=kind)
+                self.assertEqual(self.fake.calls[0][2]["expected_details"], {"expected_document_types": [code]})
+
+    def test_if_didit_refuses_the_limit_the_page_is_opened_without_it(self):
+        real = self.fake.__call__
+
+        def refuse_the_limit(method, path, body=None):
+            if body and body.get("expected_details"):
+                self.fake.calls.append((method, path, body))
+                raise didit.DiditError("expected_details is not accepted", status=400)
+            return real(method, path, body)
+
+        with patch("reservations.didit._request", side_effect=refuse_the_limit):
+            started = self.start()
+        self.assertEqual(started["state"], "checking")
+        posts = [call[2] for call in self.fake.calls if call[0] == "POST"]
+        self.assertEqual(len(posts), 2)                                                      # the limited try, then the same without the limit
+        self.assertNotIn("expected_details", posts[1])
+        self.assertEqual(IdentityCheck.objects.get().status, S.PENDING)
 
     def test_the_agreement_and_a_real_id_type_are_required(self):
         for kwargs in (dict(consent=False), dict(consent=None), dict(consent="yes"), dict(id_type="library_card"), dict(id_type="")):
@@ -486,6 +530,7 @@ class StartTests(Base):
         self.assertNotEqual(again["token"], started["token"])
 
     def test_a_session_didit_gives_that_another_check_already_holds_is_never_used_twice(self):
+        self.fake.one_page_per_person = True              # the real Didit hands back the same unfinished page for the same person, whatever the check
         first = self.start()
         IdentityCheck.objects.filter(token=first["token"]).update(status=S.CANCELLED)            # an older check that lost its place
         # Didit still has that session unfinished and hands it back for the same person: it is never saved on two checks, and the older check's page is the one used
@@ -495,6 +540,7 @@ class StartTests(Base):
         self.assertEqual(IdentityCheck.objects.exclude(session_id="").count(), 1)
 
     def test_a_check_the_owner_already_decided_never_leaves_the_customer_stuck_on_opening(self):
+        self.fake.one_page_per_person = True              # Didit still hands back the page the decided check holds, so the shop asks again under a reference of its own
         first = self.start()
         IdentityCheck.objects.filter(token=first["token"]).update(status=S.DECLINED, decision_source="owner", finished_at=timezone.now())     # decided here, Didit's page still open
         again = self.start()
@@ -503,7 +549,8 @@ class StartTests(Base):
         self.assertEqual(IdentityCheck.objects.get(token=first["token"]).status, S.DECLINED)                  # the answer stays on record
         self.assertEqual(IdentityCheck.objects.get(token=again["token"]).status, S.PENDING)
         self.assertEqual(IdentityCheck.objects.exclude(session_id="").count(), 2)
-        self.assertEqual(self.fake.calls[-1][2]["vendor_data"], f"c{self.ana.pk}-{IdentityCheck.objects.get(token=again['token']).pk}")
+        pk = IdentityCheck.objects.get(token=again["token"]).pk
+        self.assertEqual(self.fake.calls[-1][2]["vendor_data"], f"c{self.ana.pk}-{pk}-{pk}")
         self.assertEqual(self.start()["token"], again["token"])                                               # pressing again is still the same new check
 
     def test_two_customers_never_share_a_check_or_a_page(self):
@@ -636,8 +683,60 @@ class ReadBackTests(Base):
         self.assertEqual(identity.name_check("Ana Cruz", ""), "")
         self.assertEqual(identity.type_check("passport", "Passport"), "match")
         self.assertEqual(identity.type_check("passport", "Identity Card"), "differs")
-        self.assertEqual(identity.type_check("other", "Passport"), "")
         self.assertEqual(identity.type_check("philid", ""), "")
+        for kind, said in (("philid", "Identity Card"), ("drivers_license", "Driver's License"), ("passport", "Passport"), ("acr_icard", "Residence Permit"),
+                           ("sss", "Social Security Card"), ("philhealth", "Health Insurance Card"), ("bir_tin", "Tax Card")):
+            with self.subTest(kind=kind):
+                self.assertEqual(identity.type_check(kind, said), "match")
+                self.assertEqual(identity.kind_from_document(said), kind)
+        for said in ("Visa", "Work Permit", "Other", "Public Service Card", "", None):                 # not one of the seven: never compared
+            with self.subTest(said=said):
+                self.assertEqual(identity.kind_from_document(said), "")
+                self.assertEqual(identity.type_check("passport", said), "")
+        self.assertEqual(identity.kind_from_document("  DRIVER'S licence "), "drivers_license")       # matched by a word, not the exact spelling
+
+    def test_the_seven_kinds_are_the_didit_ones_in_the_shops_words_and_order(self):
+        self.assertEqual([item["label"] for item in identity.kind_list(identity.SCAN_KINDS)], [
+            "Philippine National ID (PhilSys / ePhilID)", "Driver's License", "Passport", "Residence Permit \u2014 ACR I-Card", "Social Security Card \u2014 SSS ID",
+            "Health Care Insurance Card \u2014 PhilHealth ID", "Tax Card \u2014 BIR TIN ID"])
+        self.assertEqual(identity.COUNTER_KINDS, identity.SCAN_KINDS + ("other",))
+        self.assertEqual(set(identity.DIDIT_CODE), set(identity.SCAN_KINDS))
+        self.assertEqual(sorted(identity.DIDIT_CODE.values()), sorted(["ID", "DL", "P", "RP", "SSC", "HIC", "TC"]))       # the short codes Didit documents
+        counter = identity.kind_list(identity.COUNTER_KINDS)
+        self.assertEqual([item["value"] for item in counter if item["counterOnly"]], ["other"])                     # "Other" can only be checked at the counter
+        for old in ("umid", "prc", "voters_id", "postal"):                                                          # earlier records still read in plain words
+            self.assertNotIn(old, identity.COUNTER_KINDS)
+            self.assertIn(old, IdentityCheck.IdType.values)
+        self.assertEqual(IdentityCheck(id_type="umid").get_id_type_display(), "UMID")
+
+    def test_in_test_mode_the_kind_the_person_chose_is_kept_and_with_a_live_key_what_didit_read_is(self):
+        # a sandbox key: Didit sends sample documents whatever is scanned, so the one choice made in the shop's own box is what stays
+        check = self.verified(document_type="Passport")
+        self.assertEqual((check.id_type, check.type_check), ("philid", "differs"))
+        # a live key: what Didit read is believed, and the owner is told it is not what was chosen
+        with override_settings(DIDIT_API_KEY="sk_live_unit"):
+            self.fake.sessions.clear()
+            IdentityCheck.objects.all().delete()
+            check = self.verified(document_type="Passport")
+            self.assertEqual((check.id_type, check.type_check), ("passport", "differs"))
+            IdentityCheck.objects.all().delete()
+            check = self.verified(document_type="Identity Card")
+            self.assertEqual((check.id_type, check.type_check), ("philid", "match"))
+            IdentityCheck.objects.all().delete()
+            check = self.verified(document_type="Visa")                                                              # not one of the seven: what was chosen stays
+            self.assertEqual((check.id_type, check.type_check), ("philid", ""))
+
+    def test_a_check_that_is_declined_or_waits_for_review_also_keeps_the_right_kind(self):
+        with override_settings(DIDIT_API_KEY="sk_live_unit"):
+            for status in ("Declined", "In Review"):
+                with self.subTest(status=status):
+                    IdentityCheck.objects.all().delete()
+                    self.fake.sessions.clear()
+                    started = self.start(id_type="philid")
+                    check = IdentityCheck.objects.get(token=started["token"])
+                    self.fake.finish(check.session_id, status, document_type="Tax Card", images=False)
+                    check = self.poll(check) if status == "Declined" else identity.apply_decision(check.pk, didit.parse_decision(self.fake._decision(check.session_id)))
+                    self.assertEqual((check.status, check.id_type), (S.DECLINED if status == "Declined" else S.REVIEW, "bir_tin"))
 
 
 # ---------------------------------------------------------------- the pictures
@@ -932,11 +1031,38 @@ class WalkInTests(Base):
 
     def test_pressing_scan_again_for_the_same_customer_is_the_same_qr_code(self):
         first = identity.start_walkin(staff=self.staff, name="Lorna Reyes", phone=self.PHONE, id_type="philid", callback_for=self.callback_for)
-        again = identity.start_walkin(staff=self.staff, name="Lorna Reyes", phone="09171234567", id_type="passport", callback_for=self.callback_for)
+        again = identity.start_walkin(staff=self.staff, name="Lorna  Reyes ", phone="09171234567", id_type="philid", callback_for=self.callback_for)
         self.assertEqual((again["token"], again["url"]), (first["token"], first["url"]))
-        self.assertEqual((IdentityCheck.objects.count(), IdentityCheck.objects.get().id_type), (1, "passport"))
+        self.assertEqual((IdentityCheck.objects.count(), IdentityCheck.objects.get().id_type), (1, "philid"))
+        renamed = identity.start_walkin(staff=self.staff, name="Lorna R. Reyes", phone="09171234567", id_type="philid", callback_for=self.callback_for)
+        self.assertEqual(renamed["token"], first["token"])
+        self.assertEqual(IdentityCheck.objects.get().subject_name, "Lorna R. Reyes")                       # the name is brought up to date, the code is the same
         other = identity.start_walkin(staff=self.staff, name="Cora Diaz", phone="09170000000", id_type="philid", callback_for=self.callback_for)
         self.assertNotEqual(other["token"], first["token"])
+
+    def test_choosing_another_kind_closes_the_old_qr_code_and_opens_one_limited_to_the_new_kind(self):
+        first = identity.start_walkin(staff=self.staff, name="Lorna Reyes", phone=self.PHONE, id_type="philid", callback_for=self.callback_for)
+        second = identity.start_walkin(staff=self.staff, name="Lorna Reyes", phone=self.PHONE, id_type="bir_tin", callback_for=self.callback_for)
+        self.assertNotEqual((second["token"], second["url"]), (first["token"], first["url"]))
+        old, new = IdentityCheck.objects.get(token=first["token"]), IdentityCheck.objects.get(token=second["token"])
+        self.assertEqual((old.status, old.note, new.status, new.id_type), (S.CANCELLED, "Staff chose another kind of ID.", S.PENDING, "bir_tin"))
+        posts = [call[2] for call in self.fake.calls if call[0] == "POST"]
+        self.assertEqual([p["expected_details"] for p in posts], [{"expected_document_types": ["ID"]}, {"expected_document_types": ["TC"]}])
+
+    def test_other_kinds_of_id_cannot_be_scanned_but_can_be_recorded_at_the_counter(self):
+        with self.assertRaises(identity.IdentityError) as caught:
+            identity.start_walkin(staff=self.staff, name="Lorna Reyes", phone=self.PHONE, id_type="other", callback_for=self.callback_for)
+        self.assertIn("counter", caught.exception.message)
+        for kind in ("umid", "library_card", ""):
+            with self.subTest(kind=kind), self.assertRaises(identity.IdentityError):
+                identity.start_walkin(staff=self.staff, name="Lorna Reyes", phone=self.PHONE, id_type=kind, callback_for=self.callback_for)
+        self.assertFalse(IdentityCheck.objects.exists())
+        self.assertEqual(self.fake.calls, [])
+        check = identity.counter_check(staff=self.staff, name="Lorna Reyes", phone=self.PHONE, id_type="other", front=jpeg_bytes(), consent=True)
+        self.assertEqual((check.status, check.id_type), (S.APPROVED, "other"))
+        for kind in ("umid", "voters_id", "nope"):                                                         # an older kind is no longer offered, even at the counter
+            with self.subTest(kind=kind), self.assertRaises(identity.IdentityError):
+                identity.counter_check(staff=self.staff, name="Lorna Reyes", phone=self.PHONE, id_type=kind, front=jpeg_bytes(), consent=True)
 
     def test_the_qr_code_needs_the_customers_name_and_number_and_didit(self):
         with self.assertRaises(identity.IdentityError):

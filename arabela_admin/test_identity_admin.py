@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
@@ -16,7 +17,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import AuditLog, CustomerMessage, UserProfile
+from accounts.models import AuditLog, CustomerMessage, LoginThrottle, UserProfile
 from gowns.models import Gown, SiteSettings
 from gowns.test_xendit_checkout import FakeXendit, SETTINGS as XENDIT_SETTINGS
 from reservations import didit, identity, identity_photos
@@ -330,7 +331,7 @@ class OpenAndPictureTests(Base):
         with override_settings(DIDIT_API_KEY="sk_live_unit"):                                  # a real key: the name and the kind of ID are real, so they are compared
             response = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk]))
         body = response.json()
-        self.assertEqual((response.status_code, body["success"], body["who"], body["words"], body["idType"]), (200, True, "Ana Cruz", "ID verified", "PhilID (National ID)"))
+        self.assertEqual((response.status_code, body["success"], body["who"], body["words"], body["idType"]), (200, True, "Ana Cruz", "ID verified", "Philippine National ID (PhilSys / ePhilID)"))
         self.assertEqual([p["side"] for p in body["photosList"]], ["Front", "Back"])                       # the front first, then the back
         self.assertEqual((body["nameWords"], body["typeWords"], body["canDelete"], body["canDecide"]), ("Matches the name given", "The kind the customer chose", True, False))
         for photo in body["photosList"]:
@@ -573,6 +574,140 @@ class SwitchTests(Base):
         self.assertNotIn('x-data="idRuleCard()"', self.staff_client.get(profile).content.decode())
 
 
+# ---------------------------------------------------------------- finding an ID again, and one scan at a time
+class FindTheIdAgainTests(Base):
+    """New Booking asks "is there an ID for this number?" when the number is typed, so an ID the owner approved is found again even when the form was started afresh."""
+
+    def walkin(self, outcome, phone=PHONE, staff=None, name="Lorna Reyes"):
+        started = identity.start_walkin(staff=staff or self.staff, name=name, phone=phone, id_type="philid", callback_for=self.callback_for)
+        check = IdentityCheck.objects.get(token=started["token"])
+        warnings = [{"risk": "LOW_FACE_MATCH_SIMILARITY", "log_type": "warning", "short_description": "x"}] if outcome in ("In Review", "Declined") else None
+        self.fake.finish(check.session_id, outcome, warnings=warnings)
+        IdentityCheck.objects.filter(pk=check.pk).update(last_checked_at=None)
+        return identity.refresh(check.pk, source="poll")
+
+    def ask(self, phone=PHONE, client=None):
+        return (client or self.staff_client).get(reverse("arabela_admin:booking_id_recent"), {"phone": phone})
+
+    def booking(self, check):
+        return Reservation.objects.create(customer=None, customer_name="Lorna Reyes", phone=PHONE, status="Confirmed", identity_check=check, rental_subtotal=Decimal("3000"),
+                                          security_deposit=Decimal("2000"), total_amount=Decimal("5000"), reviewed_at=timezone.now())
+
+    def test_a_number_nobody_checked_has_nothing_to_offer(self):
+        body = self.ask().json()
+        self.assertEqual((body["success"], body["found"]), (True, False))
+
+    def test_a_verified_scan_is_found_by_the_number_in_any_format_and_shows_only_what_staff_need(self):
+        check = self.walkin("Approved")
+        for typed in (PHONE, "0917 123 4567", "+63 917 123 4567", "9171234567"):
+            with self.subTest(typed=typed):
+                body = self.ask(typed).json()
+                self.assertEqual((body["found"], body["state"], body["token"], body["name"], body["phone"]), (True, "approved", check.token, "Lorna Reyes", PHONE))
+                self.assertEqual(body["decidedBy"], "the verification service")
+                self.assertTrue(body["statusUrl"].endswith(f"/{check.token}/status/"))
+        self.assertTrue(body["when"])
+        for key in body:                                                   # nothing about the ID itself, and never a picture or a link to one
+            self.assertNotIn(key.lower(), ("url", "qr", "photos", "photoslist", "reasons_text"))
+        self.assertFalse([key for key in body if "photo" in key.lower()])
+
+    def test_a_scan_waiting_for_the_owner_is_found_and_then_shows_the_owners_answer(self):
+        check = self.walkin("In Review")
+        body = self.ask().json()
+        self.assertEqual((body["found"], body["state"], body["token"]), (True, "review", check.token))
+        self.assertTrue(body["statusUrl"])
+        identity.owner_decide(check.pk, approve=True, user=self.owner)
+        body = self.ask().json()
+        self.assertEqual((body["state"], body["decidedBy"]), ("approved", "the owner"))
+        # the status address the screen keeps asking says the same
+        status = self.staff_client.get(body["statusUrl"]).json()
+        self.assertEqual((status["success"], status["state"]), (True, "approved"))
+
+    def test_a_counter_check_is_found_too_and_has_no_status_address(self):
+        check = self.counter()
+        body = self.ask().json()
+        self.assertEqual((body["found"], body["state"], body["token"], body["counter"], body["staffName"], body["decidedBy"]), (True, "approved", check.token, True, "Maria Cruz", "staff at the counter"))
+        self.assertNotIn("statusUrl", body)
+
+    def test_it_is_not_offered_when_a_booking_could_not_use_it(self):
+        check = self.walkin("Approved")
+        other = "09170000000"
+        self.assertFalse(self.ask(other).json()["found"])                                              # another number
+        for label, change in (
+            ("declined", dict(status=S.DECLINED)), ("still being scanned", dict(status=S.PENDING)), ("cancelled", dict(status=S.CANCELLED)), ("expired", dict(status=S.EXPIRED)),
+            ("past its 12 months", dict(expires_at=timezone.now() - timedelta(days=1))), ("older than 12 hours", dict(created_at=timezone.now() - timedelta(hours=13))),
+        ):
+            with self.subTest(label):
+                IdentityCheck.objects.filter(pk=check.pk).update(status=S.APPROVED, expires_at=timezone.now() + timedelta(days=300), created_at=timezone.now())
+                IdentityCheck.objects.filter(pk=check.pk).update(**change)
+                self.assertFalse(self.ask().json()["found"])
+        IdentityCheck.objects.filter(pk=check.pk).update(status=S.APPROVED, expires_at=timezone.now() + timedelta(days=300), created_at=timezone.now())
+        self.assertTrue(self.ask().json()["found"])
+        self.booking(check)                                                                           # a booking already rests on it
+        self.assertFalse(self.ask().json()["found"])
+
+    def test_the_newest_one_is_offered_and_an_online_customers_check_never_is(self):
+        old = self.walkin("Approved")
+        IdentityCheck.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(hours=2))
+        IdentityCheck.objects.filter(pk=old.pk).update(source="counter")
+        new = self.counter(name="Lorna Reyes")
+        self.assertEqual(self.ask().json()["token"], new.token)
+        online = self.verified_online()
+        IdentityCheck.objects.filter(pk=online.pk).update(subject_phone=PHONE)
+        self.assertEqual(self.ask().json()["token"], new.token)                                      # an online account's check is not a walk-in check
+
+    def test_only_signed_in_staff_may_ask_and_it_is_rate_limited(self):
+        self.walkin("Approved")
+        self.assertEqual(Client().get(reverse("arabela_admin:booking_id_recent"), {"phone": PHONE}).status_code, 401)
+        self.assertEqual(self.login(self.customer).get(reverse("arabela_admin:booking_id_recent"), {"phone": PHONE}).status_code, 401)
+        self.assertFalse(self.ask("123").json()["found"])
+        self.assertFalse(self.ask("").json()["found"])
+        self.assertEqual(self.staff_client.post(reverse("arabela_admin:booking_id_recent")).status_code, 405)
+        cache.clear()                                                   # the questions above already counted (the limiter keeps its count in the database too)
+        LoginThrottle.objects.all().delete()
+        with patch("arabela_admin.identity_views.RECENT_LIMIT", (2, 600)):
+            statuses = [self.ask().status_code for _ in range(4)]
+        self.assertEqual(statuses, [200, 200, 429, 429])
+
+    def test_the_new_booking_page_is_wired_to_the_lookup_the_live_waiting_notice_and_the_kept_booking(self):
+        page = self.staff_client.get(reverse("arabela_admin:new_booking")).content.decode()
+        for needle in (reverse("arabela_admin:booking_id_recent"), "Waiting for the owner to review this ID", "arabela:nb-draft:v1:", f"var DRAFT_USER = '{self.staff.pk}';",
+                       "Your unsaved booking was kept", "You have an unsaved booking", "An ID for this number is already verified", "idUseFound()", "visibilitychange"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, page)
+        self.assertNotIn(reverse("arabela_admin:id_checks"), page)                                    # the owner's page is not even named for staff
+        self.assertNotIn("The owner decides this one. You can look at the original ID at the counter instead.", page)       # the old, frozen notice is gone
+        self.assertNotIn("setInterval(function () { self.idPoll()", page)                              # the poll is a timer that is set again each time, not a fixed one
+        owner_page = self.owner_client.get(reverse("arabela_admin:new_booking")).content.decode()
+        self.assertIn(reverse("arabela_admin:id_checks") + "?show=review", owner_page)
+        self.assertIn("Open ID Checks in a new tab", owner_page)
+
+    def test_pressing_scan_for_a_number_already_waiting_for_the_owner_gives_that_check_and_no_second_scan(self):
+        review = self.walkin("In Review")
+        posts = sum(1 for call in self.fake.calls if call[0] == "POST")
+        for staff_client, kind in ((self.staff_client, "philid"), (self.owner_client, "passport")):            # whoever presses, whatever kind is chosen
+            body = staff_client.post(reverse("arabela_admin:booking_id_start"), data={"name": "Lorna Reyes", "phone": "0917 123 4567", "id_type": kind}).json()
+            self.assertEqual((body["success"], body["state"], body["token"], body["phone"]), (True, "review", review.token, PHONE))
+            self.assertNotIn("url", body)
+            self.assertNotIn("qr", body)
+            self.assertTrue(body["statusUrl"])
+        self.assertEqual(IdentityCheck.objects.count(), 1)
+        self.assertEqual(sum(1 for call in self.fake.calls if call[0] == "POST"), posts)                    # Didit was not asked for another page
+        identity.owner_decide(review.pk, approve=False, user=self.owner)                                    # once the owner has decided, a new scan is a new scan
+        body = self.staff_client.post(reverse("arabela_admin:booking_id_start"), data={"name": "Lorna Reyes", "phone": PHONE, "id_type": "philid"}).json()
+        self.assertEqual(body["state"], "checking")
+        self.assertNotEqual(body["token"], review.token)
+        self.assertTrue(body["url"].startswith("https://verify.didit.me/session/"))
+
+    def test_a_scan_that_waited_more_than_12_hours_or_belongs_to_a_booking_does_not_block_a_new_one(self):
+        review = self.walkin("In Review")
+        IdentityCheck.objects.filter(pk=review.pk).update(created_at=timezone.now() - timedelta(hours=13))
+        self.assertEqual(self.staff_client.post(reverse("arabela_admin:booking_id_start"), data={"name": "Lorna Reyes", "phone": PHONE, "id_type": "philid"}).json()["state"], "checking")
+        IdentityCheck.objects.all().delete()
+        review = self.walkin("In Review")
+        self.booking(review)
+        self.assertEqual(self.staff_client.post(reverse("arabela_admin:booking_id_start"), data={"name": "Lorna Reyes", "phone": PHONE, "id_type": "philid"}).json()["state"], "checking")
+
+
 # ---------------------------------------------------------------- the walk-in ID row
 class WalkInEndpointTests(Base):
     def start(self, client=None, **extra):
@@ -662,7 +797,7 @@ class WalkInEndpointTests(Base):
         self.assertFalse([key for key in body if "url" in key.lower() or "photo" in key.lower()])
         row = AuditLog.objects.get(action="id.counter_check")
         self.assertIn("recorded that the original ID of Lorna Reyes was checked at the counter and kept a picture of it for the owner", row.summary)
-        self.assertEqual(row.details, {"Kind of ID": "Driver's license", "Pictures kept for the owner": "front only"})
+        self.assertEqual(row.details, {"Kind of ID": "Driver's License", "Pictures kept for the owner": "front only"})
 
     def test_the_back_of_the_id_is_kept_when_staff_took_it(self):
         body = self.upload(back=True).json()

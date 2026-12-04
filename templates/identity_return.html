@@ -60,7 +60,7 @@
       <div class="inline-flex items-center justify-center w-20 h-20 rounded-full border mb-8 border-black/10"><span class="material-symbols-outlined text-4xl font-light text-secondary">hourglass_top</span></div>
       <h1 class="font-headline text-3xl md:text-5xl font-light tracking-tight text-primary leading-[1.1] mb-4">The shop will take a look.</h1>
       <h2 class="font-headline text-[0.7rem] md:text-[0.8rem] tracking-[0.3em] uppercase text-secondary/60 font-medium">Your ID is being reviewed</h2>
-      <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">The verification service could not decide by itself, so the shop owner will check it. You will get a message as soon as it is done, and then you can pay for your booking.</p>
+      <p class="font-body text-base leading-relaxed font-light mt-10 text-primary max-w-lg mx-auto">The verification service could not decide by itself, so the shop owner will check it. You can keep this page open: it changes by itself as soon as the owner has decided. You will also get a message, and then you can pay for your booking.</p>
       <div class="flex flex-col items-center gap-8 mt-12">
         <a class="idr-btn" href="{{ checkout_url }}">Back to checkout</a>
         <a class="idr-link" href="{{ profile_url }}">Go to my profile</a>
@@ -125,7 +125,7 @@
         show('declined');
         return true;
       }
-      if (data.state === 'review') { show('review'); return true; }
+      if (data.state === 'review') { show('review'); return 'wait'; }          // the owner has not decided yet: keep asking, more slowly
       if (data.state === 'ended') { show('ended'); return true; }
       return false;
     }
@@ -134,12 +134,15 @@
       fetch(statusUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
         .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
         .then(function (result) {
-          if (result.ok && result.data && apply(result.data)) return;
+          var done = result.ok && result.data ? apply(result.data) : false;
+          if (done === true) return;
+          if (done === 'wait') { timer = window.setTimeout(ask, document.hidden ? 20000 : (Date.now() - started > 300000 ? 20000 : 8000)); return; }
           show('checking');
           timer = window.setTimeout(ask, Date.now() - started > 60000 ? 6000 : 2000);
         })
         .catch(function () { timer = window.setTimeout(ask, 4000); });         // a dropped connection is not a failed check: keep asking
     }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && shown === 'review') { ask(); } });          // shown again: ask at once
     ask();
   })();
 </script>

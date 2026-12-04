@@ -274,8 +274,9 @@ class CoverageTests(TestCase):
         "booking_pay_status",
         # The same for money an existing booking owes (the payment is recorded, and audited, by its confirmation); its start and cancel are @audited.
         "payment_pay_status",
-        # ID verification: the ID Checks page, one picture (opening a check, which hands out the picture links, IS audited) and a walk-in's QR-code status only read.
-        "id_checks", "id_photo", "booking_id_status",
+        # ID verification: the ID Checks page, one picture (opening a check, which hands out the picture links, IS audited), a walk-in's QR-code status and "is there an ID
+        # for this number?" (New Booking asks it when a number is typed; it hands out no picture and no ID data) only read.
+        "id_checks", "id_photo", "booking_id_status", "booking_id_recent",
         # Payments: the page, the receipts list, the printable receipt (a print only stamps the receipt's own counter) and one booking's figures are all reads.
         # Every payments change (record, deposit return, deduction, void, resend, late-fee setting) is @audited.
         "payments", "payment_receipts", "payment_receipt_print", "payment_detail", "payment_online", "receipt_list",

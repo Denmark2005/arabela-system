@@ -1625,15 +1625,22 @@ class IdentityCheck(models.Model):
         CANCELLED = 'cancelled', 'Cancelled'             # staff closed a walk-in QR code
 
     class IdType(models.TextChoices):
-        PHILID = 'philid', 'PhilID (National ID)'
-        DRIVERS = 'drivers_license', "Driver's license"
+        # The seven kinds the verification service (Didit) offers, in the shop's words and order (reservations/identity.py: SCAN_KINDS). The value of the first four is
+        # the one older records already hold; only their labels are new.
+        PHILID = 'philid', 'Philippine National ID (PhilSys / ePhilID)'
+        DRIVERS = 'drivers_license', "Driver's License"
         PASSPORT = 'passport', 'Passport'
+        ACR = 'acr_icard', 'Residence Permit — ACR I-Card'
+        SSS = 'sss', 'Social Security Card — SSS ID'
+        PHILHEALTH = 'philhealth', 'Health Care Insurance Card — PhilHealth ID'
+        BIR = 'bir_tin', 'Tax Card — BIR TIN ID'
+        # Only at the counter (staff look at the original): any other valid government ID.
+        OTHER = 'other', 'Other valid government ID'
+        # Older kinds. No new check offers them; they stay so that records made earlier still read in plain words.
         UMID = 'umid', 'UMID'
-        SSS = 'sss', 'SSS ID'
         PRC = 'prc', 'PRC ID'
         VOTERS = 'voters_id', "Voter's ID"
         POSTAL = 'postal', 'Postal ID'
-        OTHER = 'other', 'Other valid government ID'
 
     class DecisionSource(models.TextChoices):
         DIDIT = 'didit', 'The verification service'

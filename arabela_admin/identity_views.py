@@ -33,6 +33,7 @@ from arabela_admin import audit_describe
 from arabela_admin.views import _is_admin_staff, _is_owner, _require_owner, _staff_display_name
 from gowns import online_checkout, walkin_payment
 from gowns.models import SiteSettings
+from accounts import rate_limit
 from reservations import didit, identity, identity_photos
 from reservations.models import IdentityCheck, IdentityPhoto
 
@@ -69,6 +70,13 @@ def _owner_only_json(request):
 def _who(check):
     """The name to show for a check (reservations/identity.py: the customer's profile name, else the name typed at the shop)."""
     return identity.who(check)
+
+
+def _clock(moment):
+    if not moment:
+        return ""
+    local = timezone.localtime(moment)
+    return f"{local:%I:%M %p}".lstrip("0")
 
 
 def _day(moment):
@@ -272,11 +280,37 @@ def booking_id_start_view(request):
     except identity.IdentityError as exc:
         return _error(exc)
     check = IdentityCheck.objects.get(token=result["token"])
-    return JsonResponse({
-        "success": True, **identity.staff_state(check), "url": result["url"], "qr": walkin_payment.qr_image(result["url"]),
+    answer = {
+        "success": True, **identity.staff_state(check),
         "statusUrl": reverse("arabela_admin:booking_id_status", args=[check.token]), "cancelUrl": reverse("arabela_admin:booking_id_cancel", args=[check.token]),
         "phone": check.subject_phone,
-    })
+    }
+    if result.get("url"):                       # a scan already waiting for the owner has no new page to open
+        answer.update(url=result["url"], qr=walkin_payment.qr_image(result["url"]))
+    return JsonResponse(answer)
+
+
+RECENT_LIMIT = (60, 60)                         # "is there an ID for this number?" questions per staff member per minute
+
+
+@never_cache
+@require_http_methods(["GET"])
+def booking_id_recent_view(request):
+    """New Booking asks this when staff have typed a customer's mobile number: is there an ID check for it that a booking could still use (verified, or waiting for the owner)?
+    Answers {found: false}, or the check as the screen shows it plus the name it was made for (so staff can see it is the right person). Nothing about the ID itself."""
+    if not _is_admin_staff(request):
+        return _unauthorized()
+    if not rate_limit.allowed(f"idrecent:{request.user.pk}", *RECENT_LIMIT):
+        return JsonResponse({"error": "Too many questions. Please wait a moment."}, status=429)
+    check = identity.recent_walkin_check(request.GET.get("phone"))
+    if check is None:
+        return JsonResponse({"success": True, "found": False})
+    answer = {"success": True, "found": True, **identity.staff_state(check), "phone": check.subject_phone, "name": check.subject_name, "when": _clock(check.decided_at or check.created_at),
+              "staffName": _staff_display_name(check.staff) if check.staff_id else ""}
+    if check.source == IdentityCheck.Source.WALKIN:
+        answer["statusUrl"] = reverse("arabela_admin:booking_id_status", args=[check.token])
+    answer["decidedBy"] = {"owner": "the owner", "didit": "the verification service", "counter": "staff at the counter"}.get(check.decision_source, "")
+    return JsonResponse(answer)
 
 
 COUNTER_UPLOAD_LIMIT = 2 * identity_photos.UPLOAD_MAX_BYTES + 512 * 1024         # the whole request: two pictures and the few words that go with them

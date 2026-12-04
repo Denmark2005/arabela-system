@@ -309,9 +309,26 @@ class PagesTests(Base):
         start = page.index('<script id="idv-data" type="application/json">') + len('<script id="idv-data" type="application/json">')
         data = json.loads(page[start:page.index("</script>", start)])
         self.assertEqual((data["state"], data["url"], data["required"]), ("checking", check.session_url, True))
-        self.assertEqual(sorted(t["value"] for t in data["types"]), sorted(IdentityCheck.IdType.values))
+        self.assertEqual([t["value"] for t in data["types"]], list(identity.SCAN_KINDS))                     # the seven kinds Didit offers, in the shop's order and no others
+        self.assertEqual(data["types"][0]["label"], "Philippine National ID (PhilSys / ePhilID)")
         self.assertNotIn(check.token, json.dumps(data))
         self.assertNotIn("idc.ana@gmail.com", json.dumps(data))
+
+    def test_the_box_and_the_return_page_keep_asking_while_the_id_is_in_review(self):
+        check = self.started()
+        profile = self.client.get(reverse("gowns:profile")).content.decode()
+        self.assertIn("function listen()", profile)                                                          # the box asks again by itself while "In review"
+        self.assertIn("This page updates by itself as soon as it is done", profile)
+        self.assertIn("document.hidden", profile)                                                            # ... but never while the tab is hidden
+        return_page = self.client.get(reverse("gowns:identity_return", args=[check.token])).content.decode()
+        self.assertIn("return 'wait';", return_page)                                                         # the return page does not stop at "review"
+        self.assertIn("it changes by itself", return_page)
+
+    def test_the_box_lets_the_customer_choose_another_kind_while_a_check_is_open(self):
+        profile = self.client.get(reverse("gowns:profile")).content.decode()
+        for needle in ("function changing()", "select.hidden = false;", "choose it below and press Verify my ID"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, profile)
 
     def test_a_verified_customers_box_says_so(self):
         check = self.started()

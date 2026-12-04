@@ -37,6 +37,7 @@ from .identity_views import (
     booking_id_cancel_view,
     booking_id_counter_view,
     booking_id_discard_view,
+    booking_id_recent_view,
     booking_id_start_view,
     booking_id_status_view,
     id_check_decide_view,
@@ -170,6 +171,7 @@ urlpatterns = [
     path("api/bookings/create/", booking_create_view, name="booking_create"),
     # The customer's valid ID (arabela_admin/identity_views.py, reservations/identity.py): the walk-in ID row, and the owner's ID Checks page and pictures
     path("api/bookings/id/start/", booking_id_start_view, name="booking_id_start"),
+    path("api/bookings/id/recent/", booking_id_recent_view, name="booking_id_recent"),
     path("api/bookings/id/counter/", booking_id_counter_view, name="booking_id_counter"),
     path("api/bookings/id/<str:token>/status/", booking_id_status_view, name="booking_id_status"),
     path("api/bookings/id/<str:token>/cancel/", booking_id_cancel_view, name="booking_id_cancel"),
