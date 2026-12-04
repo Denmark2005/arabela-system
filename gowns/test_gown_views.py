@@ -17,7 +17,8 @@ from django.urls import reverse
 from PIL import Image, ImageDraw
 
 from gowns import design_details, photos, view_fit
-from gowns.management.commands.add_gown_views import BALL_GOWNS, BY_THE_DRESS, MOTHER_GOWNS, SUITS
+from gowns.management.commands.add_gown_views import BALL_GOWNS, BY_THE_DRESS, KIDS_GOWNS, MOTHER_GOWNS, SUITS
+from gowns.management.commands.add_kids_gowns import KIDS_GOWNS as ADDED_KIDS_GOWNS
 from gowns.models import Gown
 
 IN_MEMORY = {**settings.STORAGES, "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"}}
@@ -401,6 +402,28 @@ class AddGownViewsCommandTests(TestCase):
         unit = Gown.objects.get(name="Pink Ball Gown Tulle 3")
         self.assertEqual(unit.side_photo_url, "")
         self.assertTrue(unit.back_photo_url)
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_kids_gowns_follow_the_numbering_of_their_pictures_and_fill_every_size(self):
+        self.assertEqual(len(KIDS_GOWNS), 33)
+        self.assertEqual((KIDS_GOWNS[0], KIDS_GOWNS[9], KIDS_GOWNS[11], KIDS_GOWNS[20], KIDS_GOWNS[32]),
+                         ("Blue Kids Gown 1", "Pink and Blue Kids Gown 1", "Pink Kids Gown 1", "Pink Kids Gown 10", "Yellow Kids Gown 2"))
+        self.assertEqual(sorted(KIDS_GOWNS), sorted(row[0] for row in ADDED_KIDS_GOWNS))        # the same names the catalog was built with
+        number = KIDS_GOWNS.index("Pink Kids Gown 10") + 1
+        front = default_storage.url(default_storage.save("gown_photos/kids.jpg", ContentFile(FRONT)))
+        for unit, size in ((1, Gown.Size.SMALL), (2, Gown.Size.MEDIUM)):
+            gown("Pink Kids Gown 10", number=unit, size=size, category=Gown.Category.KIDS_GOWN, front=front)
+        folder = Path(self.folder.name) / f"Kids_Gown_{number:02d}"
+        folder.mkdir()
+        for view in ("Side", "Back"):
+            (folder / f"Kids_Gown_{number:02d}_{view}.png").write_bytes(picture((400, 700), (120, 40, 280, 690), fmt="PNG"))
+        out = StringIO()
+        call_command("add_gown_views", "--kids", f"--folder={self.folder.name}", "--design=pink kids gown 10", stdout=out)
+        self.assertIn("Pink Kids Gown 10: side and back uploaded to 2 gown(s)", out.getvalue())
+        self.assertIn("1 kids gown design(s) got side/back photos", out.getvalue())
+        pictures = set(Gown.objects.filter(category=Gown.Category.KIDS_GOWN).values_list("side_photo_url", "back_photo_url"))
+        self.assertEqual(len(pictures), 1)
+        self.assertTrue(all(pictures.pop()))
         self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
 
     def test_wedding_gowns_without_pictures_or_listings_are_left_as_they_were(self):
