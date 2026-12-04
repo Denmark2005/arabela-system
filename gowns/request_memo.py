@@ -33,6 +33,13 @@ def remember(key, compute):
     return store[key]
 
 
+def forget(key):
+    """Wipes one answer from this visit's memory (a save of what it was read from)."""
+    store = _memo.get()
+    if store is not None:
+        store.pop(key, None)
+
+
 def forget_all(*args, **kwargs):
     """Wipes this visit's memory (connected to category saves/deletes, so a change is seen straight away)."""
     store = _memo.get()

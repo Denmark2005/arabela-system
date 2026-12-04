@@ -506,6 +506,11 @@ TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
 # on Render to switch it off.
 RECEIPT_READER_ENABLED = (not TESTING) and os.getenv('RECEIPT_READER_ENABLED', 'true').strip().lower() not in ('0', 'false', 'no', 'off')
 
+# How long the customer pages keep the search list (every bookable gown, grouped by name: gowns/context_processors.py) in the server's memory, in
+# seconds, instead of reading all of them from the database on every page. 0 = never (the tests, which change gowns without going through save()).
+# A saved or deleted gown makes the next page read it again at once; a change made some other way (a bulk update) is seen within this time.
+SEARCH_CATALOG_CACHE_SECONDS = 0 if TESTING else int(os.getenv('SEARCH_CATALOG_CACHE_SECONDS', '60') or 0)
+
 # A booking the shop has not verified within 2 days frees its dates (reservations/pending_release.py), swept on page visits.
 PENDING_RELEASE_ON_REQUEST = not TESTING
 

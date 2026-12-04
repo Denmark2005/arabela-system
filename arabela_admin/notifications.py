@@ -33,6 +33,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import AuditLog, NotificationRead, UserProfile
+from accounts.roles import profile_of
 from arabela_admin.views import _SCHEDULED_STATUSES, _staff_display_name, _why_not_listed
 from gowns.models import Gown
 from reservations import cancel_requests as reservation_cancel_requests
@@ -203,18 +204,19 @@ def build_items(user):
     owner additionally sees staff-account items, mirroring the existing rule that staff
     get every module except Staff Management (see _is_owner / _require_owner in views).
     """
-    profile = UserProfile.objects.filter(user=user).first()
+    profile = profile_of(user)
     is_owner = _user_is_owner(user, profile)
 
     today = timezone.localdate()
     items = []
 
     # --- Reservations awaiting approval -------------------------------------------
-    for r in (
+    pending = list(
         Reservation.objects.filter(status=Reservation.Status.PENDING)
         .select_related("customer__profile")
         .order_by("-created_at")[:MOST]
-    ):
+    )
+    for r in pending:
         # (a booking staff recorded and not yet paid is the shop's own to-do: it does not chime and is not "customer news")
         by_staff = bool(r.is_staff_recorded and not r.payment_proof_url)
         items.append(_item(
@@ -238,12 +240,17 @@ def build_items(user):
         ))
 
     # --- Payment proofs uploaded but not yet verified ------------------------------
-    for r in (
-        Reservation.objects.filter(status=Reservation.Status.PENDING)
-        .exclude(payment_proof_url="")
-        .select_related("customer__profile")
-        .order_by("-created_at")[:MOST]
-    ):
+    # Those are among the bookings listed just above, so they are taken from them, unless there are more waiting than that list holds.
+    if len(pending) < MOST:
+        waiting_with_proof = [r for r in pending if r.payment_proof_url]
+    else:
+        waiting_with_proof = list(
+            Reservation.objects.filter(status=Reservation.Status.PENDING)
+            .exclude(payment_proof_url="")
+            .select_related("customer__profile")
+            .order_by("-created_at")[:MOST]
+        )
+    for r in waiting_with_proof:
         items.append(_item(
             key=f"payment:{r.reference_code}:{r.pk}",
             kind="payment",

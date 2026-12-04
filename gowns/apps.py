@@ -14,3 +14,9 @@ class GownsConfig(AppConfig):
         for model in (CustomCategory, HiddenCategory):
             post_save.connect(forget_all, sender=model, dispatch_uid=f"memo_forget_save_{model.__name__}")
             post_delete.connect(forget_all, sender=model, dispatch_uid=f"memo_forget_delete_{model.__name__}")
+
+        # The customer pages keep the search list of all gowns for a short while (gowns/context_processors.py): a saved or deleted gown empties it.
+        from gowns.catalog_memory import forget as forget_search_catalog
+        from gowns.models import Gown
+        post_save.connect(forget_search_catalog, sender=Gown, dispatch_uid="search_catalog_forget_save")
+        post_delete.connect(forget_search_catalog, sender=Gown, dispatch_uid="search_catalog_forget_delete")

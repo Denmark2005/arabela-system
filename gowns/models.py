@@ -731,12 +731,18 @@ class SiteSettings(models.Model):
 
     @classmethod
     def load(cls):
-        obj, _ = cls.objects.get_or_create(pk=1)
-        return obj
+        """The one settings row. Read once per page visit (gowns/request_memo.py): the page draws it 2 to 5 times (the footer, the deposit, the late
+        fee, the GCash accounts ...), each a trip to the database. Every caller gets its OWN copy, so a view that changes it before saving, or
+        whose save fails, can never change what another part of the same visit reads; saving it makes the visit read it again."""
+        import copy
+        from gowns.request_memo import remember
+        return copy.deepcopy(remember("site_settings", lambda: cls.objects.get_or_create(pk=1)[0]))
 
     def save(self, *args, **kwargs):
+        from gowns.request_memo import forget
         self.pk = 1
         super().save(*args, **kwargs)
+        forget("site_settings")
 
 
 class GcashNumberHistory(models.Model):

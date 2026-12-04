@@ -41,6 +41,9 @@
  * A page that has just SAVED something asks for the fresh parts itself: ArabelaLive.refreshNow() fetches at once and swaps every changed part,
  * whatever the person was doing (the page covers itself meanwhile). It resolves false when that could not be done, and the page then reloads.
  *
+ * A page that fetched only some of its parts itself (the Dashboard's "By date" boxes, a few questions instead of the whole page's) hands them over with
+ * ArabelaLive.setRegions({ name: markup }): they are drawn at once and count as what the server last sent.
+ *
  * After a part is swapped the page is told:  window event "arabela-region-updated" { detail: { name } }  (a page that counts or filters
  * the rows in its own script listens to it and redoes that work).
  *
@@ -383,6 +386,27 @@
     }).catch(function (err) { report('could not refresh', err); return false; });
   }
 
+  // A page that asked the server for just some of its parts (the Dashboard's "By date" boxes) hands the fresh markup over here: each part is drawn
+  // like any other swap, what it shows becomes what "unchanged" means from now on, and a check that was already on its way (it asked for the older
+  // dates) is thrown away. Only HTML parts, never markup with a <script> in it. Answers how many parts were drawn.
+  function setRegions(markupByName) {
+    if (stopped) { return 0; }
+    generation += 1;
+    clearTimeout(retryTimer);
+    var drawn = 0;
+    Object.keys(markupByName || {}).forEach(function (name) {
+      var part = parts[name];
+      var markup = String(markupByName[name]);
+      if (!part || part.kind !== 'html' || !part.el.isConnected || /<script[\s>]/i.test(markup)) { return; }
+      var holder = document.createElement('div');
+      holder.innerHTML = markup;                     // the browser's own way of writing it down, the way the comparison above reads a fresh page
+      var text = holder.innerHTML;
+      part.pending = { text: text, sig: signature(part, text, attributesOf(part.el, part.attrNames)), doc: null, attrs: null, since: Date.now() };
+      try { swap(name); drawn += 1; } catch (err) { part.pending = null; report('could not draw ' + name, err); }
+    });
+    return drawn;
+  }
+
   // ------------------------------------------------------------------ what starts a check
   window.addEventListener('arabela-feed-changed', request);
   window.addEventListener('online', request);
@@ -395,6 +419,7 @@
   window.ArabelaLive = {
     refresh: request,
     refreshNow: refreshNow,
+    setRegions: setRegions,
     applyNow: function () { applyPending(true); },
     regions: names,
     // Read-only, for the tests and for anyone checking why a part has not updated.

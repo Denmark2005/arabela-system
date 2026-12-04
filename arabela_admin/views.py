@@ -19,6 +19,7 @@ from django.db import DataError, DatabaseError, IntegrityError, transaction
 from django.db.models import Q, Count, Prefetch
 from django.shortcuts import redirect, render
 from django.http import Http404, HttpResponse, JsonResponse
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -37,7 +38,7 @@ from accounts.audit import audited
 from accounts.models import CustomerMessage, UserProfile
 from accounts.roles import (
     PERMISSIONS, PERMISSION_KEYS, PRESETS, RECEIPT_UNDO_MINUTES, can, granted_permissions, join_permissions,
-    parse_permissions, permission_message, staff_display_name,
+    parse_permissions, permission_message, profile_of, staff_display_name,
 )
 from accounts.services import CANCELLATION_FLAG_THRESHOLD, clear_proof_block, record_rejected_proof
 from arabela_admin import active_booking_view, audit_describe, booking_summary, dashboard_money, gown_inventory, gown_photo, gown_return, rental_history, rental_report
@@ -108,7 +109,7 @@ def _is_owner(request):
         return False
     if user.is_superuser:
         return True
-    profile = UserProfile.objects.filter(user=user).first()
+    profile = profile_of(user)
     return bool(profile and profile.role == UserProfile.Role.OWNER)
 
 
@@ -180,8 +181,52 @@ def _attach_duplicate_codes(rows):
         row.qv_dup = ", ".join(code for pk, code, read, typed in others if pk != row.pk and mine & {read, typed})
 
 
+def _overview(what, build, fallback):
+    """One part of the Dashboard's overview: if it fails it is left out (and logged), it never costs staff their dashboard."""
+    try:
+        return build()
+    except Exception:
+        logging.getLogger(__name__).exception("Dashboard: %s could not be built", what)
+        return fallback
+
+
+def _period_figures(period, today, *, owner, see_income):
+    """(income, reservations, transactions) of the dates chosen under "By date". Earnings only for who may see them ("See rental income");
+    nothing at all while the chosen dates are not valid yet. The full Dashboard and the small answer below draw from this one place."""
+    from arabela_admin import dashboard_period
+    income = period_bookings = transactions = None
+    if not period.error:
+        if see_income:
+            income = _overview("the rental income", lambda: dashboard_period.income(period, today), None)
+        period_bookings = _overview("the reservations", lambda: dashboard_period.reservations(period), None)
+        transactions = _overview("the transactions", lambda: dashboard_period.transactions(period, owner=owner), None)
+    return income, period_bookings, transactions
+
+
+def _dashboard_period_part(request):
+    """Only the "By date" boxes and payments, for the buttons under them (?part=period): a few questions instead of the whole Dashboard's, and no
+    shared page parts. The two pieces of markup are the very files the full page draws (partials/dashboard_period_*.html), as JSON for the page's
+    script to put in place."""
+    from arabela_admin import dashboard_period
+    today = timezone.localdate()
+    owner = _is_owner(request)
+    see_income = _can(request, "see_income")
+    period = dashboard_period.read(request.GET, today)
+    income, period_bookings, transactions = _period_figures(period, today, owner=owner, see_income=see_income)
+    context = {
+        "period": period, "period_title": dashboard_period.title(period), "period_tag": "Custom dates" if period.error else period.tag,
+        "see_income": see_income, "income": income, "period_bookings": period_bookings, "transactions": transactions,
+    }
+    return JsonResponse({
+        "figures": render_to_string("arabela_admin/partials/dashboard_period_figures.html", context),
+        "transactions": render_to_string("arabela_admin/partials/dashboard_period_transactions.html", context),
+    })
+
+
 @_require_admin_staff
 def dashboard_view(request):
+    if request.GET.get("part") == "period":
+        return _dashboard_period_part(request)
     # The shop's stand-in for a nightly cron job. This project has no scheduler, so the
     # once-a-day pick-up/return reminder sweep rides on the one page staff open every
     # day anyway. ReminderRun claims the day atomically, so repeated loads (and two
@@ -260,12 +305,7 @@ def dashboard_view(request):
     owner = _is_owner(request)
     see_income = _can(request, "see_income")
     period = dashboard_period.read(request.GET, today)
-    income = period_bookings = transactions = None
-    if not period.error:
-        if see_income:
-            income = overview("the rental income", lambda: dashboard_period.income(period, today), None)
-        period_bookings = overview("the reservations", lambda: dashboard_period.reservations(period), None)
-        transactions = overview("the transactions", lambda: dashboard_period.transactions(period, owner=owner), None)
+    income, period_bookings, transactions = _period_figures(period, today, owner=owner, see_income=see_income)
     today_money = None if see_income else overview("today's money", lambda: dashboard_money.today_money(today), None)
     deposits_held = overview("the deposits held", lambda: _deposits_held(today), None)
     now_local = timezone.localtime()

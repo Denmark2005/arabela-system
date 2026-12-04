@@ -41,6 +41,7 @@
   var POLL_HIDDEN_MS = 30000;        // ...and while the tab is in the background
   var MAX_BACKOFF_MS = 120000;       // when the server is slow or unreachable
   var MIN_GAP_MS = 3000;             // never poll more often than this, whatever fires
+  var QUIET_POLLS = 4;               // this many checks in a row with nothing new and nobody at the page: check half as often (each one costs the server real work)
   var REQUEST_TIMEOUT_MS = 12000;
   var TOAST_MS = 9000;
   var MAX_TOASTS = 3;
@@ -636,9 +637,14 @@
   // ------------------------------------------------------------------ polling
   var timer = null, inFlight = false, failures = 0, lastPoll = 0, stopped = false;
   var restored = false, coverTimer = null;   // restored: this page just came back from the browser's history
+  var quiet = 0;                             // checks in a row that brought nothing new; any press, key or touch on the page (or something new) starts over
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (type) {
+    document.addEventListener(type, function () { quiet = 0; }, { capture: true, passive: true });
+  });
 
   function nextDelay() {
     var base = document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS;
+    if (quiet >= QUIET_POLLS) { base *= 2; }
     var wait = failures ? Math.min(MAX_BACKOFF_MS, base * Math.pow(2, failures)) : base;
     return wait * (0.9 + Math.random() * 0.2);   // a little jitter so open tabs don't all fire together
   }
@@ -688,7 +694,7 @@
   }
 
   function handle(data) {
-    if (data.unchanged) { version = data.version || version; return; }
+    if (data.unchanged) { version = data.version || version; quiet += 1; return; }
     lastHtml = data.html || {};
     root.setAttribute('data-notif-count', String(data.count || 0));
     root.setAttribute('data-notif-urgent', String(data.urgent || 0));
@@ -703,6 +709,7 @@
     // Something came or went (not just "5 min ago" ticking over): tell the page, so the lists and numbers it shows are refreshed too.
     var changed = items.length !== known.size || items.some(function (i) { return !known.has(i.key); });
     known = new Set(items.map(function (i) { return i.key; }));   // a key that left and comes back counts as new again
+    quiet = changed || fresh.length ? 0 : quiet + 1;               // only the "5 min ago" wording ticked over: still quiet
     if (changed) {
       try { window.dispatchEvent(new CustomEvent('arabela-feed-changed', { detail: { fresh: fresh.length } })); } catch (e) { /* old browser */ }
     }

@@ -9,7 +9,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.functional import SimpleLazyObject
 
 from accounts import terms
-from gowns import deposit, gcash_numbers, late_fee
+from gowns import catalog_memory, deposit, gcash_numbers, late_fee
 from accounts.models import CustomerMessage, UserProfile
 from gowns.models import (
     CustomCategory, Gown, SiteSettings, custom_categories, group_gowns_by_name, hidden_category_names, pick_representative_gown,
@@ -176,6 +176,12 @@ def _build_search_catalog(categories: list[dict] | None = None) -> list[dict]:
     return items
 
 
+def _page_search_catalog(categories: list[dict]) -> list[dict]:
+    """The search list for a customer page: the one kept in memory for a short while (gowns/catalog_memory.py) while it is still right for these
+    categories, else built from the database."""
+    return catalog_memory.remembered(tuple((row["key"], row["label"]) for row in categories), lambda: _build_search_catalog(categories))
+
+
 def _collections_meta(categories: list[dict] | None = None) -> list[dict]:
     return [
         {
@@ -218,17 +224,29 @@ def _category_tile_lists(collections_meta: list[dict]):
     return SimpleLazyObject(tiles), SimpleLazyObject(home_tiles)
 
 
+def _admin_page(request) -> bool:
+    """True while a page of the ADMIN area is being drawn. A mistyped admin address (nothing was found, so no view ran) still gets the customer
+    site's "not found" page, which is drawn with everything, so it is not counted here."""
+    from arabela_system.middleware import is_admin_area
+    return is_admin_area(request.path) and getattr(request, "resolver_match", None) is not None
+
+
 def featured_search_items(request):
     """
     Items for the search overlay "Featured" section.
+
+    The admin pages have no search overlay, category menu or category tiles (they have their own search), and building this list reads every gown
+    from the database, so they are given nothing.
 
     Notes:
     - This project renders product detail pages via `gowns.views.product_detail`
       using a (collection, slug) URL, not a database-backed Product model.
     - We keep this list small and stable to avoid altering UI layout.
     """
+    if _admin_page(request):
+        return {}
     categories = all_categories()  # once per request, shared by the catalog, the menu and the home page
-    catalog = _build_search_catalog(categories)
+    catalog = _page_search_catalog(categories)
     # "Featured" is simply the first few real gowns -- it used to be four invented
     # "<Category> One" entries that led to products nobody could actually rent.
     featured = catalog[:4]
@@ -285,8 +303,8 @@ def unread_messages_total(user):
 
 
 def active_reservations_count(request):
-    """Badge count for the Reservations nav row -- see reservations_with_news_count."""
-    if not request.user.is_authenticated:
+    """Badge count for the Reservations nav row -- see reservations_with_news_count. (Not for the admin pages: no admin page shows it.)"""
+    if _admin_page(request) or not request.user.is_authenticated:
         return {"active_reservations_count": 0}
     return {"active_reservations_count": reservations_with_news_count(request.user)}
 
@@ -304,8 +322,8 @@ def terms_gate(request):
 
 
 def unread_messages_count(request):
-    """Badge count for the Messages nav link -- see unread_messages_total."""
-    if not request.user.is_authenticated:
+    """Badge count for the Messages nav link -- see unread_messages_total. (Not for the admin pages: no admin page shows it.)"""
+    if _admin_page(request) or not request.user.is_authenticated:
         return {"unread_messages_count": 0}
     return {"unread_messages_count": unread_messages_total(request.user)}
 

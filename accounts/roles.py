@@ -100,6 +100,14 @@ def _is_admin(user):
     return bool(user and getattr(user, "is_authenticated", False) and (user.is_staff or user.is_superuser))
 
 
+def profile_of(user):
+    """The account's UserProfile (None when it has none), read once per page visit (gowns/request_memo.py): an admin page asks for it from the
+    header, the menu, the bell and every permission check. Saving a profile makes the visit read it again (UserProfile.save)."""
+    from accounts.models import UserProfile     # imported here so reservations.models can import this module without a cycle
+    from gowns.request_memo import remember
+    return remember(("profile", user.pk), lambda: UserProfile.objects.filter(user=user).first())
+
+
 def granted_permissions(user, profile=_UNSET):
     """The set of sensitive actions this account may do. The owner (and a superuser) may do all of them; a Staff account only the ones
     the owner allowed; an admin account with no profile, a deactivated account and anyone who is not an admin none at all. `profile` lets
@@ -110,7 +118,7 @@ def granted_permissions(user, profile=_UNSET):
         return frozenset(PERMISSION_KEYS)
     from accounts.models import UserProfile      # imported here so reservations.models can import this module without a cycle
     if profile is _UNSET:
-        profile = UserProfile.objects.filter(user=user).first()
+        profile = profile_of(user)
     if profile is None:
         return frozenset()
     if profile.role in (UserProfile.Role.OWNER, UserProfile.Role.MANAGER):

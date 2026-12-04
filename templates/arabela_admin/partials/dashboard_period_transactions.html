@@ -1,0 +1,33 @@
+{% load money_tags %}{# The Dashboard's list of the payments of the chosen dates. Drawn by dashboard.html and, on its own, by the 'By date' buttons (views._dashboard_period_part). #}
+                    {% if transactions %}
+                    <div class="lt-card">
+                      <div class="lt-head">
+                        <div class="db-tx">
+                          <h3 class="lt-title">{{ period_title }}</h3>
+                          <p class="db-tx-sum">{{ transactions.count }} transaction{{ transactions.count|pluralize }}{% if transactions.void %} &middot; {{ transactions.void }} void{% endif %}{% if see_income %} &middot; &#8369;{{ transactions.received }} received &middot; &#8369;{{ transactions.returned }} handed back{% endif %}</p>
+                        </div>
+                        <a href="{{ transactions.url }}" class="qv-all" title="See every payment of these dates">View all <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+                      </div>
+                      {% if transactions.rows %}
+                      <div class="lt-cols" aria-hidden="true"><span>Date</span><span>Type</span><span>Details</span><span>Rental</span><span>Amount</span><span>Status</span></div>
+                      {% for t in transactions.rows %}
+                      <div class="lt-line{% if t.void %} is-void{% endif %}" role="button" tabindex="0" title="Open the receipt" aria-label="Open the receipt {{ t.receipt }} of {{ t.customer }}, {{ t.what }}"
+                        @click="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })" @keydown.enter="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })" @keydown.space.prevent="arabelaReceipt.open({{ t.booking_id }}, { payment: {{ t.id }} })">
+                        <div class="lt-when" data-label="Date"><b>{{ t.day }}</b><span>{{ t.time }}</span></div>
+                        <div class="lt-what" data-label="Type"><b>{{ t.what }}</b>{% if t.purpose %}<span>{{ t.purpose }}</span>{% endif %}</div>
+                        <div class="lt-who" data-label="Details">
+                          <span class="lt-tags"><span class="lt-pill lt-pill--{{ t.method_kind }}">{{ t.method }}</span></span>
+                          <span class="lt-name">{{ t.customer }}</span>
+                          <span class="lt-sub">{{ t.code }}</span>
+                        </div>
+                        <div class="lt-rent" data-label="Rental"><b>{{ t.gown|default:"-" }}</b>{% if t.dates %}<span>{{ t.dates }}</span>{% endif %}</div>
+                        <div class="lt-amt{% if t.is_out %} is-out{% endif %}" data-label="Amount">{% if t.is_out %}&minus;{% else %}+{% endif %}&#8369;{{ t.amount }}</div>
+                        <div class="lt-stat" data-label="Status"><span class="lt-st {% if t.void %}lt-st--void{% else %}lt-st--ok{% endif %}">{{ t.status }}</span></div>
+                      </div>
+                      {% endfor %}
+                      {% if transactions.more %}<div class="qv-foot">Showing the newest {{ transactions.rows|length }}. {{ transactions.more }} more: <a href="{{ transactions.url }}">View all</a></div>{% endif %}
+                      {% else %}
+                      <p class="lt-empty">{% if period.key == "all" %}No payment has been recorded yet.{% else %}No payment in these dates.{% endif %}</p>
+                      {% endif %}
+                    </div>
+                    {% endif %}

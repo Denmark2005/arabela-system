@@ -1,0 +1,17 @@
+{% load money_tags %}{# The Dashboard's Rental Income and Reservations boxes of the chosen dates. Drawn by dashboard.html and, on its own, by the 'By date' buttons (views._dashboard_period_part). #}
+                    {% if period.error %}
+                    <p class="db-card db-none">Pick a From date and a To date above, then press Show.</p>
+                    {% else %}
+                    {% if income %}
+                    <a href="{{ income.url }}" class="db-card db-money" title="The gown rental paid in these dates (security deposits are not income) - opens Payments sorted by it">
+                      <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9-1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V7h2z"/></svg></span><span class="db-money-title">Rental Income</span><span class="ov-tag">{{ period_tag }}</span></span>
+                      <span class="db-money-num">{{ income.amount|signed_peso }}</span>
+                    </a>
+                    {% endif %}
+                    {% if period_bookings %}
+                    <a href="{{ period_bookings.url }}" class="db-card db-money" title="Bookings with their first pick-up in these dates - opens All Bookings">
+                      <span class="db-money-head"><span class="ov-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V9h14v10z"/></svg></span><span class="db-money-title">Reservations</span><span class="ov-tag">{{ period_tag }}</span></span>
+                      <span class="db-money-num db-money-count">{{ period_bookings.count }}</span>
+                    </a>
+                    {% endif %}
+                    {% endif %}

@@ -74,6 +74,11 @@ class UserProfile(models.Model):
         profile = getattr(user, 'profile', None)
         return (profile.display_name if profile else '') or user.get_full_name() or user.get_username()
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        from gowns.request_memo import forget      # a page visit reads this account's profile once (accounts.roles.profile_of); not after a save
+        forget(('profile', self.user_id))
+
     def __str__(self):
         return f'Profile<{self.user.email}>'
 

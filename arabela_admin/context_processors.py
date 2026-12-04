@@ -3,7 +3,7 @@ import os
 from django.conf import settings
 
 from accounts.models import UserProfile
-from accounts.roles import PERMISSION_KEYS, granted_permissions
+from accounts.roles import PERMISSION_KEYS, granted_permissions, profile_of
 from arabela_admin import notifications
 
 
@@ -79,7 +79,7 @@ def admin_user(request):
         return blank
 
     full_name = f"{user.first_name} {user.last_name}".strip()
-    profile = UserProfile.objects.filter(user=user).first()
+    profile = profile_of(user)
     pos_x = profile.avatar_position_x if profile else 50
     pos_y = profile.avatar_position_y if profile else 50
 
