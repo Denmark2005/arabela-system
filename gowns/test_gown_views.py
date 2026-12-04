@@ -17,7 +17,8 @@ from django.urls import reverse
 from PIL import Image, ImageDraw
 
 from gowns import design_details, photos, view_fit
-from gowns.management.commands.add_gown_views import BALL_GOWNS, BY_THE_DRESS, KIDS_GOWNS, MOTHER_GOWNS, SUITS
+from gowns.management.commands.add_filipiniana import FILIPINIANAS as ADDED_FILIPINIANAS
+from gowns.management.commands.add_gown_views import BALL_GOWNS, BY_THE_DRESS, FILIPINIANAS, KIDS_GOWNS, MOTHER_GOWNS, SUITS
 from gowns.management.commands.add_kids_gowns import KIDS_GOWNS as ADDED_KIDS_GOWNS
 from gowns.models import Gown
 
@@ -362,7 +363,7 @@ class AddGownViewsCommandTests(TestCase):
     def test_mother_gowns_follow_the_order_of_their_names_and_three_are_matched_by_the_dress(self):
         self.assertEqual(len(MOTHER_GOWNS), 30)
         self.assertEqual(list(MOTHER_GOWNS), sorted(MOTHER_GOWNS))
-        self.assertTrue(set(BY_THE_DRESS) <= set(MOTHER_GOWNS))
+        self.assertTrue(set(BY_THE_DRESS) <= set(MOTHER_GOWNS) | set(FILIPINIANAS))
         self.assertEqual((MOTHER_GOWNS[0], MOTHER_GOWNS[25], MOTHER_GOWNS[29]),
                          ("Beige Mother Gown 1", "Rose Gold Mother Gown 2", "Silver Mother Gown 4"))
         front = default_storage.url(default_storage.save("gown_photos/mother.jpg", ContentFile(FRONT)))
@@ -402,6 +403,30 @@ class AddGownViewsCommandTests(TestCase):
         unit = Gown.objects.get(name="Pink Ball Gown Tulle 3")
         self.assertEqual(unit.side_photo_url, "")
         self.assertTrue(unit.back_photo_url)
+        self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
+
+    def test_filipinianas_follow_the_numbering_of_their_pictures_and_two_stands_are_matched_by_the_dress(self):
+        self.assertEqual(len(FILIPINIANAS), 30)
+        self.assertEqual((FILIPINIANAS[0], FILIPINIANAS[9], FILIPINIANAS[12], FILIPINIANAS[14], FILIPINIANAS[29]),
+                         ("Beige Filipiniana 1", "Black and Beige Filipiniana 1", "Black Filipiniana 1", "Black Filipiniana 3", "Silver Filipiniana 2"))
+        self.assertEqual(sorted(FILIPINIANAS), sorted(row[0] for row in ADDED_FILIPINIANAS))    # the same names the catalog was built with
+        front = default_storage.url(default_storage.save("gown_photos/filipiniana.jpg", ContentFile(FRONT)))
+        names = ("Beige Filipiniana 1", "Black Filipiniana 3")
+        for number, name in enumerate(names, start=1):
+            gown(name, number=number, category=Gown.Category.FILIPINIANA, front=front)
+            stem = f"Filipiniana_{FILIPINIANAS.index(name) + 1:02d}"
+            folder = Path(self.folder.name) / stem
+            folder.mkdir()
+            for view in ("Side", "Back"):
+                (folder / f"{stem}_{view}.png").write_bytes(picture((400, 700), (120, 40, 280, 690), fmt="PNG"))
+        out = StringIO()
+        with patch("gowns.view_fit.fit_to_front", wraps=view_fit.fit_to_front) as fit:
+            call_command("add_gown_views", "--filipiniana", f"--folder={self.folder.name}", *(f"--design={n}" for n in names), stdout=out)
+        self.assertIn("2 filipiniana design(s) got side/back photos", out.getvalue())
+        spans = [call.args[2] for call in fit.call_args_list]
+        self.assertEqual(spans, [None, None, BY_THE_DRESS["Black Filipiniana 3"]["side"], BY_THE_DRESS["Black Filipiniana 3"]["back"]])
+        for unit in Gown.objects.filter(category=Gown.Category.FILIPINIANA):
+            self.assertTrue(unit.side_photo_url and unit.back_photo_url, unit.name)
         self.assertEqual(self.urls(), [("", ""), ("", "")])                                                 # the suit was left alone
 
     def test_kids_gowns_follow_the_numbering_of_their_pictures_and_fill_every_size(self):

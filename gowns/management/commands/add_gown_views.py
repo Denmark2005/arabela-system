@@ -3,9 +3,10 @@ python live.py add_gown_views --wedding
 python live.py add_gown_views --mother
 python live.py add_gown_views --ball
 python live.py add_gown_views --kids
+python live.py add_gown_views --filipiniana
 
-Gives gowns their side and back photos: the suits, or with --wedding / --mother / --ball / --kids the wedding, mother, ball or kids gowns. For each
-design it takes the two pictures from that set's folder, matches them to the design's front photo (the same height on a white picture of the same
+Gives gowns their side and back photos: the suits, or with --wedding / --mother / --ball / --kids / --filipiniana the wedding, mother, ball or
+kids gowns or the filipinianas. For each design it takes the two pictures from that set's folder, matches them to the design's front photo (the same height on a white picture of the same
 size, gowns/view_fit.py), uploads them and sets them on every size of the design. The front photo is never changed. A design that already has a
 view keeps it (--replace uploads it again).
 
@@ -13,6 +14,7 @@ view keeps it (--replace uploads it again).
     --mother          the mother gowns instead of the suits
     --ball            the ball gowns (Ball Gown Tulle) instead of the suits
     --kids            the kids gowns instead of the suits
+    --filipiniana     the filipinianas instead of the suits
     --design NAME     only this design (can be repeated); without it, the whole set
     --dry-run         report what would happen: nothing is uploaded or saved
     --preview FOLDER  also write the matched pictures there, to look at them
@@ -24,7 +26,9 @@ view keeps it (--replace uploads it again).
                       names (01 is Beige Ball Gown Tulle 1, 50 is Yellow and Black Ball Gown Tulle 1); each folder has a name.txt.
                       Kids gowns: Downloads\\Arabela Kids Gowns\\views, one Kids_Gown_NN folder per gown, numbered like the pictures
                       received (colour by colour, "Pink and ..." before the plain pinks: 01 is Blue Kids Gown 1, 12 is Pink Kids
-                      Gown 1, 33 is Yellow Kids Gown 2)."""
+                      Gown 1, 33 is Yellow Kids Gown 2).
+                      Filipinianas: Downloads\\Arabela Filipiniana\\views, one Filipiniana_NN folder per design, numbered the same way
+                      (01 is Beige Filipiniana 1, 13 is Black Filipiniana 1, 30 is Silver Filipiniana 2)."""
 from pathlib import Path
 from typing import NamedTuple
 
@@ -57,6 +61,9 @@ BALL_GOWNS = tuple(f"{colour} Ball Gown Tulle {number}" for colour, count in (
 KIDS_GOWNS = tuple(f"{colour} Kids Gown {number}" for colour, count in (
     ("Blue", 3), ("Lavender", 3), ("Maroon", 1), ("Mint Green", 1), ("Peach", 1), ("Pink and Blue", 1), ("Pink and Violet", 1), ("Pink", 10),
     ("Purple", 3), ("Red", 3), ("Rose Gold", 1), ("Rose", 1), ("Violet", 1), ("White", 1), ("Yellow", 2)) for number in range(1, count + 1))
+FILIPINIANAS = tuple(f"{colour} Filipiniana {number}" for colour, count in (
+    ("Beige", 9), ("Black and Beige", 1), ("Black and Purple", 1), ("Black and White", 1), ("Black", 3), ("Blue", 1), ("Cream", 2), ("Gold", 1),
+    ("Gray", 1), ("Multicolored", 1), ("Navy Blue", 1), ("Peach", 1), ("Pink", 4), ("Red", 1), ("Silver", 2)) for number in range(1, count + 1))
 # These pictures show a mannequin head or a stand in one view and not in the front, so matching the whole figure would shrink the dress. They are
 # matched by where the dress starts and ends instead (view_fit.fit_to_front, spans): ((front top, bottom), (view top, bottom)), as shares of
 # each picture's height, read off these designs' present photos.
@@ -64,6 +71,10 @@ BY_THE_DRESS = {
     "Champagne Mother Gown 1": {"side": ((0.277, 0.877), (0.299, 0.872)), "back": ((0.277, 0.877), (0.264, 0.855))},
     "Champagne Mother Gown 3": {"side": ((0.195, 0.878), (0.108, 0.825)), "back": ((0.195, 0.878), (0.097, 0.856))},
     "Rose Gold Mother Gown 2": {"side": ((0.21, 0.985), (0.21, 0.985)), "back": ((0.21, 0.985), (0.21, 0.985))},
+    # Filipinianas: 3's front hangs on a short bare torso that its views don't copy exactly; 7 and 15 show a stand below the dress on the front.
+    "Beige Filipiniana 3": {"side": ((0.198, 0.83), (0.232, 0.695)), "back": ((0.198, 0.83), (0.238, 0.695))},
+    "Beige Filipiniana 7": {"side": ((0.131, 0.83), (0.117, 0.881)), "back": ((0.131, 0.83), (0.118, 0.885))},
+    "Black Filipiniana 3": {"side": ((0.129, 0.853), (0.124, 0.867)), "back": ((0.129, 0.853), (0.123, 0.869))},
 }
 EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 
@@ -86,6 +97,8 @@ BALL_SET = PictureSet(Gown.Category.BALL_GOWN_TULLE, BALL_GOWNS, "Ball_Gown", Pa
                       "ball gown", False)
 KIDS_SET = PictureSet(Gown.Category.KIDS_GOWN, KIDS_GOWNS, "Kids_Gown", Path.home() / "Downloads" / "Arabela Kids Gowns" / "views",
                       "kids gown", False)
+FILIPINIANA_SET = PictureSet(Gown.Category.FILIPINIANA, FILIPINIANAS, "Filipiniana",
+                             Path.home() / "Downloads" / "Arabela Filipiniana" / "views", "filipiniana", False)
 
 
 def _shape(data):
@@ -95,7 +108,7 @@ def _shape(data):
 
 
 class Command(BaseCommand):
-    help = "Uploads the suits' (or the wedding, mother, ball or kids gowns') side and back photos, matched to each front photo."
+    help = "Uploads the side and back photos of the suits (or another category), matched to each front photo."
 
     def add_arguments(self, parser):
         which = parser.add_mutually_exclusive_group()
@@ -103,6 +116,7 @@ class Command(BaseCommand):
         which.add_argument("--mother", action="store_true")
         which.add_argument("--ball", action="store_true")
         which.add_argument("--kids", action="store_true")
+        which.add_argument("--filipiniana", action="store_true")
         parser.add_argument("--folder")
         parser.add_argument("--design", action="append", default=[])
         parser.add_argument("--dry-run", action="store_true")
@@ -110,8 +124,8 @@ class Command(BaseCommand):
         parser.add_argument("--preview")
 
     def handle(self, *args, **options):
-        pictures = next((chosen for flag, chosen in (("wedding", WEDDING_SET), ("mother", MOTHER_SET), ("ball", BALL_SET), ("kids", KIDS_SET))
-                         if options[flag]), SUIT_SET)
+        sets = (("wedding", WEDDING_SET), ("mother", MOTHER_SET), ("ball", BALL_SET), ("kids", KIDS_SET), ("filipiniana", FILIPINIANA_SET))
+        pictures = next((chosen for flag, chosen in sets if options[flag]), SUIT_SET)
         folder = Path(options["folder"] or pictures.folder)
         if not folder.is_dir():
             raise CommandError(f"There is no folder {folder}. Point --folder at the folder holding {pictures.prefix}_01 ... "
