@@ -263,6 +263,7 @@ class PageTests(Base):
             page = self.owner_client.get(reverse("arabela_admin:id_checks")).content.decode()
         self.assertIn("not required</strong>", page)
         self.assertIn("ID verification is not set up", page)
+        self.assertIn('idc-pill idc-pill--off">Didit not set up', page)                         # the one pill that stays: a warning when ID checks online cannot work
 
     def test_the_rule_is_a_few_short_pills_with_the_long_explanation_behind_a_question_mark(self):
         import re
@@ -271,8 +272,9 @@ class PageTests(Base):
         popup = re.search(r'<div class="ht-tip-pop">(.*)$', rule, re.S).group(1)
         visible = re.sub(r"<[^>]+>", " ", rule.replace(popup, ""))                       # what is printed on the page all the time
         self.assertLess(len(" ".join(visible.split())), 100)
-        for words in ("ID required", "Didit test mode", "Only you see the pictures"):
-            self.assertIn(words, visible)
+        self.assertIn("ID required", visible)
+        for words in ("Didit test mode", "Didit live", "Only you see the pictures"):
+            self.assertNotIn(words, visible)                                               # no pill for the mode or for who sees the pictures
         for words in ("A verified ID counts for 365 days", "deleted 30 days after the customer's last return", "the selfie is never kept"):
             self.assertIn(words, popup)                                                    # the long explanation opens on demand
             self.assertNotIn(words, visible)

@@ -1276,11 +1276,10 @@
 </div>
 </div>
             <!-- Breadcrumb End -->
-            <!-- How ID checks are set up, in short pills (the long explanation opens behind the "?"). -->
+            <!-- How ID checks are set up: one short pill (a warning pill only when Didit is not set up); the long explanation opens behind the "?". -->
             <div class="idc-rule" role="group" aria-label="How ID checks are set up">
               <span class="idc-pill idc-pill--{% if setting_on %}on{% else %}off{% endif %}">{% if setting_on %}ID required{% else %}ID not required{% endif %}</span>
-              <span class="idc-pill{% if didit_on and didit_test %} idc-pill--test{% endif %}">{% if not didit_on %}Didit not set up{% elif didit_test %}Didit test mode{% else %}Didit live{% endif %}</span>
-              <span class="idc-pill">Only you see the pictures</span>
+              {% if not didit_on %}<span class="idc-pill idc-pill--off">Didit not set up</span>{% endif %}
               <details class="ht-tip"><summary aria-label="About ID checks" title="About ID checks">?</summary><div class="ht-tip-pop">
                 <p>{% if setting_on %}A valid ID is <strong>required</strong> before a customer pays online and before a walk-in booking is saved.{% else %}A valid ID is <strong>not required</strong> right now (switched off in Edit Profile).{% endif %}</p>
                 <p>A verified ID counts for {{ valid_days }} days. The pictures of the ID are deleted {{ keep_days }} days after the customer's last return, or 12 hours after a walk-in's check if no booking was made; the selfie is never kept.</p>
