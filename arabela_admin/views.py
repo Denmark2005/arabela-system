@@ -41,7 +41,7 @@ from accounts.roles import (
     parse_permissions, permission_message, profile_of, staff_display_name,
 )
 from accounts.services import CANCELLATION_FLAG_THRESHOLD, clear_proof_block, record_rejected_proof
-from arabela_admin import active_booking_view, audit_describe, booking_summary, dashboard_money, gown_inventory, gown_photo, gown_return, rental_history, rental_report
+from arabela_admin import active_booking_view, audit_describe, booking_summary, dashboard_money, gown_inventory, gown_photo, gown_return, release_log, rental_history, rental_report
 from arabela_admin.date_request_views import request_row as date_request_row
 from gowns import availability, deposit, design_details, gcash_numbers, view_fit
 from gowns import photos as gown_photos
@@ -3891,7 +3891,9 @@ def gown_block_delete_view(request, block_id):
         block = GownUnavailability.objects.get(id=block_id)
     except GownUnavailability.DoesNotExist:
         return JsonResponse({"error": "Blocked range not found"}, status=404)
-    block.delete()
+    with transaction.atomic():
+        block.delete()
+        release_log.record(block, request.user)             # what it was and who released it (Gown Monitoring's Released list); never stops the release
     return JsonResponse({"success": True})
 
 

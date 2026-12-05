@@ -7,7 +7,11 @@
                  READY        staff marked it (the customer with a website account is told, once per pick-up day)
   For return   the gowns still to come back: OVERDUE ones (on every date) and the ones DUE on those days.
   Blocked      what a customer can't be given: gowns needing repair, Out-of-Stock or not returned, and the date blocks covering those days (the rest
-               days added after every rental, and blocks staff add). "Coming up" lists the blocks that start later.
+               days added after every rental, and blocks staff add). "Coming up" lists the blocks that start later, and "Released" the blocks staff gave back
+               (gowns.ReleasedBlock, written by the Release button: arabela_admin/release_log.py).
+
+The days: Today, Tomorrow, Next 3 days, All, or Custom dates (any two days, past ones too). Every list is asked for a start and an end day, so All is just a
+very wide range (ALL_FIRST to ALL_LAST) and the old days run the very same queries as before.
 
 What the page changes: the "ready" mark; blocking and releasing dates (the same endpoints and rules as Gown Catalog); and putting a gown back once it is
 repaired or available again. Pick-ups, returns and money are recorded in Active Reservations (each line links to its booking), where the condition,
@@ -18,7 +22,7 @@ from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
@@ -31,17 +35,22 @@ from accounts.audit import audited
 from accounts.models import CustomerMessage
 from accounts.roles import staff_display_name
 from arabela_admin import audit_describe, gown_photo
-from gowns.models import TAG_COLOR_HEX, Gown, GownUnavailability, SiteSettings
+from gowns.models import TAG_COLOR_HEX, Gown, GownUnavailability, ReleasedBlock, SiteSettings
 from gowns.photos import sized
 from reservations import pickup_rules, reminders
 from reservations.models import NotReturnedReport, Reservation, ReservationItem
 
+from .rental_report import FIRST_YEAR, LAST_YEAR, MISSING_DATES, WRONG_ORDER
 from .views import (_NON_RENTAL_STATUSES, _OUT_STAGES, _SCHEDULED_STATUSES, _days_late, _is_admin_staff, _item_gown_tag, _require_admin_staff)
 
 STAGE = ReservationItem.Stage
 NEXT_DAYS = 3                  # "Next 3 days" = today and the two days after it
 READY_AHEAD_DAYS = 2           # a gown can be marked ready on its pick-up day or up to 2 days before (earlier it could still go out to someone else)
-MAX_DAYS_AHEAD = 366 * 3       # a date typed or linked further ahead than this shows today instead
+MAX_DAYS_AHEAD = 366 * 3       # a single ?date= typed or linked further ahead than this shows today instead
+ALL_DAYS, CUSTOM_DAYS = "all", "custom"
+ALL_FIRST, ALL_LAST = date(FIRST_YEAR, 1, 1), date(LAST_YEAR, 12, 31)      # "All" is these two days: wider than any booking, so every query keeps its start and end
+MAX_ENDED = 200                # a view that reaches back lists this many finished blocks at most (the newest): every rental leaves one behind
+MAX_RELEASED = 200             # and this many released ones (the latest releases)
 THUMB_WIDTH = 200
 PICKUP_HOURS = "1:00 PM to 7:00 PM only"
 PREPARE, PROBLEM, READY = "prepare", "problem", "ready"
@@ -85,14 +94,26 @@ def _day_word(day, today):
     return _short(day, today)
 
 
+def _typed_day(text):
+    """A day typed in a From / To box, or None. Years 2000 to 2100 only: a slip such as 0202 is not a date anyone means."""
+    try:
+        day = date.fromisoformat(str(text or "").strip()[:10])
+    except ValueError:
+        return None
+    return day if FIRST_YEAR <= day.year <= LAST_YEAR else None
+
+
 def selection_for(params, today):
-    """The days the page shows, from the address: ?date=YYYY-MM-DD (one exact day), or ?when=tomorrow / next3; nothing means today. A date that is wrong, in
-    the past or years away shows today, so a typed or old link can never break the page.
-    Returns {"mode": today|tomorrow|next3|date, "start", "end", "label", "words" (for "nothing ..." sentences), "query" (to keep it in links)}."""
+    """The days the page shows, from the address: ?date=YYYY-MM-DD (one exact day), ?when=tomorrow / next3 / all, or ?when=custom&from=&to= (any two days,
+    past ones too); nothing means today. A ?date= that is wrong, in the past or years away shows today, and so do Custom dates that are missing or in the wrong
+    order (the reason comes back in "error"), so a typed or old link can never break the page.
+    Returns {"mode": today|tomorrow|next3|date|all|custom, "start", "end", "label", "words" (for "nothing ..." sentences), "query" (to keep it in links),
+    "back" (the days reach back before today), "error", "typed_from" / "typed_to" (what the From / To boxes show)}."""
     raw = (params.get("date") or "").strip()
     when = (params.get("when") or "").strip()
     tomorrow = today + timedelta(days=1)
     mode, start, end = "today", today, today
+    error, typed_from, typed_to = "", "", ""
     if raw:
         try:
             day = date.fromisoformat(raw)
@@ -105,21 +126,45 @@ def selection_for(params, today):
         mode, start, end = "tomorrow", tomorrow, tomorrow
     elif when == "next3":
         mode, start, end = "next3", today, today + timedelta(days=NEXT_DAYS - 1)
+    elif when == ALL_DAYS:
+        mode, start, end = ALL_DAYS, ALL_FIRST, ALL_LAST
+    elif when == CUSTOM_DAYS:
+        typed_from, typed_to = (params.get("from") or "").strip()[:10], (params.get("to") or "").strip()[:10]
+        first, last = _typed_day(typed_from), _typed_day(typed_to)
+        if first is None or last is None:
+            error = MISSING_DATES
+            typed_from, typed_to = first.isoformat() if first else "", last.isoformat() if last else ""
+        elif last < first:
+            error = WRONG_ORDER
+            typed_from, typed_to = first.isoformat(), last.isoformat()
+        else:
+            mode, start, end = CUSTOM_DAYS, first, last
+    if mode in (CUSTOM_DAYS, "date"):
+        typed_from, typed_to = start.isoformat(), end.isoformat()
     if mode == "next3":
         label, words, query = f"Next {NEXT_DAYS} days · {_short(start, today)} – {_short(end, today)}", f"in the next {NEXT_DAYS} days", {"when": "next3"}
     elif mode == "tomorrow":
         label, words, query = f"Tomorrow · {_long(start)}", "tomorrow", {"when": "tomorrow"}
     elif mode == "date":
         label, words, query = _long(start), f"on {_short(start, today)}", {"date": start.isoformat()}
+    elif mode == ALL_DAYS:
+        label, words, query = "All dates", "on any date", {"when": ALL_DAYS}
+    elif mode == CUSTOM_DAYS:
+        query = {"when": CUSTOM_DAYS, "from": start.isoformat(), "to": end.isoformat()}
+        if start == end:
+            label, words = _long(start), f"on {_short(start, today)}"
+        else:
+            label, words = f"Custom dates · {_span(start, end, today)}", f"from {_short(start, today)} to {_short(end, today)}"
     else:
         label, words, query = f"Today · {_long(start)}", "today", {}
-    return {"mode": mode, "start": start, "end": end, "label": label, "words": words, "query": query}
+    return {"mode": mode, "start": start, "end": end, "label": label, "words": words, "query": query,
+            "back": start < today, "error": error, "typed_from": typed_from, "typed_to": typed_to}
 
 
 def page_url(tab="prepare", query=None, show="now"):
     params = {} if tab == "prepare" else {"tab": tab}
-    if tab == "blocked" and show == "soon":
-        params["show"] = "soon"
+    if tab == "blocked" and show in ("soon", "released"):
+        params["show"] = show
     params |= query or {}
     return reverse("arabela_admin:gown_monitoring") + (("?" + urlencode(params)) if params else "")
 
@@ -230,8 +275,10 @@ def prepare_rows(selection, today, tag_colors):
             "date_note": f"{_days(late_days)} late" if late_days > 0 else "",                         # in red under the pick-up date
             "date_is_today": item.rental_date == today,
             "event_text": _short(item.effective_event_date, today),
-            "can_ready": status == PREPARE and today >= mark_from,
+            # a pick-up from a past day whose return date has passed can't be marked ready (the server refuses it): the list says so instead of offering it
+            "can_ready": status == PREPARE and today >= mark_from and item.return_date >= today,
             "ready_from": "" if status != PREPARE or today >= mark_from else _short(mark_from, today),
+            "closed": item.return_date < today,
             "told": item.ready_told_for == item.rental_date and item.reservation.customer_id is not None,
         })
         rows.append(row)
@@ -282,8 +329,10 @@ def _unbroken_span(first, last, today):
 
 
 def _timing(block, today):
-    """('5 days', 'Starts in 3 days'): how long the block is, and when it starts or ends."""
-    if block.start_date > today:
+    """('5 days', 'Starts in 3 days'): how long the block is, and when it starts or ends ('Ended Nov 5' once it is over)."""
+    if block.end_date < today:
+        when = "Ended yesterday" if (today - block.end_date).days == 1 else f"Ended {_short(block.end_date, today)}"
+    elif block.start_date > today:
         ahead = (block.start_date - today).days
         when = "Starts tomorrow" if ahead == 1 else f"Starts in {_days(ahead)}"
     else:
@@ -306,7 +355,7 @@ def _gown_line(gown, tag_colors):
         # filled in by the caller: where it comes from, and what can be done about it
         "customer": "", "phone": "", "booking": "", "booking_url": "", "booking_title": "Open this booking", "from_title": "", "from_sub": "",
         "date_text": "", "date_shown": "", "date_sub": "", "date_when": "", "detail": "", "release_url": "", "preview_url": "", "release_range": "", "reason": "",
-        "back_url": "", "back_action": "",
+        "back_url": "", "back_action": "", "ended": False,
     }
 
 
@@ -340,13 +389,15 @@ def _block_row(block, today, tag_colors):
     row = _gown_line(block.gown, tag_colors)
     span = _span(block.start_date, block.end_date, today)
     length, when = _timing(block, today)
+    ended = block.end_date < today                  # only a view that reaches back lists these: nothing is left to release, and the newest come first
     row.update({
         "key": f"block-{block.id}", "kind": kind, "status_word": KIND_WORDS[kind], "date_text": span, "date_sub": length, "date_when": when,
         "date_shown": _unbroken_span(block.start_date, block.end_date, today),
-        "reason": "Rest days" if kind == REST else block.get_reason_display(), "release_range": span,
-        "release_url": reverse("arabela_admin:gown_block_delete", args=[block.id]),
-        "preview_url": reverse("arabela_admin:gown_block_release_preview", args=[block.id]),
-        "sort": (KIND_ORDER[kind], block.end_date.toordinal(), block.gown.gown_id, block.id),
+        "reason": "Rest days" if kind == REST else block.get_reason_display(), "release_range": span, "ended": ended,
+        "release_url": "" if ended else reverse("arabela_admin:gown_block_delete", args=[block.id]),
+        "preview_url": "" if ended else reverse("arabela_admin:gown_block_release_preview", args=[block.id]),
+        "sort": ((KIND_ORDER[kind], -block.end_date.toordinal(), block.gown.gown_id, block.id) if ended
+                 else (KIND_ORDER[kind], block.end_date.toordinal(), block.gown.gown_id, block.id)),
     })
     item = block.auto_for_item if block.auto_for_item_id else None
     if item is not None:                       # added by the system for a booking: its own note is for the records, not for this line
@@ -413,17 +464,71 @@ def _already_back(day):
     return Q(reason=GownUnavailability.Reason.COOLDOWN, auto_for_item__stage=STAGE.RETURNED, auto_for_item__returned_on__lte=day)
 
 
+def _in_range(selection, blocks):
+    """The blocks of `blocks` that touch the chosen days (the rest days of a gown already back count from the day it came back)."""
+    start, end = selection["start"], selection["end"]
+    return blocks.filter(Q(start_date__lte=end) | _already_back(end), end_date__gte=start)
+
+
+def _newest_ended(found, selection, today):
+    """Finished blocks pile up (every rental leaves one), so a view that reaches back lists the newest MAX_ENDED of them, and every block that is not
+    finished. `found` is the blocks of those days."""
+    edge = list(_in_range(selection, GownUnavailability.objects).filter(end_date__lt=today)
+                .order_by("-end_date", "-id").values_list("end_date", "id")[MAX_ENDED - 1:MAX_ENDED])
+    if not edge:
+        return found
+    last_day, last_id = edge[0]
+    return found.filter(Q(end_date__gte=today) | Q(end_date__gt=last_day) | Q(end_date=last_day, id__gte=last_id))
+
+
 def blocked_rows(selection, today, tag_colors):
     """What a customer can't be given on the chosen days: gowns needing repair, Out-of-Stock or not returned, the date blocks covering any of those
     days, and the rest days of gowns already back. A gown that is off the website has its rest days left out (they change nothing while it is off);
-    one marked Needs Repair that can still be booked keeps showing them."""
-    state = _state_rows(today, tag_colors)
+    one marked Needs Repair that can still be booked keeps showing them. Days that are all in the past show the blocks of those days only: the gowns
+    off for a reason with no end date are today's news."""
+    state = [] if selection["end"] < today else _state_rows(today, tag_colors)
     off = {row["gown_id"] for row in state if row["off_the_website"]}
-    start, end = selection["start"], selection["end"]
-    found = _blocks().filter(Q(start_date__lte=end) | _already_back(end), end_date__gte=start)
+    found = _in_range(selection, _blocks())
+    if selection["start"] < today:
+        found = _newest_ended(found, selection, today)
     dated = [_block_row(block, today, tag_colors) for block in found
              if not (block.reason == GownUnavailability.Reason.COOLDOWN and block.gown_id in off)]
-    return sorted(state + dated, key=lambda row: row["sort"])
+    return sorted(state + dated, key=lambda row: (row["ended"], row["sort"]))
+
+
+def _released_row(record, today, tag_colors):
+    """One released block: what it was, for which days, and who gave the days back and when."""
+    kind = REASON_KIND.get(record.reason, OTHER)
+    row = _gown_line(record.gown, tag_colors)
+    when = timezone.localtime(record.released_at)
+    clock = when.strftime("%I:%M %p").lstrip("0")
+    row.update({
+        "key": f"released-{record.id}", "kind": "released", "status_word": "Released",
+        "date_text": _span(record.start_date, record.end_date, today), "date_shown": _unbroken_span(record.start_date, record.end_date, today),
+        "date_sub": _days((record.end_date - record.start_date).days + 1), "date_when": f"{_day_word(when.date(), today)}, {clock}",
+        "reason": "Rest days" if kind == REST else record.get_reason_display(),
+        "detail": " · ".join(part for part in (KIND_WORDS[kind], f"by {record.released_by_name}" if record.released_by_name else "", record.note) if part),
+        "sort": (0, 0, "", 0),
+    })
+    if record.booking_reference:
+        row.update({"from_title": "Rest days after a rental", "from_sub": record.booking_reference,
+                    "booking_url": f"{reverse('arabela_admin:reservation_records')}?{urlencode({'search': record.booking_reference})}"})
+    else:
+        added = timezone.localtime(record.blocked_at).date() if record.blocked_at else None
+        row.update({"from_title": "Added by staff", "from_sub": f"on {_short(added, today)}" if added else ""})
+    return row
+
+
+def released_rows(selection, today, tag_colors):
+    """The blocks staff released that touched the chosen days, the latest release first. A released block is gone from the lists above; this keeps what it
+    was. It reads nothing (and the page works as before) while the table is missing, until `migrate` has been run."""
+    try:
+        with transaction.atomic():
+            found = list(ReleasedBlock.objects.select_related("gown")
+                         .filter(start_date__lte=selection["end"], end_date__gte=selection["start"]).order_by("-released_at", "-id")[:MAX_RELEASED])
+    except DatabaseError:
+        return []
+    return [_released_row(record, today, tag_colors) for record in found]
 
 
 def _coming_up(selection):
@@ -454,30 +559,38 @@ def gown_monitoring_view(request):
     selection = selection_for(request.GET, today)
     tab = request.GET.get("tab")
     tab = tab if tab in ("return", "blocked") else "prepare"
-    show = "soon" if tab == "blocked" and request.GET.get("show") == "soon" else "now"
+    asked_show = request.GET.get("show")
+    show = asked_show if tab == "blocked" and asked_show in ("soon", "released") else "now"
     tag_colors = SiteSettings.load().tag_colors()
     prepare = prepare_rows(selection, today, tag_colors)
     returns = return_rows(selection, today, tag_colors)
     blocked = blocked_rows(selection, today, tag_colors)
-    # All four lists are drawn into the page, which switches between them itself (no reload). The one asked for comes first.
+    # All five lists are drawn into the page, which switches between them itself (no reload). The one asked for comes first.
     soon = coming_up_rows(selection, today, tag_colors)
-    view = "soon" if show == "soon" else tab
-    lists = {"prepare": prepare, "return": returns, "blocked": blocked, "soon": soon}
+    released = released_rows(selection, today, tag_colors)
+    view = show if show in ("soon", "released") else tab
+    lists = {"prepare": prepare, "return": returns, "blocked": blocked, "soon": soon, "released": released}
     rows = lists[view]
-    panels = [{"key": key, "rows": lists[key], "blocked": key in ("blocked", "soon")} for key in sorted(lists, key=lambda key: key != view)]
+    panels = [{"key": key, "rows": lists[key], "blocked": key in ("blocked", "soon", "released")} for key in sorted(lists, key=lambda key: key != view)]
     tally = _tally_kinds(blocked)
     return render(request, "arabela_admin/gown-monitoring.html", {
         "page": "gown-monitoring", "tab": tab, "show": show, "selection": selection, "rows": rows, "view": view, "panels": panels,
         "prepare_count": len(prepare), "prepare_tally": _tally(prepare, PROBLEM, PREPARE, READY),
         "return_count": len(returns), "return_tally": _tally(returns, LATE, DUE),
         "blocked_count": len(blocked), "blocked_tally": tally,
-        "soon_count": len(soon),
+        "soon_count": len(soon), "released_count": len(released),
+        # a list that reached its limit says so (a view that reaches back can hold years of finished blocks)
+        "ended_capped": sum(1 for row in blocked if row["ended"]) >= MAX_ENDED, "released_capped": len(released) >= MAX_RELEASED,
+        "max_ended": MAX_ENDED, "max_released": MAX_RELEASED,
         "prepare_url": page_url("prepare", selection["query"]), "return_url": page_url("return", selection["query"]),
         "blocked_url": page_url("blocked", selection["query"]), "soon_url": page_url("blocked", selection["query"], "soon"),
+        "released_url": page_url("blocked", selection["query"], "released"),
         "today_url": page_url(tab, None, show), "tomorrow_url": page_url(tab, {"when": "tomorrow"}, show),
-        "next_url": page_url(tab, {"when": "next3"}, show),
+        "next_url": page_url(tab, {"when": "next3"}, show), "all_url": page_url(tab, {"when": ALL_DAYS}, show),
         "date_value": "" if selection["mode"] == "next3" else selection["start"].isoformat(),
         "today_iso": today.isoformat(), "last_iso": (today + timedelta(days=MAX_DAYS_AHEAD)).isoformat(),
+        "first_day_iso": ALL_FIRST.isoformat(), "last_day_iso": ALL_LAST.isoformat(),
+        "custom_open": selection["mode"] in (CUSTOM_DAYS, "date") or bool(selection["error"]),
         "next_days": NEXT_DAYS, "ready_ahead_days": READY_AHEAD_DAYS, "pickup_hours": PICKUP_HOURS,
         # Rest days are added by the system after a rental; staff never pick that reason (the same list as Gown Catalog).
         "block_reasons": [r for r in GownUnavailability.Reason.values if r != GownUnavailability.Reason.COOLDOWN],

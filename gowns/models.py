@@ -525,6 +525,34 @@ class GownUnavailability(models.Model):
         return self.start_date <= today <= self.end_date
 
 
+class ReleasedBlock(models.Model):
+    """The record of a blocked-dates period that staff released.
+
+    Releasing deletes the GownUnavailability row (the days open for customers at once), so without this nothing would say afterwards what had been
+    blocked, for which days, or who handed them back. Gown Monitoring's "Released" list reads it. It is written by the Release button only: a block the
+    system removes on its own (a cancelled booking, a changed gown) is not a staff decision and is not kept here. Nothing in availability reads it."""
+
+    gown = models.ForeignKey(Gown, on_delete=models.CASCADE, related_name='released_blocks')
+    start_date = models.DateField()
+    end_date = models.DateField()
+    reason = models.CharField(max_length=20, choices=GownUnavailability.Reason.choices)
+    note = models.CharField(max_length=200, blank=True)
+    # The booking a system rest block belonged to (its reference code), so the line can say "after RSV-..." and open it. Blank for a block staff added.
+    booking_reference = models.CharField(max_length=40, blank=True)
+    blocked_at = models.DateTimeField(null=True, blank=True)       # when the block was made
+    released_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    released_by_name = models.CharField(max_length=150, blank=True)  # a snapshot, so the line keeps its name if the account is renamed or deleted
+    released_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-released_at', '-id']
+        verbose_name = 'released block'
+        verbose_name_plural = 'released blocks'
+
+    def __str__(self):
+        return f'{self.gown.gown_id} released {self.start_date} → {self.end_date} ({self.reason})'
+
+
 class GownRemoval(models.Model):
     """A permanent record that a gown was removed from the catalog, and why.
 
