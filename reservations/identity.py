@@ -600,6 +600,40 @@ def _last_return_day(check):
     return last
 
 
+def photos_keep_words(check, now=None):
+    """What the owner is told about the pictures of one check: whether they are kept and when they are deleted by themselves. Works from what the caller has already
+    loaded (prefetch `photos` is not needed: the state word says it; `reservations__items` is), so a list of checks costs no question per row."""
+    now = now or timezone.now()
+    state = check.photos_state
+    if state == "deleted":
+        return "Deleted"
+    if state in ("pending", "copying"):
+        return "Being copied"
+    if state == "failed":
+        return "Could not be copied"
+    if state != "stored":
+        return "None kept"
+    bookings = list(check.reservations.all())
+    if any(booking.status in OPEN_RESERVATION for booking in bookings):
+        return "Kept while the booking is open"
+    last = None
+    for booking in bookings:
+        for item in booking.items.all():
+            day = item.returned_on or item.return_date
+            if day and (last is None or day > last):
+                last = day
+    # The moment they go (the same rules as photos_due below): 30 days after the last return, 12 hours after a walk-in's check that no booking ever used, else 30 days after the check.
+    if last is not None:
+        due = timezone.make_aware(datetime.combine(last, time.min)) + PHOTOS_KEEP
+    elif check.source in (SRC.WALKIN, SRC.COUNTER) and not bookings:
+        due = check.created_at + UNUSED_PHOTOS_KEEP
+    else:
+        due = (check.verified_at or check.created_at) + PHOTOS_KEEP
+    if due <= now:
+        return "Due for deletion"
+    return f"Kept until {_plain_day(timezone.localtime(due).date())}"
+
+
 def photos_due(check, now=None):
     """True when this check's pictures should be gone: no booking on it is still open, and 30 days have passed since the last return. A WALK-IN's check (QR or counter) that never
     became a booking is useless after 12 hours (it cannot be used for one any more), so its pictures go then. An online customer's check is not tied to a booking: 30 days after it was verified."""

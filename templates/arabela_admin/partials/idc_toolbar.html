@@ -1,0 +1,40 @@
+{% comment %}
+  The top of the ID Checks list (the same bar as Payments and Bookings): the search box, the result buttons, "Checked:", "Kind of ID:", "Dates:", and the line that says what is
+  on screen. Every button is a real link whose address holds the filters (arabela_admin/identity_lists.py); the page's script (partials/pay_list_script.html) loads only the list
+  when one is pressed, and without scripts the link simply opens that address.
+  Needs: f, status_chips, how_chips, kind_options, date_buttons, date_pick, date_error, hidden_search, hidden_kind, hidden_range, summary, filtered.
+{% endcomment %}
+<div class="ar-toolbar">
+  <form class="ar-search" method="get" role="search" data-pl-form aria-label="Find an ID check">
+    <svg class="ar-search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+    <input type="text" name="q" value="{{ f.q }}" class="ar-search-input" placeholder="Search name, mobile, email, booking..." aria-label="Find an ID check by name, mobile number, email or booking number" maxlength="80" autocomplete="off" data-pl-keep>
+    {% for name, value in hidden_search %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  </form>
+  <div class="ar-filters" role="group" aria-label="Show ID checks by result">
+    {% for c in status_chips %}<a class="ar-filter{% if c.on %} is-on{% endif %}{% if c.hot %} ar-filter--hot{% endif %}" href="{{ c.url }}" data-pl{% if c.on %} aria-current="true"{% endif %}>{% if c.dot %}<span class="ar-dot {{ c.dot }}"></span>{% endif %}{{ c.label }}<span class="ar-n">{{ c.n }}</span></a>{% endfor %}
+  </div>
+</div>
+<div class="pl-filters">
+  <div class="pl-group" role="group" aria-label="Checked how"><span class="pl-lbl">Checked:</span>
+    {% for c in how_chips %}<a class="rc-chip{% if c.on %} is-on{% endif %}" href="{{ c.url }}" data-pl{% if c.on %} aria-current="true"{% endif %}>{{ c.label }}<span class="pl-n">{{ c.n }}</span></a>{% endfor %}
+  </div>
+  <form class="pl-group idc-kindbox" method="get" data-pl-form aria-label="Kind of ID"><label class="pl-lbl" for="idc-kind">Kind of ID:</label>
+    <select id="idc-kind" name="kind" class="pm-in idc-kind" data-pl-keep>
+      <option value="">All kinds</option>
+      {% for value, label in kind_options %}<option value="{{ value }}"{% if f.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% for name, value in hidden_kind %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  </form>
+  <div class="pl-group" role="group" aria-label="Choose the dates"><span class="pl-lbl">Dates:</span>
+    {% for c in date_buttons %}<a class="rc-chip{% if date_pick == c.key %} is-on{% endif %}" href="{{ c.url }}" data-pl{% if date_pick == c.key %} aria-current="true"{% endif %}>{{ c.label }}</a>{% endfor %}
+    <button type="button" class="rc-chip{% if date_pick == 'range' %} is-on{% endif %}" data-pl-range aria-expanded="{% if date_pick == 'range' %}true{% else %}false{% endif %}">From &ndash; To</button>
+  </div>
+  <form class="pl-range" method="get" data-pl-form{% if date_pick != 'range' %} hidden{% endif %}>
+    <label>From <input type="date" name="from" value="{{ f.start }}" class="pm-in" aria-label="From date"></label>
+    <label>To <input type="date" name="to" value="{{ f.end }}" class="pm-in" aria-label="To date"></label>
+    {% for name, value in hidden_range %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <button type="submit" class="pm-b pm-b--main">Show</button>
+  </form>
+  {% if date_error %}<span class="rc-err" role="alert">{{ date_error }}</span>{% endif %}
+</div>
+<div class="ar-count pm-countrow pl-count"><span aria-live="polite">{{ summary }}</span>{% if filtered %}<a class="pl-clear" href="?" data-pl>Clear filters</a>{% endif %}</div>

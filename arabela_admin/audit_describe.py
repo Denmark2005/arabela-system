@@ -676,9 +676,16 @@ def _id_who(pk):
     return f"the ID of {name}", ("idcheck", check.pk, name)
 
 
-def id_view(ctx):
+def id_open(ctx):
+    """The owner opened a check to read it (its result and facts): no picture was shown."""
     text, target = _id_who(ctx.kwargs.get("pk"))
-    return {"summary": f"opened {text} and its pictures", "target": target, "sensitive": True}
+    return {"summary": f"opened {text}", "target": target}
+
+
+def id_view(ctx):
+    """The owner pressed "Show the ID pictures": the pictures were put on the screen."""
+    text, target = _id_who(ctx.kwargs.get("pk"))
+    return {"summary": f"looked at the pictures of {text}", "target": target, "sensitive": True}
 
 
 def id_decide(ctx):

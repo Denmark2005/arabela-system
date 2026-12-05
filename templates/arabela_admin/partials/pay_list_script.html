@@ -101,6 +101,8 @@
       });
     }
 
+    window.arabelaListReload = function () { load(window.location.href); };           // another script of the page (the ID window, after a decision) asks for the list again, in the page
+
     document.addEventListener('click', function (event) {
       var link = event.target.closest ? event.target.closest('a[data-pl]') : null;
       if (link && root.contains(link)) {
@@ -130,6 +132,12 @@
       if (!field.hasAttribute || !field.hasAttribute('data-pl-keep') || !field.form) { return; }
       clearTimeout(typing);
       typing = setTimeout(function () { load(urlOf(field.form)); }, 400);
+    });
+    root.addEventListener('change', function (event) {          // a drop-down (such as "Kind of ID") loads the moment a choice is made, not after a pause
+      var field = event.target;
+      if (!field.tagName || field.tagName !== 'SELECT' || !field.hasAttribute('data-pl-keep') || !field.form) { return; }
+      clearTimeout(typing);
+      load(urlOf(field.form));
     });
 
     {% if mode == "online" %}

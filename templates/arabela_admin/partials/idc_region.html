@@ -1,0 +1,66 @@
+{% comment %}
+  Everything the ID Checks page changes when a button is pressed: the three cards, the search and buttons, the list and its pages. The page draws it inside #pl-root; the
+  buttons ask for it alone (identity_views.id_checks_view, ?part=list) and it is put back in the same place, with the ring (partials/ring_loading.html) while it is asked for.
+  A card is also a result button. The list needs the owner's decision first: the checks waiting for it come on top, the one that waited longest first.
+  No script in here (a script put in by innerHTML would never run); the "Open" buttons are found by the page's own script on every click.
+{% endcomment %}
+<div class="mb-sum">
+  <div class="mb-boxes">
+    {% for c in cards %}
+    <a class="mb-box{% if c.on %} is-on{% endif %}" href="{{ c.url }}" data-pl{% if c.on %} aria-current="true"{% endif %} title="{{ c.title }}">
+      <span class="mb-head"><span class="mb-ic mb-ic--line" aria-hidden="true">{% if c.key == 'review' %}<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>{% elif c.key == 'verified' %}<svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.4 8.2 8 9 4.6-.8 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>{% else %}<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>{% endif %}</span><span class="mb-title">{{ c.label }}</span></span>
+      <span class="mb-num{% if c.hot %} pl-hot{% endif %}" data-total="{{ c.key }}">{{ c.n }}</span>
+      <span class="pl-card-note">{{ c.note }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+<div class="idc-card">
+  {% include "arabela_admin/partials/idc_toolbar.html" %}
+  <div class="pl-list">
+  {% if checks %}
+  <div class="idc-list">
+    <div class="idc-head idc-grid" aria-hidden="true"><span>Customer</span><span>ID</span><span>Result</span><span>Checked</span><span>Booking</span><span>Pictures</span><span class="r">Actions</span></div>
+    {% for c in checks %}
+    <div class="idc-row idc-grid{% if c.needsReview %} is-review{% endif %}" data-check="{{ c.id }}">
+      <div class="idc-c idc-who"><b title="{{ c.who }}">{{ c.who }}</b><small>{% if c.phone %}{{ c.phone }}{% endif %}{% if c.phone and c.email %} &middot; {% endif %}{{ c.email }}</small></div>
+      <div class="idc-c idc-id"><b>{{ c.idType }}</b><small>{{ c.source }}</small></div>
+      <div class="idc-c idc-res">
+        <span class="idc-chip idc-chip--{{ c.kind }}">{{ c.words }}</span>
+        {% for flag in c.flags %}<span class="idc-flag">{{ flag }}</span>{% endfor %}
+        {% for reason in c.reasons %}<span class="idc-flag">{{ reason }}</span>{% endfor %}
+        {% if c.decidedBy %}<small>by {{ c.decidedBy }}</small>{% endif %}
+      </div>
+      <div class="idc-c idc-when"><b>{{ c.when }}</b><small class="idc-tone{% if c.validTone %} idc-tone--{{ c.validTone }}{% endif %}">{{ c.validWords }}</small></div>
+      <div class="idc-c idc-ref">{% for code in c.bookings %}<a href="{% url 'arabela_admin:reservation_records' %}?search={{ code }}">{{ code }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<small>Not used yet</small>{% endfor %}</div>
+      <div class="idc-c idc-keep"><b>{{ c.keepWords }}</b></div>
+      <div class="idc-c idc-act"><button type="button" class="idc-btn{% if c.needsReview %} idc-btn--primary{% endif %} idc-open" data-open="{{ c.id }}" aria-label="{% if c.needsReview %}Review{% else %}Open{% endif %} the ID check of {{ c.who }}">{% if c.needsReview %}Review{% else %}Open{% endif %}</button></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% elif nothing_at_all %}
+  <div class="idc-first">
+    <span class="idc-first-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.5 1.7-2 3-2s2.4.5 3 2M14 10h4M14 14h3"/></svg></span>
+    <h3>No ID checks yet</h3>
+    <p>A check appears here as soon as someone's valid ID is looked at:</p>
+    <ul>
+      <li><b>Online:</b> a customer verifies their ID at checkout, before paying.</li>
+      <li><b>Walk-in:</b> staff show a QR code the customer scans, or look at the original ID at the counter.</li>
+      <li><b>Your decision:</b> only the checks the verification service cannot decide by itself wait for you here (and in the bell).</li>
+    </ul>
+  </div>
+  {% elif review_clear %}
+  <p class="idc-clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Nothing needs your review. When the verification service cannot decide by itself, the check waits here and in the bell.</p>
+  {% else %}
+  <p class="idc-empty">No ID check matches.{% if filtered %} Press &ldquo;Clear filters&rdquo; to see every ID check.{% endif %}</p>
+  {% endif %}
+  {% if pager.paginator.num_pages > 1 %}
+  <div class="pm-pages">
+    {% if page_links.previous %}<a class="pm-b pm-b--small" href="{{ page_links.previous }}" data-pl>Back</a>{% endif %}
+    <span>Page {{ pager.number }} of {{ pager.paginator.num_pages }}</span>
+    {% if page_links.next %}<a class="pm-b pm-b--small" href="{{ page_links.next }}" data-pl>Next</a>{% endif %}
+  </div>
+  {% endif %}
+  </div>
+  <div class="ar-ring" role="status"><span>Loading</span></div>
+</div>

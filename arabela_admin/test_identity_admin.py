@@ -226,23 +226,28 @@ class PageTests(Base):
         self.assertEqual((anonymous.status_code, anonymous["Location"]), (302, reverse("arabela_admin:admin_login")))
         self.assertEqual(self.login(self.customer).get(url).status_code, 302)
 
-    def test_it_lists_what_needs_a_decision_first_and_everything_on_the_other_tab(self):
-        waiting = self.in_review()
+    def test_it_lists_what_needs_a_decision_first_and_every_check_with_it(self):
         done = self.counter()
+        waiting = self.in_review()
         page = self.owner_client.get(reverse("arabela_admin:id_checks")).content.decode()
         self.assertIn("Ana Cruz", page)
-        self.assertNotIn("Lorna Reyes", page)                                            # the counter check needs nothing
+        self.assertIn("Lorna Reyes", page)
+        self.assertLess(page.index("Ana Cruz"), page.index("Lorna Reyes"))                 # the one waiting for the owner is on top, although the counter check came first
         self.assertIn(f'data-open="{waiting.pk}"', page)
+        self.assertIn(f'data-open="{done.pk}"', page)
         self.assertIn(">Review<", page)
-        everything = self.owner_client.get(reverse("arabela_admin:id_checks") + "?show=all").content.decode()
-        self.assertIn("Lorna Reyes", everything)
-        self.assertIn(f'data-open="{done.pk}"', everything)
-        self.assertIn("ID checked at the counter", everything)
+        self.assertIn("ID checked at the counter", page)
+        only = self.owner_client.get(reverse("arabela_admin:id_checks") + "?status=review").content.decode()
+        self.assertIn("Ana Cruz", only)
+        self.assertNotIn("Lorna Reyes", only)                                              # the counter check needs nothing
+        for old_link in ("?show=review",):                                                  # the older address still works
+            self.assertNotIn("Lorna Reyes", self.owner_client.get(reverse("arabela_admin:id_checks") + old_link).content.decode())
+        self.assertIn("Lorna Reyes", self.owner_client.get(reverse("arabela_admin:id_checks") + "?show=all").content.decode())
 
     def test_it_can_be_searched_by_name_number_email_and_booking(self):
         self.counter()
         self.verified_online()
-        base = reverse("arabela_admin:id_checks") + "?show=all&q="
+        base = reverse("arabela_admin:id_checks") + "?q="
         self.assertIn("Lorna Reyes", self.owner_client.get(base + "Lorna").content.decode())
         self.assertNotIn("Lorna Reyes", self.owner_client.get(base + "Ana").content.decode())
         self.assertIn("Lorna Reyes", self.owner_client.get(base + "0917123").content.decode())
@@ -259,22 +264,32 @@ class PageTests(Base):
         self.assertIn("not required</strong>", page)
         self.assertIn("ID verification is not set up", page)
 
-    def test_the_long_note_is_one_short_line_with_the_rest_behind_a_question_mark(self):
+    def test_the_rule_is_a_few_short_pills_with_the_long_explanation_behind_a_question_mark(self):
         import re
         page = self.owner_client.get(reverse("arabela_admin:id_checks")).content.decode()
-        note = re.search(r'<div class="idc-note">(.*?)</div></details>\s*</div>', page, re.S).group(1)
-        popup = re.search(r'<div class="ht-tip-pop">(.*)$', note, re.S).group(1)
-        visible = re.sub(r"<[^>]+>", " ", note.replace(popup, ""))                       # what is printed on the page all the time
-        self.assertLess(len(" ".join(visible.split())), 120)
-        self.assertIn("Only you can see this page and the ID pictures.", visible)
-        self.assertIn("ID required", visible)                                              # the rule and Didit's state stay visible as two short words
+        rule = re.search(r'<div class="idc-rule"[^>]*>(.*?)</details>', page, re.S).group(1)
+        popup = re.search(r'<div class="ht-tip-pop">(.*)$', rule, re.S).group(1)
+        visible = re.sub(r"<[^>]+>", " ", rule.replace(popup, ""))                       # what is printed on the page all the time
+        self.assertLess(len(" ".join(visible.split())), 100)
+        for words in ("ID required", "Didit test mode", "Only you see the pictures"):
+            self.assertIn(words, visible)
         for words in ("A verified ID counts for 365 days", "deleted 30 days after the customer's last return", "the selfie is never kept"):
             self.assertIn(words, popup)                                                    # the long explanation opens on demand
             self.assertNotIn(words, visible)
+        self.assertIn(reverse("arabela_admin:page", kwargs={"page": "profile"}), page)     # "Change the rule" goes to Edit Profile, where the switch is
 
     def test_the_empty_pages_explain_themselves(self):
-        self.assertIn("No ID check needs your review", self.owner_client.get(reverse("arabela_admin:id_checks")).content.decode())
-        self.assertIn("No ID checks yet", self.owner_client.get(reverse("arabela_admin:id_checks") + "?show=all").content.decode())
+        url = reverse("arabela_admin:id_checks")
+        first = self.owner_client.get(url).content.decode()
+        self.assertIn("No ID checks yet", first)                                           # nothing at all: how checks appear
+        for words in ("<b>Online:</b>", "<b>Walk-in:</b>", "<b>Your decision:</b>"):
+            self.assertIn(words, first)
+        self.counter()
+        self.assertIn("Nothing needs your review", self.owner_client.get(url + "?status=review").content.decode())     # good news, not an empty box
+        nothing = self.owner_client.get(url + "?q=zzzz").content.decode()
+        self.assertIn("No ID check matches", nothing)
+        self.assertIn("Clear filters", nothing)
+        self.assertNotIn("No ID checks yet", nothing)
 
     def test_the_page_runs_the_daily_cleanup(self):
         with patch("reservations.identity.run_cleanup_if_due") as cleanup:
@@ -321,79 +336,109 @@ class PageTests(Base):
         waiting = self.in_review()
         page = self.owner_client.get(reverse("arabela_admin:id_checks") + f"?open={waiting.pk}").content.decode()
         self.assertIn(f'data-open-id="{waiting.pk}"', page)
-        self.assertIn("Needs your review <b>1</b>", page)
+        self.assertIn('data-total="review">1<', page)                                        # the "Needs your review" card says how many
 
 
 # ---------------------------------------------------------------- opening a check and seeing the pictures
 class OpenAndPictureTests(Base):
-    def test_opening_a_check_gives_the_facts_and_short_lived_links_and_is_written_to_the_audit_log(self):
+    def open(self, check, client=None):
+        return (client or self.owner_client).get(reverse("arabela_admin:id_check_open", args=[check.pk]))
+
+    def pictures(self, check, client=None):
+        return (client or self.owner_client).get(reverse("arabela_admin:id_check_pictures", args=[check.pk]))
+
+    def test_opening_a_check_gives_the_facts_but_no_picture_and_is_written_to_the_audit_log(self):
         check = self.verified_online()
         with override_settings(DIDIT_API_KEY="sk_live_unit"):                                  # a real key: the name and the kind of ID are real, so they are compared
-            response = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk]))
+            response = self.open(check)
         body = response.json()
         self.assertEqual((response.status_code, body["success"], body["who"], body["words"], body["idType"]), (200, True, "Ana Cruz", "ID verified", "Philippine National ID (PhilSys / ePhilID)"))
-        self.assertEqual([p["side"] for p in body["photosList"]], ["Front", "Back"])                       # the front first, then the back
         self.assertEqual((body["nameWords"], body["typeWords"], body["canDelete"], body["canDecide"]), ("Matches the name given", "The kind the customer chose", True, False))
+        self.assertNotIn("photosList", body)                                               # no picture and no link to one comes with the facts
+        self.assertNotIn("/api/id-checks/photo/", json.dumps(body))
+        self.assertEqual((body["picturesCount"], body["picturesUrl"]), (2, reverse("arabela_admin:id_check_pictures", args=[check.pk])))
+        self.assertTrue(body["keepWords"].startswith("Kept until "))                       # how long they stay before they go by themselves
+        row = AuditLog.objects.get(action="id.open")
+        self.assertEqual((row.actor, row.category, row.sensitive, row.target_label), (self.owner, "Customers", False, "Ana Cruz"))
+        self.assertIn("opened the ID of Ana Cruz", row.summary)
+        self.assertFalse(AuditLog.objects.filter(action="id.view").exists())               # reading a result is not "looking at the ID"
+        self.assertNotIn("MARIE", json.dumps(row.details) + row.summary)
+
+    def test_the_pictures_come_only_on_their_own_press_as_short_lived_links_and_that_is_the_sensitive_line(self):
+        check = self.verified_online()
+        response = self.pictures(check)
+        body = response.json()
+        self.assertEqual((response.status_code, body["success"], [p["side"] for p in body["photosList"]]), (200, True, ["Front", "Back"]))     # the front first, then the back
         for photo in body["photosList"]:
             self.assertRegex(photo["url"], r"^/admin-panel/api/id-checks/photo/.+/$")
             self.assertNotIn("cloudinary", photo["url"])                                   # the browser is never given the storage address
         row = AuditLog.objects.get(action="id.view")
         self.assertEqual((row.actor, row.category, row.sensitive, row.target_label), (self.owner, "Customers", True, "Ana Cruz"))
-        self.assertIn("opened the ID of Ana Cruz", row.summary)
-        self.assertNotIn("MARIE", json.dumps(row.details) + row.summary)
+        self.assertIn("looked at the pictures of the ID of Ana Cruz", row.summary)
 
-    def test_every_opening_is_a_line_and_a_missing_check_is_not(self):
+    def test_every_opening_and_every_showing_is_its_own_line_and_a_missing_check_is_not(self):
         check = self.counter()
         for _ in range(3):
-            self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk]))
-        self.assertEqual(AuditLog.objects.filter(action="id.view").count(), 3)
+            self.open(check)
+        for _ in range(2):
+            self.pictures(check)
+        self.assertEqual(AuditLog.objects.filter(action="id.open").count(), 3)
+        self.assertEqual(AuditLog.objects.filter(action="id.view").count(), 2)
         self.assertEqual(self.owner_client.get(reverse("arabela_admin:id_check_open", args=[999999])).status_code, 404)
-        self.assertEqual(AuditLog.objects.filter(action="id.view").count(), 3)
+        self.assertEqual(self.owner_client.get(reverse("arabela_admin:id_check_pictures", args=[999999])).status_code, 404)
+        self.assertEqual((AuditLog.objects.filter(action="id.open").count(), AuditLog.objects.filter(action="id.view").count()), (3, 2))
 
-    def test_staff_and_strangers_cannot_open_a_check(self):
+    def test_staff_and_strangers_cannot_open_a_check_or_see_its_pictures(self):
         check = self.verified_online()
-        url = reverse("arabela_admin:id_check_open", args=[check.pk])
-        staff = self.staff_client.get(url)
-        self.assertEqual((staff.status_code, staff.json()["error"]), (403, "Only the owner can do that."))
-        self.assertEqual(Client().get(url).status_code, 401)
-        self.assertEqual(self.login(self.customer).get(url).status_code, 401)
-        self.assertEqual(AuditLog.objects.get(action="id.view").outcome, "refused")        # the refusal is written too
-        self.assertEqual(self.staff_client.post(url).status_code, 405)
+        for view in (self.open, self.pictures):
+            url = reverse("arabela_admin:id_check_open" if view == self.open else "arabela_admin:id_check_pictures", args=[check.pk])
+            with self.subTest(view=view.__name__):
+                staff = self.staff_client.get(url)
+                self.assertEqual((staff.status_code, staff.json()["error"]), (403, "Only the owner can do that."))
+                self.assertEqual(Client().get(url).status_code, 401)
+                self.assertEqual(self.login(self.customer).get(url).status_code, 401)
+                self.assertEqual(self.staff_client.post(url).status_code, 405)
+        self.assertEqual(AuditLog.objects.get(action="id.open").outcome, "refused")        # the refusals are written too
+        self.assertEqual(AuditLog.objects.get(action="id.view").outcome, "refused")
 
-    def test_a_counter_check_opens_with_its_pictures_front_first_and_says_who_checked_it(self):
+    def test_a_counter_check_opens_with_who_checked_it_and_its_pictures_front_first_on_the_other_press(self):
         check = self.counter(note="Checked the licence", back=jpeg_bytes())
-        body = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk])).json()
-        self.assertEqual([p["side"] for p in body["photosList"]], ["Front", "Back"])
-        self.assertEqual((body["canDelete"], body["decidedBy"], body["note"], body["photosWords"]), (True, "Maria Cruz", "Checked the licence", "Front and back kept"))
+        body = self.open(check).json()
+        self.assertEqual((body["picturesCount"], body["canDelete"], body["decidedBy"], body["note"], body["photosWords"]), (2, True, "Maria Cruz", "Checked the licence", "Front and back kept"))
         self.assertEqual(body["words"], "ID checked at the counter")
-        for photo in body["photosList"]:
+        photos = self.pictures(check).json()["photosList"]
+        self.assertEqual([p["side"] for p in photos], ["Front", "Back"])
+        for photo in photos:
             self.assertEqual(self.owner_client.get(photo["url"]).status_code, 200)             # the owner sees them ...
             self.assertEqual(self.staff_client.get(photo["url"]).status_code, 403)             # ... the member of staff who took them does not
 
     def test_a_counter_check_with_only_the_front_says_so(self):
         check = self.counter()
-        body = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk])).json()
-        self.assertEqual(([p["side"] for p in body["photosList"]], body["photosWords"]), (["Front"], "Front kept"))
+        body = self.open(check).json()
+        self.assertEqual((body["picturesCount"], body["photosWords"]), (1, "Front kept"))
+        self.assertEqual([p["side"] for p in self.pictures(check).json()["photosList"]], ["Front"])
 
     def test_an_older_counter_check_without_pictures_says_none_were_kept(self):
         check = self.counter(front=None, consent=False, require_photo=False)
-        body = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk])).json()
-        self.assertEqual((body["photosList"], body["canDelete"], body["photosWords"]), ([], False, "None kept"))
-        self.assertIn("No pictures were kept for this check.", self.owner_client.get(reverse("arabela_admin:id_checks") + "?show=all").content.decode())
+        body = self.open(check).json()
+        self.assertEqual((body["picturesCount"], body["canDelete"], body["photosWords"], body["keepWords"]), (0, False, "None kept", "None kept"))
+        self.assertEqual(self.pictures(check).json()["photosList"], [])
+        self.assertIn("None kept", self.owner_client.get(reverse("arabela_admin:id_checks")).content.decode())
 
     def test_the_owner_opens_a_picture_through_our_own_address_and_it_is_never_cached(self):
         check = self.verified_online()
-        url = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk])).json()["photosList"][0]["url"]
+        url = self.pictures(check).json()["photosList"][0]["url"]
         response = self.owner_client.get(url)
         self.assertEqual((response.status_code, response["Content-Type"]), (200, "image/jpeg"))
         self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
         self.assertIn("noindex", response["X-Robots-Tag"])
         self.assertTrue(response.content.startswith(b"\xff\xd8"))
+        self.assertIn("no-store", self.pictures(check)["Cache-Control"])                    # the list of links is not cached either
 
     def test_a_picture_link_works_only_for_the_owner_it_was_made_for(self):
         check = self.verified_online()
-        url = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk])).json()["photosList"][0]["url"]
+        url = self.pictures(check).json()["photosList"][0]["url"]
         self.assertEqual(self.login(self.owner2).get(url).status_code, 403)             # another owner with the first one's link
         self.assertEqual(self.staff_client.get(url).status_code, 403)
         self.assertEqual(Client().get(url).status_code, 403)
@@ -498,7 +543,8 @@ class PictureManagementTests(Base):
         again = self.post_json(self.owner_client, reverse("arabela_admin:id_check_delete_photos", args=[check.pk]))
         self.assertEqual(again.json()["deleted"], 0)                                    # nothing left: harmless
         opened = self.owner_client.get(reverse("arabela_admin:id_check_open", args=[check.pk])).json()
-        self.assertEqual((opened["photosList"], opened["photosWords"], opened["photos"], opened["canDelete"]), ([], "Deleted", "deleted", False))    # the window explains it
+        self.assertEqual((opened["picturesCount"], opened["photosWords"], opened["photos"], opened["canDelete"], opened["keepWords"]), (0, "Deleted", "deleted", False, "Deleted"))    # the window explains it
+        self.assertEqual(self.owner_client.get(reverse("arabela_admin:id_check_pictures", args=[check.pk])).json()["photosList"], [])
 
     def test_staff_cannot_delete_pictures(self):
         check = self.verified_online()

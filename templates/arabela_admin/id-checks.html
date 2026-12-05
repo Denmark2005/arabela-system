@@ -13,41 +13,71 @@
   <link href="{% static 'arabela_admin/style.css' %}" rel="stylesheet">
   {% include "arabela_admin/partials/photo_viewer_styles.html" %}
   {% include "arabela_admin/partials/ar_list_styles.html" %}
+  {% include "arabela_admin/partials/money_box_styles.html" %}
+  {% include "arabela_admin/partials/pay_list_styles.html" %}
   <style>
-    /* ID Checks (owner only): the customers' valid-ID checks, the ones waiting for the owner's decision, and the pictures. Namespaced idc-; the same look as the other admin
-       lists (white card, 1rem corners, pill chips, light and dark). */
+    /* ID Checks (owner only): the customers' valid-ID checks, the ones waiting for the owner's decision, and the pictures. The same look as Payments and the other admin lists
+       (cards that are also buttons, a bar of buttons, white card, 1rem corners, pill chips, light and dark). Namespaced idc-; the chips, buttons and fields copy Payments' own. */
     .idc-card { margin-bottom: 1.25rem; border: 1px solid #e4e7ec; border-radius: 1rem; background: #fff; }
     .dark .idc-card { background: rgba(255,255,255,.03); border-color: #1d2939; }
-    .idc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .75rem; padding: 1rem 1.25rem .75rem; }
-    .idc-tab { display: inline-flex; align-items: center; gap: .5rem; padding: .35rem .85rem; border: 1px solid #d0d5dd; border-radius: 999px; color: #475467; font-size: .875rem; font-weight: 500; text-decoration: none; }
-    .idc-tab b { min-width: 1.25rem; padding: 0 .4rem; border-radius: 999px; background: rgba(152,162,179,.22); font-size: 0.8125rem; font-weight: 600; text-align: center; }
-    .idc-tab:hover { background: rgba(152,162,179,.12); }
-    .idc-tab:focus-visible, .idc-btn:focus-visible, .idc-input:focus, .idc-open:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
-    .idc-tab.is-on { background: #465fff; border-color: #465fff; color: #fff; }
-    .idc-tab.is-on b { background: rgba(255,255,255,.26); }
-    .idc-tab--hot:not(.is-on):not(.is-zero) { border-color: #fda29b; color: #b42318; }
-    .idc-tab--hot:not(.is-on):not(.is-zero) b { background: #fee4e2; color: #b42318; }
-    .dark .idc-tab { border-color: #344054; color: #d0d5dd; }
-    .idc-search { display: flex; flex: 1 1 16rem; gap: .5rem; justify-content: flex-end; min-width: 0; }
-    .idc-input { box-sizing: border-box; width: 100%; max-width: 20rem; height: 2.5rem; padding: .4rem .8rem; border: 1px solid #d0d5dd; border-radius: .6rem; background-color: transparent; color: #1d2939; font: inherit; font-size: .875rem; }
-    .idc-input::placeholder { color: #667085; }
-    .dark .idc-input { background-color: #0c111d; border-color: #344054; color: #f2f4f7; }
-    .idc-note { margin: 0 1.25rem .9rem; padding: .7rem .9rem; border-radius: .7rem; background: #f9fafb; color: #475467; font-size: .8125rem; line-height: 1.55; }
-    .dark .idc-note { background: rgba(255,255,255,.04); color: #98a2b3; }
-    .idc-note strong { color: #1d2939; }
-    .idc-state { display: inline-block; margin-left: .35rem; padding: .05rem .6rem; border-radius: 999px; background: #eaecf0; color: #344054; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
-    .dark .idc-state { background: rgba(255,255,255,.08); color: #d0d5dd; }
-    .dark .idc-note strong { color: #f2f4f7; }
-    .idc-head, .idc-row { display: grid; grid-template-columns: minmax(10rem, 2fr) minmax(8rem, 1.3fr) minmax(9rem, 1.6fr) 6.5rem minmax(6.5rem, 1fr) 7rem; column-gap: .75rem; align-items: center; }
+    .pm-countrow { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .75rem; }
+    .rc-chip { display: inline-flex; align-items: center; min-height: 2.25rem; padding: .3rem .85rem; border: 1px solid #d0d5dd; border-radius: 999px; color: #475467; font-size: .8125rem; font-weight: 500; }
+    .rc-chip:hover { background: rgba(152,162,179,.12); }
+    .rc-chip.is-on { background: #465fff; border-color: #465fff; color: #fff; }
+    .dark .rc-chip { border-color: #344054; color: #d0d5dd; }
+    .dark .rc-chip.is-on { background: #465fff; border-color: #465fff; color: #fff; }
+    .rc-err { font-size: .8125rem; font-weight: 600; color: #b42318; }
+    .dark .rc-err { color: #fda29b; }
+    .pm-b { display: inline-flex; align-items: center; justify-content: center; min-height: 2.25rem; padding: 0 .95rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: #fff; color: #344054; font: 600 .8125rem system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+    .pm-b:hover:not(:disabled) { background: #f2f4f7; }
+    .pm-b:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
+    .pm-b--main { background: #465fff; border-color: #465fff; color: #fff; }
+    .pm-b--main:hover:not(:disabled) { background: #3641f5; }
+    .pm-b--small { min-height: 1.9rem; padding: 0 .65rem; font-size: 0.8125rem; }
+    .dark .pm-b { background: transparent; border-color: #344054; color: #d0d5dd; }
+    .dark .pm-b:hover:not(:disabled) { background: rgba(255,255,255,.06); }
+    .dark .pm-b--main { background: #465fff; border-color: #465fff; color: #fff; }
+    .pm-in { display: block; width: 100%; height: 2.5rem; box-sizing: border-box; padding: .4rem .75rem; border: 1px solid #d0d5dd; border-radius: .55rem; background: #fff; color: #1d2939; font: inherit; font-size: .9rem; }
+    .pm-in:focus { outline: 2px solid #465fff; outline-offset: 1px; border-color: #465fff; }
+    .dark .pm-in { background: #0c111d; border-color: #344054; color: #f2f4f7; color-scheme: dark; }
+    .pm-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; padding: .85rem 1rem 1.1rem; font-size: .85rem; color: #667085; }
+    .pm-pages a { text-decoration: none; }
+    .idc-kindbox .idc-kind { width: auto; min-width: 11rem; max-width: 20rem; }
+    .idc-kindbox { display: inline-flex; align-items: center; gap: .4rem; }
+    /* How the ID rule is set up: short pills (the long explanation opens behind the "?"). */
+    .idc-rule { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 1.1rem; }
+    .idc-pill { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .75rem; border-radius: 999px; background: #f2f4f7; color: #344054; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+    .idc-pill--on { background: #d1fadf; color: #067647; }
+    .idc-pill--off { background: #fef0c7; color: #b54708; }
+    .idc-pill--test { background: #eff4ff; color: #3538cd; }
+    .dark .idc-pill { background: rgba(255,255,255,.08); color: #d0d5dd; }
+    .dark .idc-pill--on { background: rgba(18,183,106,.16); color: #32d583; }
+    .dark .idc-pill--off { background: rgba(247,144,9,.18); color: #fdb022; }
+    .dark .idc-pill--test { background: rgba(70,95,255,.16); color: #b2ccff; }
+    .idc-rule-link { font-size: .8125rem; font-weight: 600; color: #465fff; text-decoration: none; }
+    .idc-rule-link:hover { text-decoration: underline; }
+    .dark .idc-rule-link { color: #9bb0ff; }
+    /* The list: one grid for the head and every row; on a narrower box each row folds into three short lines. */
+    .idc-list { container-type: inline-size; }
+    .idc-grid { display: grid; grid-template-columns: minmax(11rem, 1.5fr) minmax(10rem, 1.4fr) minmax(9.5rem, 1.2fr) minmax(9rem, 1.2fr) minmax(7rem, .9fr) minmax(8rem, 1fr) 6rem; column-gap: .75rem; align-items: center; }
     .idc-head { padding: .7rem 1.25rem; border-top: 1px solid #f2f4f7; border-bottom: 1px solid #f2f4f7; font-size: 0.8125rem; font-weight: 500; color: #667085; }
     .dark .idc-head { border-color: #1d2939; color: #98a2b3; }
+    .idc-head .r { text-align: right; }
     .idc-row { padding: .85rem 1.25rem; border-bottom: 1px solid #f2f4f7; font-size: .875rem; color: #344054; }
     .dark .idc-row { border-color: #1d2939; color: #d0d5dd; }
     .idc-row:hover { background: rgba(152,162,179,.06); }
-    .idc-who b { display: block; font-weight: 600; color: #1d2939; overflow-wrap: anywhere; }
-    .dark .idc-who b { color: #f2f4f7; }
-    .idc-who small, .idc-sub { display: block; margin-top: .1rem; font-size: 0.8125rem; color: #667085; }
-    .dark .idc-who small, .dark .idc-sub { color: #98a2b3; }
+    .idc-row.is-review { box-shadow: inset 3px 0 0 #f79009; background: rgba(247,144,9,.05); }
+    .idc-c { min-width: 0; }
+    .idc-c b { display: block; font-weight: 600; color: #1d2939; overflow-wrap: anywhere; }
+    .dark .idc-c b { color: #f2f4f7; }
+    .idc-c small { display: block; margin-top: .1rem; font-size: 0.8125rem; color: #667085; overflow-wrap: anywhere; }
+    .dark .idc-c small { color: #98a2b3; }
+    .idc-c small.idc-tone--hot { color: #b42318; font-weight: 600; }
+    .idc-c small.idc-tone--soon { color: #b54708; font-weight: 600; }
+    .dark .idc-c small.idc-tone--hot { color: #fda29b; }
+    .dark .idc-c small.idc-tone--soon { color: #fdb022; }
+    .idc-keep b { font-weight: 500; font-size: .8125rem; }
+    .idc-act { text-align: right; }
     .idc-chip { display: inline-flex; align-items: center; gap: .35rem; max-width: 100%; padding: .15rem .6rem; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; line-height: 1.3; }
     .idc-chip--ok { background: #ecfdf3; color: #027a48; }
     .idc-chip--warn { background: #fffaeb; color: #b54708; }
@@ -62,9 +92,10 @@
     .dark .idc-flag { color: #fdb022; }
     .idc-ref a { color: #465fff; font-weight: 600; text-decoration: none; }
     .idc-ref a:hover { text-decoration: underline; }
-    .idc-btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .45rem .85rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: #fff; color: #344054; font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
+    .idc-btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .45rem .85rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: #fff; color: #344054; font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; text-decoration: none; }
     .idc-btn:hover:not(:disabled) { background: #f9fafb; }
     .idc-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .idc-btn:focus-visible, .idc-open:focus-visible { outline: 2px solid #465fff; outline-offset: 2px; }
     .idc-btn--primary { background: #465fff; border-color: #465fff; color: #fff; }
     .idc-btn--primary:hover:not(:disabled) { background: #3641f5; }
     .idc-btn--danger { background: #fff; border-color: #fda29b; color: #b42318; }
@@ -74,14 +105,41 @@
     .dark .idc-btn--primary { background: #465fff; border-color: #465fff; color: #fff; }
     .dark .idc-btn--danger { border-color: rgba(240,68,56,.5); color: #fda29b; }
     .idc-empty { margin: 0; padding: 2.2rem 1.25rem; text-align: center; font-size: .9rem; color: #667085; }
-    /* The window that opens one check: facts on the left, the pictures on the right. It is placed directly under <body> (never inside the header). */
+    .idc-clear { display: flex; align-items: center; gap: .6rem; margin: 1rem 1.25rem 1.25rem; padding: .75rem 1rem; border-radius: .75rem; background: #ecfdf3; color: #067647; font-size: .875rem; font-weight: 500; }
+    .idc-clear svg { flex: none; width: 1.1rem; height: 1.1rem; }
+    .dark .idc-clear { background: rgba(18,183,106,.12); color: #32d583; }
+    .idc-first { max-width: 34rem; margin: 0 auto; padding: 2.4rem 1.25rem 2.6rem; text-align: center; color: #475467; }
+    .idc-first-ic { display: inline-flex; align-items: center; justify-content: center; width: 3.5rem; height: 3.5rem; margin-bottom: .8rem; border-radius: 999px; background: #f2f4f7; color: #475467; }
+    .idc-first-ic svg { width: 1.75rem; height: 1.75rem; }
+    .idc-first h3 { margin: 0 0 .35rem; font-size: 1.1rem; font-weight: 600; color: #1d2939; }
+    .idc-first p { margin: 0 0 .7rem; font-size: .9rem; }
+    .idc-first ul { margin: 0; padding: 0; list-style: none; text-align: left; display: grid; gap: .5rem; font-size: .875rem; }
+    .idc-first li { padding: .6rem .85rem; border-radius: .7rem; background: #f9fafb; }
+    .idc-first li b { color: #1d2939; }
+    .dark .idc-first { color: #98a2b3; }
+    .dark .idc-first-ic { background: rgba(255,255,255,.08); color: #d0d5dd; }
+    .dark .idc-first h3, .dark .idc-first li b { color: #f2f4f7; }
+    .dark .idc-first li { background: rgba(255,255,255,.04); }
+    @container (max-width: 66rem) {
+      .idc-head { display: none; }
+      .idc-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; row-gap: .5rem; align-items: start; }
+      .idc-who { grid-column: 1 / 3; grid-row: 1; } .idc-act { grid-column: 3; grid-row: 1; }
+      .idc-id { grid-column: 1; grid-row: 2; } .idc-res { grid-column: 2 / 4; grid-row: 2; }
+      .idc-when { grid-column: 1; grid-row: 3; } .idc-ref { grid-column: 2; grid-row: 3; } .idc-keep { grid-column: 3; grid-row: 3; text-align: right; }
+    }
+    @container (max-width: 36rem) {
+      .idc-grid { grid-template-columns: minmax(0, 1fr) auto; }
+      .idc-who { grid-column: 1; } .idc-act { grid-column: 2; }
+      .idc-id, .idc-res, .idc-when, .idc-ref, .idc-keep { grid-column: 1 / 3; grid-row: auto; text-align: left; }
+    }
+    /* The window that opens one check: the facts on the left, the pictures on the right (hidden until the owner presses the button). Directly under <body>, never inside the header. */
     .idc-win { position: fixed; inset: 0; z-index: 99999; display: none; align-items: center; justify-content: center; padding: 1rem; background: rgba(16,24,40,.55); }
     .idc-win.is-open { display: flex; }
-    .idc-dlg { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 62rem; max-height: calc(100vh - 2rem); border-radius: 1rem; background: #fff; box-shadow: 0 24px 60px rgba(16,24,40,.3); }
+    .idc-dlg { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 62rem; max-height: calc(100vh - 2rem); border-radius: 1rem; background: #fff; box-shadow: 0 24px 60px rgba(16,24,40,.3); overflow: hidden; }
     .dark .idc-dlg { background: #101828; }
     .idc-dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem; border-bottom: 1px solid #eaecf0; }
     .dark .idc-dlg-head { border-color: #1d2939; }
-    .idc-dlg-head h3 { margin: 0; font-size: 1.05rem; font-weight: 600; color: #1d2939; }
+    .idc-dlg-head h3 { display: inline; margin: 0 .6rem 0 0; font-size: 1.05rem; font-weight: 600; color: #1d2939; }
     .dark .idc-dlg-head h3 { color: #f2f4f7; }
     .idc-x { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border: 0; border-radius: .6rem; background: transparent; color: #667085; font-size: 1.4rem; line-height: 1; cursor: pointer; }
     .idc-x:hover { background: rgba(152,162,179,.16); }
@@ -91,22 +149,39 @@
     .idc-facts dd { margin: 0; color: #1d2939; overflow-wrap: anywhere; }
     .dark .idc-facts dd { color: #f2f4f7; }
     .idc-pics { display: grid; gap: .9rem; align-content: start; }
+    .idc-veil { display: grid; justify-items: center; gap: .6rem; padding: 2rem 1.25rem; border: 1px dashed #d0d5dd; border-radius: .9rem; background: #f9fafb; text-align: center; }
+    .dark .idc-veil { border-color: #344054; background: rgba(255,255,255,.03); }
+    .idc-veil svg { width: 2rem; height: 2rem; color: #667085; }
+    .idc-veil p { margin: 0; font-size: .875rem; color: #475467; max-width: 22rem; }
+    .dark .idc-veil p { color: #98a2b3; }
+    .idc-veil[hidden], .idc-figs[hidden] { display: none; }
+    .idc-figs { display: grid; gap: .9rem; }
     .idc-pic { margin: 0; }
     .idc-pic figcaption { margin-bottom: .35rem; font-size: 0.8125rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #667085; }
     .idc-pic img { display: block; width: 100%; max-height: 22rem; object-fit: contain; border: 1px solid #e4e7ec; border-radius: .7rem; background: #f2f4f7; }
     .dark .idc-pic img { border-color: #344054; background: #0c111d; }
     .idc-conf { margin: 0; font-size: 0.8125rem; color: #b42318; font-weight: 600; }
+    .idc-sub { margin: 0; font-size: 0.8125rem; color: #667085; }
+    .dark .idc-sub { color: #98a2b3; }
     .idc-dlg-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: 1rem 1.25rem; border-top: 1px solid #eaecf0; }
     .dark .idc-dlg-foot { border-color: #1d2939; }
-    .idc-dlg-foot textarea { flex: 1 1 100%; box-sizing: border-box; min-height: 3rem; padding: .5rem .7rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: transparent; color: #1d2939; font: inherit; font-size: .875rem; resize: vertical; }
+    .idc-reasons { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+    .idc-reasons[hidden] { display: none; }
+    .idc-reasons .rc-chip { min-height: 1.9rem; cursor: pointer; background: transparent; font-family: inherit; }
+    @media (max-width: 40rem) {          /* on a phone the quick reasons slide sideways in one line, so the facts and the pictures keep the room */
+      .idc-reasons { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .15rem; }
+      .idc-reasons .rc-chip { flex: none; }
+      .idc-dlg-foot textarea { min-height: 2.6rem; height: 2.6rem; }
+    }
+    .idc-dlg-foot textarea { flex: 1 1 100%; box-sizing: border-box; min-height: 3rem; padding: .5rem .7rem; border: 1px solid #d0d5dd; border-radius: .6rem; background: transparent; color: #1d2939; font: inherit; font-size: .875rem; }
     .dark .idc-dlg-foot textarea { background: #0c111d; border-color: #344054; color: #f2f4f7; }
     .idc-msg { margin: 0; font-size: .8125rem; color: #b42318; }
     .idc-msg.is-ok { color: #027a48; }
+    .idc-next { margin: 0 0 0 auto; font-size: .8125rem; color: #667085; }
     @media (max-width: 900px) {
-      .idc-head { display: none; }
-      .idc-row { grid-template-columns: 1fr; row-gap: .45rem; }
       .idc-dlg-body { grid-template-columns: 1fr; }
-      .idc-search { justify-content: flex-start; }
+      .idc-kindbox { width: 100%; }
+      .idc-kindbox .idc-kind { flex: 1 1 auto; max-width: none; }
     }
     @media print { .idc-win { display: none !important; } }
   </style>
@@ -1201,50 +1276,22 @@
 </div>
 </div>
             <!-- Breadcrumb End -->
-            <div class="idc-card">
-              <div class="idc-bar">
-                <a class="idc-tab idc-tab--hot{% if show == 'review' %} is-on{% endif %}{% if not review_count %} is-zero{% endif %}" href="?show=review" title="Checks the verification service could not decide by itself">Needs your review <b>{{ review_count }}</b></a>
-                <a class="idc-tab{% if show == 'all' %} is-on{% endif %}" href="?show=all" title="Every check, newest first">All ID checks <b>{{ all_count }}</b></a>
-                <form method="get" class="idc-search" role="search" aria-label="Find an ID check">
-                  <input type="hidden" name="show" value="{{ show }}">
-                  <input type="search" class="idc-input" name="q" value="{{ query }}" maxlength="80" placeholder="Name, mobile, email or booking" aria-label="Find an ID check by name, mobile number, email or booking number">
-                  <button type="submit" class="idc-btn">Search</button>
-                  {% if query %}<a class="idc-btn" href="?show={{ show }}">Clear</a>{% endif %}
-                </form>
-              </div>
-              <div class="idc-note">
-                <strong>Only you can see this page and the ID pictures.</strong>
-                <span class="idc-state">{% if setting_on %}ID required{% else %}ID not required{% endif %}{% if not didit_on %} &middot; Didit not set up{% elif didit_test %} &middot; Didit test mode{% endif %}</span>
-                <details class="ht-tip"><summary aria-label="About ID checks" title="About ID checks">?</summary><div class="ht-tip-pop">
-                  <p>{% if setting_on %}A valid ID is <strong>required</strong> before a customer pays online and before a walk-in booking is saved.{% else %}A valid ID is <strong>not required</strong> right now (switched off in Edit Profile).{% endif %}</p>
-                  <p>A verified ID counts for {{ valid_days }} days. The pictures of the ID are deleted {{ keep_days }} days after the customer's last return, or 12 hours after a walk-in's check if no booking was made; the selfie is never kept.</p>
-                  <p>{% if not didit_on %}<strong>ID verification is not set up</strong> (no Didit key), so customers cannot verify online; staff can still check the ID at the counter.{% elif didit_test %}Didit is in <strong>test mode</strong>: sample documents, no real checks.{% else %}Didit checks every ID for real.{% endif %}</p>
-                </div></details>
-              </div>
-
-              <div class="idc-head" role="row" aria-hidden="true">
-                <div>Customer</div><div>ID</div><div>Result</div><div>Date</div><div>Booking</div><div></div>
-              </div>
-              <div data-arpg=".idc-row" data-arpg-noun="ID checks" id="idc-list">
-                {% for c in checks %}
-                <div class="idc-row" data-check="{{ c.id }}">
-                  <div class="idc-who"><b>{{ c.who }}</b><small>{% if c.phone %}{{ c.phone }}{% endif %}{% if c.phone and c.email %} &middot; {% endif %}{{ c.email }}</small></div>
-                  <div>{{ c.idType }}<span class="idc-sub">{{ c.source }}</span></div>
-                  <div>
-                    <span class="idc-chip idc-chip--{{ c.kind }}">{{ c.words }}</span>
-                    {% for flag in c.flags %}<span class="idc-flag">{{ flag }}</span>{% endfor %}
-                    {% for reason in c.reasons %}<span class="idc-flag">{{ reason }}</span>{% endfor %}
-                    {% if c.decidedBy %}<span class="idc-sub">by {{ c.decidedBy }}</span>{% endif %}
-                  </div>
-                  <div>{{ c.when }}</div>
-                  <div class="idc-ref">{% for code in c.bookings %}<a href="{% url 'arabela_admin:reservation_records' %}?search={{ code }}">{{ code }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="idc-sub">&mdash;</span>{% endfor %}</div>
-                  <div><button type="button" class="idc-btn{% if c.needsReview %} idc-btn--primary{% endif %} idc-open" data-open="{{ c.id }}" aria-label="Open the ID check of {{ c.who }}">{% if c.needsReview %}Review{% else %}Open{% endif %}</button></div>
-                </div>
-                {% empty %}
-                <p class="idc-empty">{% if query %}No ID check matches &ldquo;{{ query }}&rdquo;.{% elif show == 'review' %}No ID check needs your review. When the verification service cannot decide by itself, it appears here.{% else %}No ID checks yet.{% endif %}</p>
-                {% endfor %}
-              </div>
+            <!-- How ID checks are set up, in short pills (the long explanation opens behind the "?"). -->
+            <div class="idc-rule" role="group" aria-label="How ID checks are set up">
+              <span class="idc-pill idc-pill--{% if setting_on %}on{% else %}off{% endif %}">{% if setting_on %}ID required{% else %}ID not required{% endif %}</span>
+              <span class="idc-pill{% if didit_on and didit_test %} idc-pill--test{% endif %}">{% if not didit_on %}Didit not set up{% elif didit_test %}Didit test mode{% else %}Didit live{% endif %}</span>
+              <span class="idc-pill">Only you see the pictures</span>
+              <details class="ht-tip"><summary aria-label="About ID checks" title="About ID checks">?</summary><div class="ht-tip-pop">
+                <p>{% if setting_on %}A valid ID is <strong>required</strong> before a customer pays online and before a walk-in booking is saved.{% else %}A valid ID is <strong>not required</strong> right now (switched off in Edit Profile).{% endif %}</p>
+                <p>A verified ID counts for {{ valid_days }} days. The pictures of the ID are deleted {{ keep_days }} days after the customer's last return, or 12 hours after a walk-in's check if no booking was made; the selfie is never kept.</p>
+                <p>{% if not didit_on %}<strong>ID verification is not set up</strong> (no Didit key), so customers cannot verify online; staff can still check the ID at the counter.{% elif didit_test %}Didit is in <strong>test mode</strong>: sample documents, no real checks.{% else %}Didit checks every ID for real.{% endif %}</p>
+              </div></details>
+              <a class="idc-rule-link" href="{% url 'arabela_admin:page' page='profile' %}">Change the rule</a>
             </div>
+            <p class="pl-wait" id="pl-wait" role="status" aria-live="polite" hidden></p>
+            <div class="pl-root" id="pl-root">
+              {% include "arabela_admin/partials/idc_region.html" %}
+            </div><!-- /pl-root -->
           </div>
         </main>
         <!-- ===== Main Content End ===== -->
@@ -1253,20 +1300,39 @@
     </div>
     <!-- ===== Page Wrapper End ===== -->
 
-    <!-- The window that opens one check (directly under <body>, never inside the header). It is filled by the page's script with textContent and nothing from a customer is ever put in as markup. -->
+    <!-- The window that opens one check (directly under <body>, never inside the header). It is filled by the page's script with textContent and nothing from a customer is ever put in as markup.
+         The ID pictures are NOT in it until the owner presses "Show the ID pictures". -->
     <div class="idc-win" id="idc-win" role="dialog" aria-modal="true" aria-labelledby="idc-title" aria-hidden="true">
       <div class="idc-dlg">
-        <div class="idc-dlg-head"><h3 id="idc-title">ID check</h3><button type="button" class="idc-x" id="idc-close" aria-label="Close">&times;</button></div>
+        <div class="idc-dlg-head"><div><h3 id="idc-title">ID check</h3><span class="idc-chip idc-chip--none" id="idc-state" hidden></span></div><button type="button" class="idc-x" id="idc-close" aria-label="Close">&times;</button></div>
         <div class="idc-dlg-body">
           <dl class="idc-facts" id="idc-facts"></dl>
-          <div class="idc-pics" id="idc-pics"></div>
+          <div class="idc-pics" id="idc-pics">
+            <div class="idc-veil" id="idc-veil" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+              <p id="idc-veil-text">The ID pictures are hidden.</p>
+              <button type="button" class="idc-btn idc-btn--primary" id="idc-show">Show the ID pictures</button>
+              <p class="idc-sub" id="idc-keep"></p>
+            </div>
+            <div class="idc-figs" id="idc-figs" hidden></div>
+            <p class="idc-sub" id="idc-nopics" hidden></p>
+          </div>
         </div>
         <div class="idc-dlg-foot" id="idc-foot">
+          <div class="idc-reasons" id="idc-reasons" role="group" aria-label="A quick reason for the note" hidden>
+            <button type="button" class="rc-chip" data-reason="The picture is not clear.">Picture not clear</button>
+            <button type="button" class="rc-chip" data-reason="The name does not match.">Name does not match</button>
+            <button type="button" class="rc-chip" data-reason="The ID is expired.">ID expired</button>
+            <button type="button" class="rc-chip" data-reason="It looks like a copy or an edited picture.">Looks like a copy</button>
+            <button type="button" class="rc-chip" data-reason="The face does not match the selfie.">Face does not match</button>
+          </div>
           <textarea id="idc-decide-note" maxlength="200" placeholder="A note for the record (optional)" aria-label="A note for the record" hidden></textarea>
           <button type="button" class="idc-btn idc-btn--primary" id="idc-approve" hidden>Approve</button>
           <button type="button" class="idc-btn idc-btn--danger" id="idc-decline" hidden>Decline</button>
+          <button type="button" class="idc-btn" id="idc-hide" hidden>Hide the pictures</button>
           <button type="button" class="idc-btn" id="idc-retry" hidden>Copy the pictures again</button>
           <button type="button" class="idc-btn idc-btn--danger" id="idc-delete" hidden>Delete the pictures</button>
+          <p class="idc-next" id="idc-next" hidden></p>
           <p class="idc-msg" id="idc-msg" role="alert" hidden></p>
         </div>
       </div>
@@ -1278,10 +1344,12 @@
   <script defer src="{% static 'arabela_admin/smooth-motion.js' %}?v={{ admin_asset_version }}"></script>
   <script defer src="{% static 'arabela_admin/bundle.js' %}?v={{ admin_asset_version }}"></script>
   <script defer src="{% static 'arabela_admin/global-search.js' %}"></script>
-  <script defer src="{% static 'arabela_admin/pager.js' %}"></script>
+  {% include "arabela_admin/partials/ring_loading.html" %}
+  {% include "arabela_admin/partials/pay_list_script.html" %}
   <script>
-    // ID Checks: opens one check (this is the moment its pictures are seen, so the server writes it to the Audit Log), and lets the OWNER decide a check that needs review,
-    // delete its pictures, or copy them again. Everything shown comes from the server as plain text and is put on the page with textContent.
+    // ID Checks: opens one check (its facts only: the Audit Log notes that it was opened), shows its pictures only when the OWNER presses the button (the Audit Log notes that as
+    // a sensitive "looked at the pictures"; they hide again by themselves), and lets the owner decide a check that needs review, delete its pictures, or copy them again.
+    // Everything shown comes from the server as plain text and is put on the page with textContent. The list's own buttons are in partials/pay_list_script.html.
     window.idChecksApp = function () {
       return { page: 'id-checks', loaded: true, darkMode: false, stickyMenu: false, sidebarToggle: false, scrollTop: false };
     };
@@ -1289,10 +1357,11 @@
       var cfg = document.getElementById('idc-config');
       var win = document.getElementById('idc-win');
       if (!cfg || !win) return;
-      var current = null, busy = false;
+      var HIDE_AFTER_MS = 120000;                       // the pictures hide again by themselves after two minutes
+      var current = null, busy = false, opener = null, hideTimer = null, seq = 0;
       var $ = function (id) { return document.getElementById(id); };
-      var facts = $('idc-facts'), pics = $('idc-pics'), msg = $('idc-msg'), noteBox = $('idc-decide-note');
-      var approve = $('idc-approve'), decline = $('idc-decline'), retry = $('idc-retry'), del = $('idc-delete');
+      var facts = $('idc-facts'), msg = $('idc-msg'), noteBox = $('idc-decide-note'), veil = $('idc-veil'), figs = $('idc-figs'), nopics = $('idc-nopics'), reasons = $('idc-reasons');
+      var approve = $('idc-approve'), decline = $('idc-decline'), retry = $('idc-retry'), del = $('idc-delete'), show = $('idc-show'), hide = $('idc-hide'), next = $('idc-next'), state = $('idc-state');
 
       function urlFor(kind, id) { return cfg.getAttribute('data-' + kind + '-url').replace('/0/', '/' + id + '/'); }
       function csrf() { var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; }
@@ -1302,15 +1371,31 @@
         var dt = document.createElement('dt'), dd = document.createElement('dd');
         dt.textContent = label; dd.textContent = value; facts.appendChild(dt); facts.appendChild(dd);
       }
-      function close() { win.classList.remove('is-open'); win.setAttribute('aria-hidden', 'true'); pics.textContent = ''; facts.textContent = ''; current = null; say(''); }
-      function setBusy(on) { busy = on; [approve, decline, retry, del].forEach(function (b) { b.disabled = on; }); }
+      function refreshList() { if (window.arabelaListReload) { window.arabelaListReload(); } else { window.location.reload(); } }
+      function dropPictures() {
+        if (hideTimer) { window.clearTimeout(hideTimer); hideTimer = null; }
+        seq++;                                          // an answer that is still on its way is not drawn
+        figs.textContent = ''; figs.hidden = true; hide.hidden = true;
+      }
+      function hidePictures(words) {                    // back behind the button (the pictures are taken off the page, not just covered)
+        dropPictures();
+        if (current && current.picturesCount) { veil.hidden = false; $('idc-veil-text').textContent = words || 'The ID pictures are hidden.'; }
+      }
+      function close() {
+        dropPictures();
+        win.classList.remove('is-open'); win.setAttribute('aria-hidden', 'true'); facts.textContent = ''; current = null; say(''); noteBox.value = '';
+        if (opener && document.contains(opener)) { opener.focus(); }
+        opener = null;
+      }
+      function setBusy(on) { busy = on; [approve, decline, retry, del, show].forEach(function (b) { b.disabled = on; }); }
 
       function paint(d) {
+        dropPictures();
         current = d;
         $('idc-title').textContent = 'ID check of ' + (d.who || 'a customer');
-        facts.textContent = ''; pics.textContent = '';
-        fact('Result', d.words);
-        fact('ID type', d.idType);
+        state.textContent = d.words || ''; state.hidden = !d.words; state.className = 'idc-chip idc-chip--' + (d.kind || 'none');
+        facts.textContent = '';
+        fact('ID', d.idType);
         fact('Checked by', d.source + (d.staff ? ' (' + d.staff + ')' : ''));
         fact('Mobile', d.phone); fact('Email', d.email);
         fact('Verified on', d.verifiedAt); fact('Counts until', d.until);
@@ -1319,32 +1404,52 @@
         fact('Name on the ID', d.nameWords); fact('Kind of ID', d.typeWords); fact('Name and kind of ID', d.compareNote);
         (d.reasons || []).forEach(function (r) { fact('Reason', r); });
         fact('Pictures', d.photosWords);
-        (d.photosList || []).forEach(function (p) {
-          var fig = document.createElement('figure'); fig.className = 'idc-pic';
-          var cap = document.createElement('figcaption'); cap.textContent = p.side + ' of the ID';
-          var img = document.createElement('img'); img.alt = p.side + ' of the ID'; img.referrerPolicy = 'no-referrer'; img.loading = 'eager'; img.src = p.url;
-          fig.appendChild(cap); fig.appendChild(img); pics.appendChild(fig);
-        });
-        if ((d.photosList || []).length) { var c = document.createElement('p'); c.className = 'idc-conf'; c.textContent = 'Confidential: for the owner only. Do not share or save these pictures.'; pics.appendChild(c); }
-        else {
-          var n = document.createElement('p'); n.className = 'idc-sub';
-          n.textContent = d.photos === 'deleted' ? 'The pictures were deleted. The result stays on record.'
+        if (d.picturesCount) {
+          veil.hidden = false; nopics.hidden = true; $('idc-veil-text').textContent = 'The ID pictures are hidden. They are shown only when you press the button, and every time is written in the Audit Log.';
+          $('idc-keep').textContent = d.keepWords && d.keepWords !== 'None kept' ? d.keepWords : '';
+        } else {
+          veil.hidden = true; nopics.hidden = false;
+          nopics.textContent = d.photos === 'deleted' ? 'The pictures were deleted. The result stays on record.'
             : (d.photos === 'failed' || d.photos === 'pending' || d.photos === 'copying') ? ('The pictures are not here yet. ' + (d.canRetry ? 'Press “Copy the pictures again” to try once more.' : 'They are being copied.'))
             : 'No pictures were kept for this check.';
-          pics.appendChild(n);
         }
-        approve.hidden = decline.hidden = noteBox.hidden = !d.canDecide;
+        approve.hidden = decline.hidden = noteBox.hidden = reasons.hidden = !d.canDecide;
+        next.hidden = !(d.canDecide && d.othersWaiting); next.textContent = d.othersWaiting ? (d.othersWaiting === 1 ? '1 more is waiting for you' : d.othersWaiting + ' more are waiting for you') : '';
         retry.hidden = !d.canRetry; del.hidden = !d.canDelete;
         say('');
       }
-      function open(id) {
+      function open(id, from) {
         if (busy) return;
+        if (from) { opener = from; }
         setBusy(true); say('Opening…', true);
         win.classList.add('is-open'); win.setAttribute('aria-hidden', 'false');
         fetch(urlFor('open', id), { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
           .then(function (res) { return res.json().then(function (d) { return { ok: res.ok, d: d }; }); })
-          .then(function (r) { setBusy(false); if (!r.ok || !r.d.success) { throw new Error((r.d && r.d.error) || 'Could not open this ID check.'); } paint(r.d); })
+          .then(function (r) { setBusy(false); if (!r.ok || !r.d.success) { throw new Error((r.d && r.d.error) || 'Could not open this ID check.'); } paint(r.d); $('idc-close').focus(); })
           .catch(function (e) { setBusy(false); say(e.message || 'Could not open this ID check.'); });
+      }
+      function showPictures() {
+        if (busy || !current || !current.picturesUrl) return;
+        var mine = ++seq, who = current.id;
+        setBusy(true); say('Opening the pictures…', true);
+        fetch(current.picturesUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+          .then(function (res) { return res.json().then(function (d) { return { ok: res.ok, d: d }; }); })
+          .then(function (r) {
+            setBusy(false);
+            if (!r.ok || !r.d.success) { throw new Error((r.d && r.d.error) || 'Could not show the pictures.'); }
+            if (mine !== seq || !current || current.id !== who) { return; }              // closed or changed while it was on its way
+            figs.textContent = '';
+            (r.d.photosList || []).forEach(function (p) {
+              var fig = document.createElement('figure'); fig.className = 'idc-pic';
+              var cap = document.createElement('figcaption'); cap.textContent = p.side + ' of the ID';
+              var img = document.createElement('img'); img.alt = p.side + ' of the ID'; img.referrerPolicy = 'no-referrer'; img.loading = 'eager'; img.src = p.url;
+              fig.appendChild(cap); fig.appendChild(img); figs.appendChild(fig);
+            });
+            var c = document.createElement('p'); c.className = 'idc-conf'; c.textContent = 'Confidential: for the owner only. Do not share or save these pictures. They hide again in 2 minutes.'; figs.appendChild(c);
+            veil.hidden = true; figs.hidden = false; hide.hidden = false; say('');
+            hideTimer = window.setTimeout(function () { hidePictures('The pictures were hidden again after 2 minutes.'); }, HIDE_AFTER_MS);
+          })
+          .catch(function (e) { setBusy(false); say(e.message || 'Could not show the pictures.'); });
       }
       function post(kind, body, done) {
         if (busy || !current) return;
@@ -1361,18 +1466,28 @@
           : Promise.resolve(window.confirm(message));
         ask.then(function (yes) { if (yes) ok(); });
       }
-      approve.addEventListener('click', function () { post('decide', { approve: true, note: noteBox.value }, function () { window.location.reload(); }); });
+      // After a decision the list is asked for again (in the page), and the check that has waited longest is opened next, so the waiting ones are cleared one after another.
+      function decided() {
+        var upNext = current && current.nextReview;
+        refreshList();
+        if (upNext) { current = null; busy = false; open(upNext); } else { close(); }
+      }
+      approve.addEventListener('click', function () { post('decide', { approve: true, note: noteBox.value }, decided); });
       decline.addEventListener('click', function () {
-        sure('Decline this ID?', 'The customer is told their ID could not be verified and can try again.', function () { post('decide', { approve: false, note: noteBox.value }, function () { window.location.reload(); }); });
+        sure('Decline this ID?', 'The customer is told their ID could not be verified and can try again.', function () { post('decide', { approve: false, note: noteBox.value }, decided); });
       });
       del.addEventListener('click', function () {
-        sure('Delete the pictures?', 'The pictures of this ID are deleted for good. The result stays on record.', function () { post('delete', {}, function () { open(current.id); }); });
+        sure('Delete the pictures?', 'The pictures of this ID are deleted for good. The result stays on record.', function () { post('delete', {}, function () { refreshList(); open(current.id); }); });
       });
-      retry.addEventListener('click', function () { post('retry', {}, function (d) { open(current.id); }); });
-      Array.prototype.forEach.call(document.querySelectorAll('[data-open]'), function (b) { b.addEventListener('click', function () { open(b.getAttribute('data-open')); }); });
+      retry.addEventListener('click', function () { post('retry', {}, function () { open(current.id); }); });
+      show.addEventListener('click', showPictures);
+      hide.addEventListener('click', function () { hidePictures(); });
+      reasons.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-reason]') : null; if (b) { noteBox.value = b.getAttribute('data-reason'); noteBox.focus(); } });
+      document.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-open]') : null; if (b) { open(b.getAttribute('data-open'), b); } });
       $('idc-close').addEventListener('click', close);
       win.addEventListener('click', function (e) { if (e.target === win) close(); });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && win.classList.contains('is-open')) close(); });
+      document.addEventListener('visibilitychange', function () { if (document.hidden && figs && !figs.hidden) { hidePictures('The pictures were hidden because you left this page.'); } });
       var auto = cfg.getAttribute('data-open-id');
       if (auto && /^\d+$/.test(auto)) open(auto);
     })();

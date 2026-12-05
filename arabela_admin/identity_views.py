@@ -19,9 +19,11 @@ Staff never see a picture again once it is saved. A picture is opened only throu
 import json
 import logging
 
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import urlencode
@@ -36,6 +38,9 @@ from gowns.models import SiteSettings
 from accounts import rate_limit
 from reservations import didit, identity, identity_photos
 from reservations.models import IdentityCheck, IdentityPhoto
+
+from . import identity_lists as lists
+from . import payments_lists as shared
 
 logger = logging.getLogger(__name__)
 S = IdentityCheck.Status
@@ -112,35 +117,116 @@ def _row(check):
 
 
 # ---------------------------------------------------------------- the owner's page
+def _valid_words(check, now):
+    """(the line under a check's date, its tone): how long it counts, how long it has waited, or what the customer can do."""
+    if check.status == S.APPROVED:
+        if check.expires_at and check.expires_at > now:
+            days = (check.expires_at - now).days
+            if days <= lists.SOON_DAYS:
+                return f"Valid until {_day(check.expires_at)} ({shared.plural(days, 'day')} left)", "soon"
+            return f"Valid until {_day(check.expires_at)}", ""
+        return (f"Ended {_day(check.expires_at)}" if check.expires_at else "Ended"), "ended"
+    if check.status == S.REVIEW:
+        return f"Waiting for you for {lists.ago(check.created_at, now)}", "hot"
+    if check.status == S.PENDING:
+        return "The customer has not finished yet", ""
+    if check.status == S.DECLINED:
+        return "The customer can try again", ""
+    return "Not finished", ""
+
+
+def _list_row(check, now):
+    """One line of the list: the facts of `_row` plus what the list adds (how long it counts, what happens to the pictures)."""
+    row = _row(check)
+    row["validWords"], row["validTone"] = _valid_words(check, now)
+    row["keepWords"] = identity.photos_keep_words(check, now)
+    row["bookingCount"] = len(row["bookings"])
+    return row
+
+
+def _hidden(vals, defaults, leave_out):
+    """The filters a form carries along as hidden fields (every one but the field(s) the form itself is for)."""
+    return [(name, value) for name, value in vals.items() if name not in leave_out and value not in ("", None) and value != defaults.get(name)]
+
+
+def _dates_buttons(vals, defaults, start, end):
+    """(which Dates button is on, the ready-made addresses of All / Today / This month)."""
+    days = shared.quick_dates()
+    return shared.date_pick(start, end), [
+        {"key": "all", "label": "All", "url": shared.link(vals, defaults, **{"from": "", "to": ""})},
+        {"key": "today", "label": "Today", "url": shared.link(vals, defaults, **{"from": days["today"], "to": days["today"]})},
+        {"key": "month", "label": "This month", "url": shared.link(vals, defaults, **{"from": days["month_start"], "to": days["month_end"]})},
+    ]
+
+
+def _context(params):
+    """Everything the list part of the page draws (cards, buttons, list, pages), worked out from ONE set of filters."""
+    f = lists.read_filters(params)
+    now = timezone.now()
+    vals, defaults = lists.values(f), lists.DEFAULTS
+    number = lists.counts(f, now)
+    found = lists.ordered(lists.rows(f, now)).select_related("customer__profile", "decided_by").prefetch_related("reservations__items")
+    page = Paginator(found, lists.PER_PAGE).get_page(params.get("page"))
+    checks = [_list_row(check, now) for check in page]
+    link = lambda **changes: shared.link(vals, defaults, **changes)           # noqa: E731 -- a button's address: these filters with a change
+    status, how = number["status"], number["how"]
+    pick, dates = _dates_buttons(vals, defaults, f.start, f.end)
+    oldest = number["oldest_review"]
+    cards = [
+        {"key": "review", "label": "Needs your review", "n": status["review"], "on": f.status == "review", "hot": bool(status["review"]),
+         "note": f"The longest has waited {lists.ago(oldest, now)}" if oldest else "Nothing is waiting for you",
+         "url": link(status="all" if f.status == "review" else "review"), "title": "Show the checks the verification service could not decide by itself"},
+        {"key": "verified", "label": "Verified", "n": status["verified"], "on": f.status == "verified",
+         "note": (f"{number['ending_soon']} end within {lists.SOON_DAYS} days" if number["ending_soon"] else "Each counts for 12 months"),
+         "url": link(status="all" if f.status == "verified" else "verified"), "title": "Show the IDs that are verified and still count"},
+        {"key": "checking", "label": "Being checked", "n": status["checking"], "on": f.status == "checking",
+         "note": "A scan is open or has not finished" if status["checking"] else "No scan is open",
+         "url": link(status="all" if f.status == "checking" else "checking"), "title": "Show the scans that are still open"},
+    ]
+    chips = [{"key": "all", "label": "All", "n": status["all"], "on": f.status == "all", "url": link(status="all")},
+             {"key": "review", "label": "Needs review", "n": status["review"], "on": f.status == "review", "url": link(status="review"), "hot": bool(status["review"])},
+             {"key": "verified", "label": "Verified", "n": status["verified"], "on": f.status == "verified", "url": link(status="verified"), "dot": "ar-dot--confirmed"},
+             {"key": "checking", "label": "Being checked", "n": status["checking"], "on": f.status == "checking", "url": link(status="checking"), "dot": "ar-dot--active"}]
+    for key, label, dot in (("declined", "Declined", "ar-dot--missed"), ("unfinished", "Not finished", "ar-dot--done"), ("expired", "Expired", "ar-dot--overdue")):
+        if status[key] or f.status == key:
+            chips.append({"key": key, "label": label, "n": status[key], "on": f.status == key, "url": link(status=key), "dot": dot})
+    hows = [{"key": "all", "label": "All", "n": how["all"], "on": f.how == "all", "url": link(how="all")}]
+    for key, label in (("online", "Online"), ("walkin", "Walk-in QR"), ("counter", "At the counter")):
+        hows.append({"key": key, "label": label, "n": how[key], "on": f.how == key, "url": link(how=key)})
+    labels = dict(IdentityCheck.IdType.choices)
+    in_use = set(IdentityCheck.objects.values_list("id_type", flat=True).distinct())
+    kinds = [(value, labels[value]) for value in identity.COUNTER_KINDS] + [(value, label) for value, label in IdentityCheck.IdType.choices if value in in_use and value not in identity.COUNTER_KINDS]
+    total = page.paginator.count
+    return {
+        "f": f, "checks": checks, "cards": cards, "status_chips": chips, "how_chips": hows, "kind_options": kinds,
+        "date_buttons": dates, "date_pick": pick, "date_error": f.problem,
+        "hidden_search": _hidden(vals, defaults, ("q",)), "hidden_kind": _hidden(vals, defaults, ("kind",)), "hidden_range": _hidden(vals, defaults, ("from", "to")),
+        "summary": lists.summary(f, total), "total": total, "pager": page,
+        "filtered": any(value not in ("", None) and value != defaults.get(name) for name, value in vals.items()),
+        "nothing_at_all": not IdentityCheck.objects.exists(),
+        "review_clear": f.status == "review" and not (f.q or f.start or f.end or f.how != "all" or f.kind != "all"),         # "Needs review" with nothing in it: good news
+        "page_links": {"previous": link(page=page.previous_page_number()) if page.has_previous() else "",
+                       "next": link(page=page.next_page_number()) if page.has_next() else ""},
+    }
+
+
 @_require_owner
 def id_checks_view(request):
     identity.run_cleanup_if_due()                     # the shop has no scheduler: the daily cleanup rides on the owner's visits
-    show = "all" if request.GET.get("show") == "all" else "review"
-    query = (request.GET.get("q") or "").strip()[:80]
-    rows = IdentityCheck.objects.select_related("customer__profile", "decided_by").prefetch_related("reservations")
-    review_count = IdentityCheck.objects.filter(status=S.REVIEW).count()
-    all_count = IdentityCheck.objects.count()
-    if show == "review":
-        rows = rows.filter(status=S.REVIEW)
-    if query:
-        digits = identity.phone_digits(query)
-        match = (Q(subject_name__icontains=query) | Q(customer__email__icontains=query) | Q(customer__profile__display_name__icontains=query)
-                 | Q(reservations__reference_code__icontains=query))
-        if len(digits) >= 4:
-            match |= Q(subject_phone__contains=digits)
-        rows = rows.filter(match).distinct()
-    checks = [_row(check) for check in rows.order_by("-created_at", "-id")[:LIST_LIMIT]]
-    return render(request, "arabela_admin/id-checks.html", {
-        "page": "id-checks", "checks": checks, "show": show, "query": query, "review_count": review_count, "all_count": all_count,
-        "setting_on": identity.switch_on(), "didit_on": didit.enabled(), "didit_test": didit.is_test(), "valid_days": 365, "keep_days": 30,
+    context = _context(request.GET)
+    if request.GET.get("part") == "list":             # a button asked for the list alone: it is put back in the same place, in the page
+        return JsonResponse({"html": render_to_string("arabela_admin/partials/idc_region.html", context, request=request)})
+    context.update({
+        "page": "id-checks", "setting_on": identity.switch_on(), "didit_on": didit.enabled(), "didit_test": didit.is_test(), "valid_days": 365, "keep_days": 30,
         "open_id": request.GET.get("open", ""),
     })
+    return render(request, "arabela_admin/id-checks.html", context)
 
 
-def _photos_words(check, photos):
-    """What the window says about the pictures: which sides are kept (a counter check keeps the front, and the back only when staff took it)."""
+def _photos_words(check, sides):
+    """What the window says about the pictures: which sides are kept (a counter check keeps the front, and the back only when staff took it). `sides`: the names kept."""
     if check.photos_state == "stored":
-        sides = {photo["side"] for photo in photos}
+        sides = set(sides)
         return "Front and back kept" if sides == {"Front", "Back"} else ("Front kept" if sides == {"Front"} else "Back kept" if sides == {"Back"} else "None kept")
     return {"failed": "The pictures could not be copied", "pending": "The pictures are being copied", "copying": "The pictures are being copied",
             "deleted": "Deleted"}.get(check.photos_state, "None kept")
@@ -148,31 +234,52 @@ def _photos_words(check, photos):
 
 @require_http_methods(["GET"])
 @never_cache
-@audited("id.view", "Customers", audit_describe.id_view, sensitive=True)
+@audited("id.open", "Customers", audit_describe.id_open)
 def id_check_open_view(request, pk):
-    """Opens one check for the owner: its facts, and a five-minute link for each picture. This is the moment a picture is "seen", so this is what the Audit Log records."""
+    """Opens one check for the owner: its facts, and nothing from the ID itself. The pictures are NOT handed out here: they come only when the owner presses "Show the ID
+    pictures" (id_check_pictures_view), which is the moment they are seen and the one the Audit Log marks as sensitive."""
     refused = _owner_only_json(request)
     if refused:
         return refused
-    check = IdentityCheck.objects.select_related("customer__profile", "decided_by", "staff").filter(pk=pk).first()
+    check = (IdentityCheck.objects.select_related("customer__profile", "decided_by", "staff").prefetch_related("reservations__items", "photos").filter(pk=pk).first())
     if check is None:
         return JsonResponse({"error": "That ID check was not found. Please refresh the page."}, status=404)
-    photos = [{"side": photo.get_side_display(), "url": reverse("arabela_admin:id_photo", args=[identity_photos.view_token(request.user.pk, photo.pk)])}
-              for photo in sorted(check.photos.all(), key=lambda p: 0 if p.side == IdentityPhoto.Side.FRONT else 1)]           # the front first, then the back
-    kind, words = check.badge
+    now = timezone.now()
+    sides = [photo.get_side_display() for photo in sorted(check.photos.all(), key=lambda p: 0 if p.side == IdentityPhoto.Side.FRONT else 1)]
     data = _row(check)
+    waiting = IdentityCheck.objects.filter(status=S.REVIEW).exclude(pk=check.pk)
     data.update({
-        "success": True, "photosList": photos, "verifiedAt": _day(check.verified_at), "until": _day(check.expires_at),
+        "success": True, "verifiedAt": _day(check.verified_at), "until": _day(check.expires_at),
         "decisionSource": check.get_decision_source_display() if check.decision_source else "", "staff": _staff_display_name(check.staff) if check.staff_id else "",
-        "canDecide": check.status == S.REVIEW, "canDelete": bool(photos),
+        "canDecide": check.status == S.REVIEW, "canDelete": bool(sides),
         "canRetry": check.photos_state in ("failed", "pending") and check.status in (S.APPROVED, S.DECLINED, S.REVIEW) and bool(check.session_id),
-        "photosWords": _photos_words(check, photos),
+        "photosWords": _photos_words(check, sides), "keepWords": identity.photos_keep_words(check, now),
+        "picturesCount": len(sides), "picturesUrl": reverse("arabela_admin:id_check_pictures", args=[check.pk]),
+        "validWords": _valid_words(check, now)[0],
+        "nextReview": waiting.order_by("created_at", "id").values_list("pk", flat=True).first() or 0, "othersWaiting": waiting.count(),
         "name": check.subject_name,
         "nameWords": "" if didit.is_test() else {"match": "Matches the name given", "differs": "Differs from the name given"}.get(check.name_check, ""),
         "typeWords": "" if didit.is_test() else {"match": "The kind the customer chose", "differs": "Not the kind the customer chose"}.get(check.type_check, ""),
         "compareNote": TEST_MODE_COMPARE_NOTE if didit.is_test() and (check.name_check or check.type_check) else "",
     })
     return JsonResponse(data)
+
+
+@require_http_methods(["GET"])
+@never_cache
+@audited("id.view", "Customers", audit_describe.id_view, sensitive=True)
+def id_check_pictures_view(request, pk):
+    """The pictures of one check, as five-minute links: the owner pressed "Show the ID pictures". This is the moment a picture is SEEN, so this is what the Audit Log
+    records as sensitive. Only the owner; each link is signed for the owner and the picture."""
+    refused = _owner_only_json(request)
+    if refused:
+        return refused
+    check = IdentityCheck.objects.prefetch_related("photos").filter(pk=pk).first()
+    if check is None:
+        return JsonResponse({"error": "That ID check was not found. Please refresh the page."}, status=404)
+    photos = [{"side": photo.get_side_display(), "url": reverse("arabela_admin:id_photo", args=[identity_photos.view_token(request.user.pk, photo.pk)])}
+              for photo in sorted(check.photos.all(), key=lambda p: 0 if p.side == IdentityPhoto.Side.FRONT else 1)]           # the front first, then the back
+    return JsonResponse({"success": True, "photosList": photos})
 
 
 @require_http_methods(["GET"])

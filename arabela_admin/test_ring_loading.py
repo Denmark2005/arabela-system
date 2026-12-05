@@ -42,9 +42,9 @@ class TheSharedRingTests(SimpleTestCase):
             text = path.read_text(encoding="utf-8")
             with self.subTest(file=path.name):
                 self.assertNotRegex(text, r'\[aria-busy="true"\][^{]*\{[^}]*opacity')
-        # and no other page's way of loading was touched: only these two pages use the ring
+        # and no other page's way of loading was touched: only these three pages use the ring (the Dashboard, Payments and ID Checks)
         users = sorted(p.name for p in TEMPLATES.rglob("*.html") if '{% include "arabela_admin/partials/ring_loading.html" %}' in p.read_text(encoding="utf-8"))
-        self.assertEqual(users, ["dashboard.html", "payments.html"])
+        self.assertEqual(users, ["dashboard.html", "id-checks.html", "payments.html"])
 
 
 class ThePagesUseTheRingTests(TestCase):
